@@ -1,6 +1,8 @@
 * text=auto eol=lf
 *.ttf binary
 assets/Unifont-OFL-1.1.txt -text
+assets/checklists.tsv -text
+native/app.manifest -text
 *.png binary
 *.jpg binary
 *.xlsx binary
