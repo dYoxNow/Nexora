@@ -1,0 +1,57 @@
+{
+  "size": [
+    1648,
+    975
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "shot": "welcome",
+      "quiet": true
+    },
+    {
+      "click": "Kontrola decyzji DEMO",
+      "contains": true
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "shot": "opened",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "restored",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Bezpieczeństwo"
+    },
+    {
+      "click": "Dowody"
+    },
+    {
+      "shot": "evidence",
+      "quiet": true
+    },
+    {
+      "click": "R.01   /   Router SPV-A",
+      "contains": true
+    },
+    {
+      "shot": "proof",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

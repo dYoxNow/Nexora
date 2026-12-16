@@ -1,0 +1,109 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 8,
+  "steps": [
+    {
+      "shot": "start",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "quiet": true,
+      "ms": 700
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "shot": "cloud",
+      "quiet": true
+    },
+    {
+      "click": "Nmap / XML"
+    },
+    {
+      "shot": "xml",
+      "quiet": true
+    },
+    {
+      "click": "Pakiety offline"
+    },
+    {
+      "shot": "offline",
+      "quiet": true
+    },
+    {
+      "click": "Dodaj klucz publiczny"
+    },
+    {
+      "shot": "key",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "shot": "sources",
+      "quiet": true
+    },
+    {
+      "click": "Repozytorium dowodów"
+    },
+    {
+      "shot": "files",
+      "quiet": true
+    },
+    {
+      "click": "Kwarantanna"
+    },
+    {
+      "shot": "quarantine",
+      "quiet": true
+    },
+    {
+      "click": "Profile kolumn"
+    },
+    {
+      "shot": "profiles",
+      "quiet": true
+    },
+    {
+      "click": "Historia źródeł"
+    },
+    {
+      "click": "Importuj"
+    },
+    {
+      "shot": "import",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "quiet": true,
+      "ms": 1200
+    },
+    {
+      "shot": "repeat",
+      "quiet": true
+    }
+  ],
+  "integrated": true
+}

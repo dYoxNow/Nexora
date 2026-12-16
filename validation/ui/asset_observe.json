@@ -1,0 +1,93 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Importuj"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "PV-05"
+    },
+    {
+      "shot": "mapping",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "shot": "preview",
+      "quiet": true
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "shot": "applied",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz dane"
+    },
+    {
+      "shot": "items",
+      "quiet": true
+    },
+    {
+      "click": "Przekaźnik lokalny",
+      "contains": true
+    },
+    {
+      "shot": "asset",
+      "quiet": true
+    },
+    {
+      "click": "Pochodzenie"
+    },
+    {
+      "shot": "evidence",
+      "quiet": true
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "shot": "design",
+      "quiet": true
+    },
+    {
+      "click": "Historia"
+    },
+    {
+      "shot": "changes",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

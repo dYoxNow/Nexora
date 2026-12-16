@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet type="text/xsl" href="file:///ignored.xsl"?>
+<nmaprun start="1700000000" version="DEMO">
+  <host starttime="1700000030" endtime="1700000045">
+    <status state="up"/>
+    <address addr="192.0.2.24" addrtype="ipv4"/>
+    <address addr="2001:db8::24" addrtype="ipv6"/>
+    <address addr="02:10:20:30:40:50" addrtype="mac" vendor="DEMO NIC"/>
+    <hostnames><hostname name="Stacja Łódź • DEMO"/></hostnames>
+    <ports>
+      <port protocol="udp" portid="4599"><state state="open|filtered"/></port>
+      <port protocol="tcp" portid="443"><state state="open"/><service name="https" product="A &amp; B" version="1" method="probed" conf="9"/></port>
+      <port protocol="tcp" portid="1883"><state state="closed"/></port>
+      <port protocol="tcp" portid="9000"><state state="filtered"/></port>
+    </ports>
+    <os><osmatch name="DEMO" accuracy="70"/></os>
+  </host>
+  <host><status state="down"/><address addr="192.0.2.25" addrtype="ipv4"/></host>
+  <runstats><finished time="1700000055" exit="success"/></runstats>
+</nmaprun>

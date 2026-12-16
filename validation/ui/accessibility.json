@@ -1,0 +1,102 @@
+{
+  "size": [
+    1620,
+    940
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "shot": "projects",
+      "quiet": true
+    },
+    {
+      "expect": "Nazwa projektu"
+    },
+    {
+      "text": "Projekt DEMO do kontroli UIA"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Farma DEMO"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Testy"
+    },
+    {
+      "click": "Szyfruj projekt",
+      "contains": true
+    },
+    {
+      "click": "Hasło"
+    },
+    {
+      "text": "ochrona-tylko-DEM0-4581-ą"
+    },
+    {
+      "shot": "form",
+      "quiet": true
+    },
+    {
+      "ms": 3400
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "quiet": true,
+      "ms": 600
+    },
+    {
+      "shot": "start",
+      "quiet": true
+    },
+    {
+      "ms": 3400
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "centre",
+      "quiet": true
+    },
+    {
+      "ms": 3400
+    },
+    {
+      "click": "Mapa"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "search",
+      "quiet": true
+    },
+    {
+      "ms": 3400
+    },
+    {
+      "click": "Tabela"
+    },
+    {
+      "shot": "table",
+      "quiet": true
+    },
+    {
+      "ms": 4400
+    }
+  ],
+  "integrated": true,
+  "native_accessibility": true
+}

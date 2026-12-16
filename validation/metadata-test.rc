@@ -1,0 +1,28 @@
+// Intentionally synthetic QA identity. No scanner code, scripts, databases
+// or vendor graphics are used. Only metadata is read during this test.
+1 VERSIONINFO
+ FILEVERSION 0,0,7,42
+ PRODUCTVERSION 0,0,7,42
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x02L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "041504B0"
+  BEGIN
+   VALUE "FileDescription", "DEMO metadata test only\0"
+   VALUE "FileVersion", "0.0.7.42\0"
+   VALUE "InternalName", "Nmap\0"
+   VALUE "OriginalFilename", "nmap.exe\0"
+   VALUE "ProductName", "Nmap metadata TEST fixture\0"
+   VALUE "ProductVersion", "0.0.7.42\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0415, 1200
+ END
+END

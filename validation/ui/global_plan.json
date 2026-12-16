@@ -1,0 +1,140 @@
+{
+  "size": [
+    1550,
+    1050
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Ustawienia i pomoc"
+    },
+    {
+      "click": "Zapis globalny"
+    },
+    {
+      "shot": "default",
+      "quiet": true
+    },
+    {
+      "click": "Wybierz folder"
+    },
+    {
+      "click": "Autozapis po bezczynności"
+    },
+    {
+      "click": "save.seconds"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "3"
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "click": "save.copies"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "5"
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "click": "Rejestr CSV • jawny"
+    },
+    {
+      "click": "Anuluj"
+    },
+    {
+      "shot": "rejected",
+      "quiet": true
+    },
+    {
+      "click": "Rejestr CSV • jawny"
+    },
+    {
+      "shot": "warnCsv",
+      "quiet": true
+    },
+    {
+      "click": "Włącz eksport"
+    },
+    {
+      "click": "Raporty PDF • jawne"
+    },
+    {
+      "click": "Włącz eksport"
+    },
+    {
+      "click": "Pełny pakiet • ochrona jak w projekcie"
+    },
+    {
+      "shot": "custom",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz teraz"
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "click": "Przywróć Pobrane"
+    },
+    {
+      "click": "Autozapis po bezczynności"
+    },
+    {
+      "click": "Rejestr CSV • jawny"
+    },
+    {
+      "click": "Raporty PDF • jawne"
+    },
+    {
+      "click": "Pełny pakiet • ochrona jak w projekcie"
+    },
+    {
+      "shot": "defaultLocation",
+      "quiet": true
+    },
+    {
+      "click": "Wybierz folder"
+    },
+    {
+      "click": "Zapisz teraz"
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "click": "Wróć"
+    },
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "shot": "inherited",
+      "quiet": true
+    }
+  ]
+}

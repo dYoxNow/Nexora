@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<!DOCTYPE nmaprun>
+<nmaprun start="1700000800" version="DEMO">
+  <host>
+    <status state="up"/>
+    <address addr="198.51.100.57" addrtype="ipv4"/>
+    <hostscript><script id="DEMO" output="IGNORED-VALUE"><hostnames><hostname name="IGNORED-NAME"/></hostnames><ports><port protocol="tcp" portid="7777"><state state="open"/></port></ports></script></hostscript>
+    <ports><port protocol="tcp" portid="7"><state state="closed|filtered"/></port></ports>
+  </host>
+  <runstats><finished time="1700000815" exit="success"/></runstats>
+</nmaprun>

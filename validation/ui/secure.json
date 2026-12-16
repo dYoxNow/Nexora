@@ -1,0 +1,111 @@
+{
+  "size": [
+    1500,
+    925
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Nowy projekt"
+    },
+    {
+      "text": "Szkic chroniony 000142"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Łąka QA"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Tester QA"
+    },
+    {
+      "click": "Szyfruj projekt i kopie odzyskiwania"
+    },
+    {
+      "click": "Hasło"
+    },
+    {
+      "text": "TestDemo_602_Łącze"
+    },
+    {
+      "click": "Powtórz hasło"
+    },
+    {
+      "text": "TestDemo_602_Łącze"
+    },
+    {
+      "shot": "secure",
+      "quiet": true
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "shot": "home",
+      "quiet": true
+    },
+    {
+      "click": "Zablokuj"
+    },
+    {
+      "shot": "locked",
+      "quiet": true
+    },
+    {
+      "text": "odmowa"
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "shot": "denied",
+      "quiet": true
+    },
+    {
+      "text": "TestDemo_602_Łącze"
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "shot": "granted",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Dodaj aktywo"
+    },
+    {
+      "click": "Nazwa"
+    },
+    {
+      "text": "Rejestrator 001"
+    },
+    {
+      "click": "Domena lub zakres"
+    },
+    {
+      "text": "TEST-QA"
+    },
+    {
+      "shot": "draft",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "discard",
+      "quiet": true
+    }
+  ]
+}

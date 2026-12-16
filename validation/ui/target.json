@@ -1,0 +1,77 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Nowy projekt"
+    },
+    {
+      "text": "Pole A"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Łąki Zielone"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Operator"
+    },
+    {
+      "click": "Utwórz projekt"
+    },
+    {
+      "quiet": true,
+      "ms": 800
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "shot": "ref",
+      "quiet": true
+    },
+    {
+      "click": "Skonfiguruj cel"
+    },
+    {
+      "shot": "config",
+      "quiet": true
+    },
+    {
+      "click": "Cloudflare IPv6"
+    },
+    {
+      "shot": "ipv6",
+      "quiet": true
+    },
+    {
+      "click": "Cloudflare IPv4"
+    },
+    {
+      "shot": "ipv4",
+      "quiet": true
+    },
+    {
+      "click": "Anuluj"
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "click": "Importuj"
+    },
+    {
+      "shot": "import",
+      "quiet": true
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "size": [
+    1600,
+    970
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 30,
+  "steps": [
+    {
+      "click": "Otwórz projekt"
+    },
+    {
+      "ms": 650,
+      "quiet": true
+    },
+    {
+      "shot": "base",
+      "quiet": true
+    },
+    {
+      "click": "Szybki"
+    },
+    {
+      "click": "Pełny"
+    },
+    {
+      "click": "Zastosuj profil"
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "expect": "Skład dokumentacji"
+    },
+    {
+      "click": "Anuluj"
+    },
+    {
+      "expect": "Wznów raporty"
+    },
+    {
+      "shot": "interrupted",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz raport"
+    },
+    {
+      "shot": "first",
+      "quiet": true
+    }
+  ],
+  "restart": true,
+  "integrated": true
+}

@@ -1,0 +1,185 @@
+{
+  "size": [
+    1550,
+    950
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "shot": "recent",
+      "quiet": true
+    },
+    {
+      "click": "Chroniony ·",
+      "contains": true
+    },
+    {
+      "shot": "challenge",
+      "quiet": true
+    },
+    {
+      "text": "DEMO kopia ochronna ą 01"
+    },
+    {
+      "click": "Otwórz"
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "shot": "denied",
+      "quiet": true
+    },
+    {
+      "click": "Hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 02"
+    },
+    {
+      "click": "Otwórz"
+    },
+    {
+      "ms": 1000,
+      "quiet": true
+    },
+    {
+      "shot": "opened",
+      "quiet": true
+    },
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "click": "Edytuj dane"
+    },
+    {
+      "shot": "existing",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Wybierz folder"
+    },
+    {
+      "shot": "move",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz kopię"
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "shot": "moved",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        740,
+        780,
+        -660
+      ]
+    },
+    {
+      "click": "save.seconds"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "2"
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "click": "save.copies"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "2"
+    },
+    {
+      "key": "Enter"
+    },
+    {
+      "click": "Rejestr CSV • jawny"
+    },
+    {
+      "shot": "warnCsv",
+      "quiet": true
+    },
+    {
+      "click": "Włącz eksport"
+    },
+    {
+      "click": "Raporty PDF • jawne"
+    },
+    {
+      "click": "Włącz eksport"
+    },
+    {
+      "click": "Pełny pakiet • ochrona jak w projekcie"
+    },
+    {
+      "shot": "custom",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz teraz",
+      "nth": 1
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "click": "Pełny"
+    },
+    {
+      "click": "Szybki"
+    },
+    {
+      "click": "Zastosuj profil"
+    },
+    {
+      "shot": "quick",
+      "quiet": true
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "ms": 1600,
+      "quiet": true
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "issues",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

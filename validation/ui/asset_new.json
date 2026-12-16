@@ -1,0 +1,222 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Bez IP"
+    },
+    {
+      "click": "Dodaj aktywo"
+    },
+    {
+      "click": "Nazwa"
+    },
+    {
+      "text": "Przekaźnik lokalny DEMO"
+    },
+    {
+      "click": "Rola"
+    },
+    {
+      "click": "PLC"
+    },
+    {
+      "shot": "basic",
+      "quiet": true
+    },
+    {
+      "click": "Pola własne"
+    },
+    {
+      "click": "Nowe pole"
+    },
+    {
+      "text": "TOR_PROJEKTU"
+    },
+    {
+      "click": "Wartość pola"
+    },
+    {
+      "text": "0012"
+    },
+    {
+      "click": "Dodaj pole"
+    },
+    {
+      "shot": "field",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz wpis"
+    },
+    {
+      "shot": "saved",
+      "quiet": true
+    },
+    {
+      "click": "Edytuj"
+    },
+    {
+      "shot": "edit",
+      "quiet": true
+    },
+    {
+      "click": "Producent"
+    },
+    {
+      "text": "Wytwórca DEMO"
+    },
+    {
+      "click": "Zatwierdzone  /  Producent",
+      "contains": true
+    },
+    {
+      "click": "Numer seryjny"
+    },
+    {
+      "text": "000042"
+    },
+    {
+      "click": "Zatwierdzone  /  Numer seryjny",
+      "contains": true
+    },
+    {
+      "click": "Model"
+    },
+    {
+      "text": "PLC-042"
+    },
+    {
+      "click": "Projektowane"
+    },
+    {
+      "click": "Model"
+    },
+    {
+      "text": "PLAN-014"
+    },
+    {
+      "shot": "planned",
+      "quiet": true
+    },
+    {
+      "click": "Rejestr"
+    },
+    {
+      "shot": "vendor",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "shot": "approved",
+      "quiet": true
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "shot": "originalplan",
+      "quiet": true
+    },
+    {
+      "click": "Karta"
+    },
+    {
+      "click": "Historia"
+    },
+    {
+      "shot": "changes",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Zamknij panel"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Przekaźnik lokalny"
+    },
+    {
+      "shot": "filter",
+      "quiet": true
+    },
+    {
+      "click": "CSV"
+    },
+    {
+      "shot": "choice",
+      "quiet": true
+    },
+    {
+      "click": "Wszystkie kolumny"
+    },
+    {
+      "click": "Bieżący filtr"
+    },
+    {
+      "click": "Podgląd eksportu"
+    },
+    {
+      "shot": "subset",
+      "quiet": true
+    },
+    {
+      "click": "Zapis CSV"
+    },
+    {
+      "shot": "csv",
+      "quiet": true
+    },
+    {
+      "click": "Tabela"
+    },
+    {
+      "click": "Następne kolumny"
+    },
+    {
+      "shot": "next",
+      "quiet": true
+    },
+    {
+      "click": "Wiersz podglądu 1"
+    },
+    {
+      "shot": "fullrow",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Zatwierdzam zapis jawnego pliku w tej lokalizacji"
+    },
+    {
+      "click": "Zapisz eksport"
+    },
+    {
+      "click": "Gotowe"
+    },
+    {
+      "shot": "done",
+      "quiet": true
+    }
+  ],
+  "integrated": true
+}

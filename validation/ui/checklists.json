@@ -1,0 +1,76 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 5,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Ryzyko"
+    },
+    {
+      "shot": "risks",
+      "quiet": true
+    },
+    {
+      "click": "Kryteria oceny"
+    },
+    {
+      "shot": "criteria",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Lista ryzyk"
+    },
+    {
+      "shot": "list",
+      "quiet": true
+    },
+    {
+      "click": "Sprawdzenia"
+    },
+    {
+      "shot": "checks",
+      "quiet": true
+    },
+    {
+      "click": "Szablony"
+    },
+    {
+      "shot": "templates",
+      "quiet": true
+    },
+    {
+      "click": "Zadania"
+    },
+    {
+      "shot": "tasks",
+      "quiet": true
+    },
+    {
+      "click": "Kanban"
+    },
+    {
+      "shot": "kanban",
+      "quiet": true
+    },
+    {
+      "click": "Kalendarz"
+    },
+    {
+      "shot": "calendar",
+      "quiet": true
+    }
+  ]
+}

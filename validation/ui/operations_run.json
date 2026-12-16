@@ -1,0 +1,204 @@
+{
+  "size": [
+    1660,
+    1000
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 17,
+  "steps": [
+    {
+      "click": "Otwórz projekt"
+    },
+    {
+      "ms": 620,
+      "quiet": true
+    },
+    {
+      "shot": "initial",
+      "quiet": true
+    },
+    {
+      "click": "Szybki"
+    },
+    {
+      "click": "Pełny"
+    },
+    {
+      "click": "Zastosuj profil"
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "quiet": true,
+      "expect": "Zobacz wyniki"
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    },
+    {
+      "click": "Zobacz wyniki"
+    },
+    {
+      "click": "Wnioski O&M"
+    },
+    {
+      "shot": "insights",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "W porównywalnym oknie widziano oba kierunki"
+    },
+    {
+      "shot": "reply",
+      "quiet": true
+    },
+    {
+      "click": "OM.REPLY",
+      "contains": true
+    },
+    {
+      "shot": "qualified",
+      "quiet": true
+    },
+    {
+      "click": "Migawka odniesienia"
+    },
+    {
+      "shot": "earlier",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Resetuj filtry"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "pokrywa się z lokalnym"
+    },
+    {
+      "shot": "loss",
+      "quiet": true
+    },
+    {
+      "click": "OM.CYCLE",
+      "contains": true
+    },
+    {
+      "shot": "event",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Resetuj filtry"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Szafa testowa DEMO"
+    },
+    {
+      "shot": "lldp",
+      "quiet": true
+    },
+    {
+      "click": "OM.LLDP",
+      "contains": true
+    },
+    {
+      "shot": "station",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Resetuj filtry"
+    },
+    {
+      "shot": "back",
+      "quiet": true
+    },
+    {
+      "click": "Eksportuj wyniki"
+    },
+    {
+      "shot": "export",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd eksportu"
+    },
+    {
+      "shot": "summary",
+      "quiet": true
+    },
+    {
+      "click": "Następne kolumny"
+    },
+    {
+      "shot": "next",
+      "quiet": true
+    },
+    {
+      "click": "Poprzednie kolumny"
+    },
+    {
+      "click": "Wiersz podglądu 1"
+    },
+    {
+      "shot": "row",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Zatwierdzam zapis jawnego pliku",
+      "contains": true
+    },
+    {
+      "click": "Zapisz eksport"
+    },
+    {
+      "click": "Gotowe"
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "click": "Raport techniczny IT/OT"
+    },
+    {
+      "shot": "technical",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "W porównywalnym oknie"
+    },
+    {
+      "shot": "found",
+      "quiet": true
+    }
+  ],
+  "restart": true,
+  "integrated": true
+}

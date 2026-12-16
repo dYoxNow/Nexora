@@ -1,0 +1,336 @@
+uuid	UUID	UUID
+revision	Wersja rekordu	Revision
+asset_uuid	UUID aktywa	Asset UUID
+refs	Powiązania UUID	Linked UUIDs
+links	Powiązane UUID	Related UUIDs
+domain	Zakres sieci	Network scope
+lifecycle	Faza	Lifecycle
+author	Autor	Author
+approved	Zatwierdzenie	Approval
+attachments	Dowody UUID	Evidence UUIDs
+format	Format	Format
+section	Rejestr	Register
+name	Nazwa	Name
+role	Rola	Role
+asset_id	Nr majątkowy	Asset ID
+tag	Oznaczenie terenowe	Field tag
+vendor	Producent	Vendor
+family	Rodzina	Family
+model	Model	Model
+serial	Numer seryjny	Serial number
+criticality	Krytyczność	Criticality
+owner	Właściciel	Owner
+zone	Strefa	Zone
+site	Obiekt	Site
+station	Stacja	Station
+location	Lokalizacja	Location
+cabinet	Szafa	Cabinet
+port	Port	Port
+service	Usługa	Service
+operator	Operator	Operator
+supplier	Dostawca	Supplier
+authorization	Status autoryzacji	Authorisation
+support	Wsparcie	Support
+warranty	Gwarancja do	Warranty until
+eol	Koniec życia (EOL)	End of life
+eos	Koniec wsparcia (EOS)	End of support
+support_source	Źródło EOL/EOS	EOL/EOS source
+reviewed	Ostatni przegląd	Last review
+changed_on	Ostatnia zmiana	Last change
+hw	Wersja HW	Hardware revision
+firmware	Firmware	Firmware
+os	System operacyjny	Operating system
+software	Oprogramowanie	Software
+dependencies	Zależności	Dependencies
+chassis	Chassis ID	Chassis ID
+chassis_type	Podtyp chassis	Chassis subtype
+interfaces	Interfejsy	Interfaces
+virtual_id	Adres wirtualny	Virtual address
+ha	Wysoka dostępność	High availability
+proxy	Proxy ARP	Proxy ARP
+ip	Adresy IP	IP addresses
+mac	Adresy MAC	MAC addresses
+prefix	Prefiks	Prefix
+allocation	Sposób przydziału	Allocation
+dns	DNS	DNS
+ntp	NTP	NTP
+vlan	VLAN	VLAN
+vrf	VRF	VRF
+interface_type	Typ interfejsu	Interface type
+state	Stan	State
+gateway	Brama	Gateway
+isp	Operator łącza	Carrier
+apn	APN	APN
+wan_type	Adresacja WAN	WAN addressing
+redundancy	Redundancja	Redundancy
+exit	Potwierdzone wyjście	Verified egress
+vpn	VPN	VPN
+policy	Polityka	Policy
+ports	Porty	Ports
+management	Zarządzanie	Management
+stp	STP	STP
+lag	LAG	LAG
+native_vlan	Natywny VLAN	Native VLAN
+serial_bus	Magistrala	Bus
+serial_address	Adres na magistrali	Bus address
+baud	Prędkość transmisji	Baud rate
+parity	Parzystość	Parity
+gateway_id	UUID bramki	Gateway UUID
+sim_id	ID karty SIM	SIM identifier
+subscription	Abonament	Subscription
+expires	Wygasa	Expires
+protocol	Protokół	Protocol
+cycle_ms	Cykl (ms)	Cycle (ms)
+power_kw	Moc (kW)	Power (kW)
+process	Proces	Process
+controlled_by	Sterowanie przez	Controlled by
+medium	Medium	Medium
+port_a	Port A	Port A
+port_b	Port B	Port B
+length	Długość	Length
+route_label	Trasa kabla	Cable route
+provider	Dostawca usługi	Service provider
+platform	Platforma	Platform
+tenancy	Izolacja najemców	Tenant isolation
+shared	Współdzielenie	Sharing
+backup_ref	Odnośnik do kopii	Backup reference
+recorder	Rejestrator	Recorder
+retention_days	Retencja (dni)	Retention (days)
+access_group	Grupa dostępu	Access group
+classification	Klasa informacji	Classification
+confidentiality	Poufność	Confidentiality
+integrity	Integralność	Integrity
+availability	Dostępność	Availability
+authenticity	Autentyczność	Authenticity
+control	Sterowanie	Control
+production	Produkcja	Production
+safety	Bezpieczeństwo ludzi	Human safety
+evidence	Dowód	Evidence
+reference	Odnośnik	Reference
+note	Notatki	Notes
+type	Typ	Type
+manager	Zarządca	Manager
+contact	Kontakt funkcyjny	Function contact
+deputy	Zastępstwo	Deputy
+escalation	Eskalacja	Escalation
+lan	Odpowiedzialny za LAN	LAN responsibility
+router	Opiekun routera	Router responsibility
+scada	Odpowiedzialny za SCADA	SCADA responsibility
+cctv	Odpowiedzialny za CCTV	CCTV responsibility
+remote	Dostęp zdalny	Remote access
+contract	Granice umowy	Contract scope
+entity	Podmiot	Entity
+system	System	System
+scope	Zakres	Scope
+boundary	Granica odpowiedzialności	Responsibility boundary
+review_due	Termin przeglądu	Review due
+services	Usługi	Services
+sites	Obiekty	Sites
+investor	Inwestor	Investor
+portfolio	Portfolio	Portfolio
+grid_point	Punkt przyłączenia	Grid connection
+om	Opiekun O&M	O&M contact
+security	Ochrona fizyczna	Physical security
+integrator	Integrator	Integrator
+manufacturer	Kontakt producenta	Manufacturer contact
+address	Adres lub domena	Address or domain
+continuous	Ciągłe użycie	Ongoing use
+administrator	Administrator	Administrator
+confirmation	Potwierdzenie	Confirmation
+valid_from	Obowiązuje od	Valid from
+valid_to	Obowiązuje do	Valid until
+handover	Stan przekazania	Handover status
+source_ref	Źródło przydziału	Assignment reference
+if_index	ifIndex	ifIndex
+alias	Alias	Alias
+speed	Prędkość	Speed
+mtu	MTU	MTU
+interface_id	ID interfejsu	Interface ID
+version	Wersja	Version
+method	Metoda	Method
+confidence	Pewność źródła	Source confidence
+from	Źródło	From
+to	Cel	To
+direction	Kierunek	Direction
+volume	Wolumen (B)	Volume (B)
+count	Liczba	Count
+device	Urządzenie	Device
+route_id	ID routingu	Routing ID
+reason	Uzasadnienie	Reason
+rule	Reguła	Rule
+rule_version	Wersja ocenianej reguły	Assessed control version
+approver	Zatwierdzający	Approver
+family_ip	Rodzina IP	IP family
+guid	GUID karty	Adapter GUID
+observed	Zaobserwowano	Observed
+allowed	Dozwolone	Allowed
+required	Wymagane	Required
+purpose	Cel użycia	Purpose
+mfa	MFA	MFA
+cloud	Chmura producenta	Vendor cloud
+consent	Zgoda	Consent
+revoke	Sposób wycofania	Revocation
+certificate	Identyfikator certyfikatu	Certificate ID
+updates	Aktualizacje	Updates
+advisory	Komunikat producenta	Vendor notice
+exception	Wyjątek	Exception
+risk	Ryzyko	Risk
+backup_date	Data kopii	Backup date
+restored	Próba odtworzenia	Recovery drill
+rto	RTO	RTO
+rpo	RPO	RPO
+spare	Sprzęt zapasowy	Spare equipment
+single_failure	Pojedynczy punkt awarii	Single point of failure
+wan_loss	Po utracie WAN	WAN failure mode
+log_source	Źródło logów	Log source
+timezone	Strefa czasowa	Time zone
+synchronization	Synchronizacja	Time sync
+last_event	Ostatni wpis	Last entry
+alarm_proof	Dowód alarmu	Alarm evidence
+category	Kategoria	Category
+permissions	Uprawnienia	Permissions
+withdrawn	Data wycofania	Withdrawal date
+basis	Podstawa	Basis
+hold	Blokada usunięcia	Retention hold
+disposal	Protokół brakowania	Disposal record
+id	Identyfikator	Identifier
+verified	Zweryfikowano	Verified on
+applicability	Stosowalność	Applicability
+required_fields	Wymagane pola	Required fields
+test	Sposób weryfikacji	Test
+recommendation	Zalecenie	Recommendation
+retest	Ponowna weryfikacja	Retest
+result	Wynik	Result
+compensating	Środki kompensacyjne	Compensating controls
+group	Grupa	Group
+field	Pole	Field
+expected	Oczekiwane	Expected
+comparison	Porównanie	Comparison
+probability	Prawdopodobieństwo	Likelihood
+impact	Wpływ	Impact
+consequence	Konsekwencja	Consequence
+controls	Zabezpieczenia	Controls
+action	Czynność	Action
+due	Termin	Due
+priority	Priorytet	Priority
+criterion	Kryterium odbioru	Acceptance criterion
+answer	Odpowiedź	Answer
+discrepancy	Przy rozbieżności	On discrepancy
+checked_by	Sprawdził	Checked by
+checked_on	Data sprawdzenia	Checked on
+label	Oznaczenie	Label
+client	Klient	Client
+at	Czas obserwacji	Observed at
+ttl	TTL (s)	TTL (s)
+port_a_type	Podtyp portu A	Port A subtype
+port_b_type	Podtyp portu B	Port B subtype
+window	Okno pomiaru	Observation window
+bridge_port	Port mostu	Bridge port
+fdb_id	FDB ID	FDB ID
+if_name	ifName	ifName
+if_type	ifType	ifType
+instance	Instancja	Instance
+member	Członek	Member
+next_hop	Następny skok	Next hop
+metric	Metryka	Metric
+if_metric	Metryka interfejsu	Interface metric
+zone_a	Strefa A	Zone A
+zone_b	Strefa B	Zone B
+median_ms	Mediana (ms)	Median (ms)
+p95_ms	p95 (ms)	p95 (ms)
+gap_ms	Najdłuższa przerwa (ms)	Longest gap (ms)
+host	Host	Host
+excerpt	Fragment dowodu	Evidence excerpt
+previous	Przed zmianą	Previous
+current	Po zmianie	Current
+difference	Co zaobserwowano	Observation
+significance	Znaczenie dla eksploatacji	Operational impact
+limitations	Ograniczenia oceny	Limitations
+link_type	Typ łącza	Link type
+quality	Jakość próbki	Sample quality
+description	Opis	Description
+digest	SHA-256	SHA-256
+nic_vendor	Producent karty	Network card vendor
+host_status	Stan hosta	Host state
+names	Nazwy	Names
+if_alias	ifAlias	ifAlias
+lldp_port	Port LLDP	LLDP port
+port_mac	MAC portu	Port MAC
+lag_id	LAG ID	LAG ID
+ot_schema	Wersja formatu	Format version
+ot_section	Typ rejestru	Register type
+ot_source	UUID źródła	Source UUID
+ot_time	Czas obserwacji (UTC)	Observation time (UTC)
+ot_attachments	Załączniki UUID	Attachment UUIDs
+ot_author	Autor zapisu	Record author
+ot_approved	Zatwierdzono	Approved
+ot_updated	Modyfikacja (UTC)	Modified (UTC)
+sector	Sektor	Sector
+qualification	Kwalifikacja	Classification
+exclusions	Wyłączenia	Exclusions
+eligibility	Data spełnienia przesłanek	Eligibility date
+transition	Okresy przejściowe	Transitional provisions
+imported	Czas importu	Import time
+complete	Kompletność	Completeness
+value	Wartość	Value
+strength	Siła dowodu	Evidence strength
+restricted	Dostęp zastrzeżony	Restricted access
+product	Produkt	Product
+expected_assets	Liczba aktywów według wykazu	Expected assets
+expected_links	Liczba połączeń według wykazu	Expected physical links
+expected_risks	Liczba scenariuszy ryzyka	Expected risk scenarios
+freshness_days	Ważność przeglądu w dniach	Review validity in days
+round	Seria przeglądu	Review cycle
+arp_query	Zapytania ARP	ARP requests
+arp_reply	Odpowiedzi ARP	ARP replies
+dns_query	Zapytania DNS	DNS queries
+dns_reply	Odpowiedzi DNS	DNS replies
+dns_error	Błędy DNS	DNS errors
+broadcast	Ramki rozgłoszeniowe	Broadcast frames
+multicast	Ramki grupowe	Multicast frames
+captured	Zapisano [B]	Captured [B]
+invalid	Nieprawidłowe ramki	Invalid frames
+short	Skrócone ramki	Truncated frames
+unsupported	Nieobsługiwane ramki	Unsupported frames
+undated	Bez czasu	Undated
+ns	Wyszukiwanie sąsiada IPv6	Neighbor solicitation
+na	Ogłoszenia sąsiada IPv6	Neighbor advertisement
+rst	Flagi RST	RST flags
+lldp	Ramki LLDP	LLDP frames
+repeat	Podejrzenie powtórzeń	Possible repeats
+recorder_drops	Odrzucone w rejestratorze	Recorder drops
+ts_offset	Korekta czasu [s]	Time offset [s]
+ts_unit	Jednostek na sekundę	Ticks per second
+snaplen	Limit zapisu ramki [B]	Capture limit per frame [B]
+series	Przedziały czasowe	Time series
+duration_ms	Czas trwania [ms]	Duration [ms]
+first	Pierwsza obserwacja [ms UTC]	First observation [ms UTC]
+last	Ostatnia obserwacja [ms UTC]	Last observation [ms UTC]
+gap_end	Koniec przerwy [ms UTC]	Gap end [ms UTC]
+approval	Zatwierdzenie	Approval
+source_id	Identyfikator źródła	Source ID
+original_id	Pierwotny UUID	Original UUID
+intervals	Liczba odstępów	Interval count
+reverse	Kierunek odwrotny	Reverse direction
+validation	Weryfikacja	Validation
+traffic_series	Szereg czasowy	Time series
+page	Część	Part
+status	Status	Status
+local_id	Lokalny identyfikator portu	Local port identifier
+port_type	Rodzaj identyfikatora portu	Port identifier subtype
+chassis_a_type	Podtyp chassis A	Chassis A subtype
+chassis_b_type	Podtyp chassis B	Chassis B subtype
+l2_domain	Domena rozgłoszeniowa	Broadcast domain
+members	Członkowie agregatu	Aggregate members
+baseline_snapshot	Migawka odniesienia	Reference snapshot
+origin	Pochodzenie danych	Data origin
+import_basis	Identyfikator porównania wersji	Revision comparison identifier
+sheet	Arkusz źródłowy	Source worksheet
+line	Pozycja w źródle	Position in source
+section_name	Sekcja konfiguracji	Configuration section
+order	Kolejność w łańcuchu	Order in chain
+chain	Łańcuch	Chain
+operation	Operacja	Operation
+partial	Niepełny wpis	Partial statement
+setting	Ustawienie	Setting
+vpn_site	Numer sieci VPN	VPN network number

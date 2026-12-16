@@ -1,0 +1,83 @@
+{
+  "size": [
+    1590,
+    981
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 10,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Nmap / XML"
+    },
+    {
+      "click": "Importuj XML"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Strefa / B"
+    },
+    {
+      "shot": "mapped",
+      "quiet": true
+    },
+    {
+      "click": "Przypisz do kolejnych",
+      "contains": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "shot": "preview",
+      "quiet": true
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "shot": "committed",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz dane"
+    },
+    {
+      "shot": "inspect",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "shot": "history",
+      "quiet": true
+    },
+    {
+      "click": "Przypisane pliki"
+    },
+    {
+      "shot": "assigned",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

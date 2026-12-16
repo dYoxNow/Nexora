@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.ttf binary
+assets/Unifont-OFL-1.1.txt -text
+*.png binary
+*.jpg binary
+*.xlsx binary
+*.pcap binary
+*.pcapng binary
+*.ico binary
+*.gz binary
+*.zlib binary
+*.zip binary
+licensing/upstream/** -text
+docs/SPEC_PL.md -text
+fixtures/** -text

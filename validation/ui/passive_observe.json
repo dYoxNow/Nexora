@@ -1,0 +1,110 @@
+{
+  "size": [
+    1610,
+    1080
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 95,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "shot": "open",
+      "quiet": true
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "ms": 1500,
+      "shot": "sampling"
+    },
+    {
+      "click": "Pracuj w tle"
+    },
+    {
+      "ms": 1700,
+      "shot": "background"
+    },
+    {
+      "click": "Postęp"
+    },
+    {
+      "ms": 29500,
+      "shot": "half"
+    },
+    {
+      "expect": "Zobacz wyniki",
+      "quiet": true
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    },
+    {
+      "click": "Zobacz wyniki"
+    },
+    {
+      "shot": "results",
+      "quiet": true
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "click": "Otwórz raport"
+    },
+    {
+      "shot": "summary",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "shot": "chart",
+      "quiet": true
+    },
+    {
+      "click": "Pakiety/s"
+    },
+    {
+      "shot": "packets",
+      "quiet": true
+    },
+    {
+      "click": "Błędy i odrzucenia"
+    },
+    {
+      "shot": "errors",
+      "quiet": true
+    },
+    {
+      "click": "Jakość próbki"
+    },
+    {
+      "shot": "quality",
+      "quiet": true
+    },
+    {
+      "click": "Dane tabelaryczne"
+    },
+    {
+      "shot": "rows",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "passive": true,
+  "restart": true
+}

@@ -1,0 +1,9 @@
+[package]
+name = "verify-printpdf"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+[dependencies]
+printpdf={version="=0.13.2",default-features=false}
+

@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!DOCTYPE nmaprun>
+<nmaprun start="1700000900" version="DEMO">
+  <host endtime="1700000920">
+    <status state="up"/>
+    <address addr="198.51.100.59" addrtype="ipv4"/>
+    <hostnames><hostname name="Domknięty host demonstracyjny"/></hostnames>
+    <ports><port protocol="tcp" portid="8080"><state state="unfiltered"/></port></ports>
+  </host>
+  <host>
+    <status state="up"/>
+    <address addr="198.51.100.60" addrtype="ipv4"/>
+    <ports><port protocol="tcp" portid="80"><state state="op

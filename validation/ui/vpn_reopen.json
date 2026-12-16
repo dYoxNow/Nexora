@@ -1,0 +1,73 @@
+{
+  "size": [
+    1690,
+    1080
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Trasy tuneli DEMO",
+      "contains": true
+    },
+    {
+      "ms": 670,
+      "quiet": true
+    },
+    {
+      "shot": "reopened",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "click": "Trasy VPN"
+    },
+    {
+      "shot": "routes",
+      "quiet": true
+    },
+    {
+      "click": "Adres IP obiektu"
+    },
+    {
+      "text": "10.40.1.64"
+    },
+    {
+      "shot": "v4",
+      "quiet": true
+    },
+    {
+      "click": "Wyczyść adres"
+    },
+    {
+      "click": "Trasy karty"
+    },
+    {
+      "shot": "entries",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "issues",
+      "quiet": true
+    },
+    {
+      "click": "Karta wyjść WAN",
+      "contains": true
+    },
+    {
+      "shot": "report",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

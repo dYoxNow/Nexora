@@ -1,0 +1,102 @@
+{
+  "size": [
+    1500,
+    933
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "click": "Próbki ruchu"
+    },
+    {
+      "click": "Importuj próbkę"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "text": "A/OT"
+    },
+    {
+      "click": "Odczytaj interfejsy"
+    },
+    {
+      "shot": "choose",
+      "quiet": true
+    },
+    {
+      "click": "2 / 0    PCAPNG",
+      "contains": true
+    },
+    {
+      "click": "Przypisz do kolejnych",
+      "contains": true
+    },
+    {
+      "shot": "picked",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "shot": "preview",
+      "quiet": true,
+      "ms": 880
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "shot": "saved",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz dane"
+    },
+    {
+      "shot": "imported",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "sample",
+      "quiet": true
+    },
+    {
+      "click": "Metadane źródła"
+    },
+    {
+      "shot": "record",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "LLDP"
+    },
+    {
+      "shot": "lldp",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

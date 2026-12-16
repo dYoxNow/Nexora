@@ -1,0 +1,35 @@
+{
+  "size": [
+    1610,
+    1080
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 10,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "shot": "inactive",
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "shot": "inactive_cloud",
+      "quiet": true
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "shot": "status",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

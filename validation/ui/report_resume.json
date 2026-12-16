@@ -1,0 +1,82 @@
+{
+  "size": [
+    1600,
+    970
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 30,
+  "steps": [
+    {
+      "click": "Wznowienie dokumentacji",
+      "contains": true
+    },
+    {
+      "ms": 520,
+      "quiet": true
+    },
+    {
+      "shot": "reopened",
+      "quiet": true
+    },
+    {
+      "click": "Pełny"
+    },
+    {
+      "click": "OT"
+    },
+    {
+      "click": "Zastosuj profil"
+    },
+    {
+      "shot": "changed",
+      "quiet": true
+    },
+    {
+      "click": "Wznów raporty"
+    },
+    {
+      "expect": "Zobacz wyniki"
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    },
+    {
+      "click": "Zobacz wyniki"
+    },
+    {
+      "expect": "Mapa migawki"
+    },
+    {
+      "shot": "snap",
+      "quiet": true
+    },
+    {
+      "click": "Pomiary"
+    },
+    {
+      "shot": "sample",
+      "quiet": true
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "click": "Otwórz raport"
+    },
+    {
+      "shot": "same",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "all",
+      "quiet": true
+    }
+  ],
+  "restart": true,
+  "integrated": true
+}

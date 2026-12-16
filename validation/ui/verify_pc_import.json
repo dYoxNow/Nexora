@@ -1,0 +1,36 @@
+{
+  "size": [
+    1500,
+    933
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "click": "Próbki ruchu"
+    },
+    {
+      "shot": "restored",
+      "quiet": true
+    },
+    {
+      "click": "ARP / NDP"
+    },
+    {
+      "shot": "cache",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

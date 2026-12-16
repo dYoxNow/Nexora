@@ -1,0 +1,155 @@
+{
+  "size": [
+    1502,
+    904
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Pakiety offline"
+    },
+    {
+      "shot": "again",
+      "quiet": true
+    },
+    {
+      "click": "Wycofaj aktualizację",
+      "nth": 1
+    },
+    {
+      "expect": "Wycofaj najpierw nowszą wersję kanału",
+      "contains": true
+    },
+    {
+      "shot": "blocked",
+      "quiet": true
+    },
+    {
+      "click": "Ukryj komunikat"
+    },
+    {
+      "click": "Wycofaj aktualizację"
+    },
+    {
+      "ms": 350
+    },
+    {
+      "shot": "review",
+      "quiet": true
+    },
+    {
+      "click": "DEMO.O01",
+      "contains": true
+    },
+    {
+      "shot": "local",
+      "quiet": true
+    },
+    {
+      "click": "Anuluj"
+    },
+    {
+      "shot": "cancel",
+      "quiet": true
+    },
+    {
+      "click": "Wycofaj aktualizację"
+    },
+    {
+      "click": "Wycofaj także sprawdzone",
+      "contains": true
+    },
+    {
+      "shot": "accepted",
+      "quiet": true
+    },
+    {
+      "click": "Wycofaj"
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "shot": "rolled",
+      "quiet": true
+    },
+    {
+      "click": "Usuń zaufanie"
+    },
+    {
+      "shot": "untrust",
+      "quiet": true
+    },
+    {
+      "click": "Usuń"
+    },
+    {
+      "shot": "revoked",
+      "quiet": true
+    },
+    {
+      "click": "Sprawdź pakiet"
+    },
+    {
+      "ms": 350
+    },
+    {
+      "shot": "denied",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Bezpieczeństwo"
+    },
+    {
+      "click": "Wymagania"
+    },
+    {
+      "shot": "prior",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Kolumny"
+    },
+    {
+      "click": "Szukaj kolumny"
+    },
+    {
+      "text": "Oznaczenie czujnika"
+    },
+    {
+      "shot": "fieldcheck",
+      "quiet": true
+    },
+    {
+      "expect": "Oznaczenie czujnika"
+    },
+    {
+      "key": "Escape"
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

@@ -1,0 +1,100 @@
+{
+  "size": [
+    1502,
+    904
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Pakiety offline"
+    },
+    {
+      "shot": "pinned",
+      "quiet": true
+    },
+    {
+      "click": "Sprawdź pakiet"
+    },
+    {
+      "ms": 350
+    },
+    {
+      "shot": "still_denied",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Wycofaj aktualizację"
+    },
+    {
+      "ms": 350
+    },
+    {
+      "shot": "clean",
+      "quiet": true
+    },
+    {
+      "click": "Wycofaj"
+    },
+    {
+      "ms": 560,
+      "quiet": true
+    },
+    {
+      "shot": "removed",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Bezpieczeństwo"
+    },
+    {
+      "click": "Wymagania"
+    },
+    {
+      "shot": "empty",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Kolumny"
+    },
+    {
+      "click": "Szukaj kolumny"
+    },
+    {
+      "text": "sensor_code"
+    },
+    {
+      "shot": "fieldcheck",
+      "quiet": true
+    },
+    {
+      "expect": "sensor_code"
+    },
+    {
+      "key": "Escape"
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

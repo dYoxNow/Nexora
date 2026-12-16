@@ -1,0 +1,67 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "shot": "welcome",
+      "quiet": true
+    },
+    {
+      "click": "Nowy projekt"
+    },
+    {
+      "shot": "new",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "shot": "demo",
+      "quiet": true
+    },
+    {
+      "click": "Nmap   Nie wykryto"
+    },
+    {
+      "shot": "nmap",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "shot": "settings",
+      "quiet": true
+    },
+    {
+      "click": "Ciemny"
+    },
+    {
+      "shot": "dark",
+      "quiet": true
+    },
+    {
+      "click": "English"
+    },
+    {
+      "shot": "english",
+      "quiet": true
+    }
+  ]
+}

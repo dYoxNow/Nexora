@@ -1,0 +1,56 @@
+{
+  "size": [
+    1470,
+    910
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 13,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "shot": "returned",
+      "quiet": true
+    },
+    {
+      "click": "Wznów w nowym oknie"
+    },
+    {
+      "ms": 2150,
+      "shot": "sampling"
+    },
+    {
+      "click": "Zakończ pomiar"
+    },
+    {
+      "shot": "short",
+      "quiet": true
+    },
+    {
+      "expect": "Zobacz wyniki"
+    },
+    {
+      "click": "Otwórz raport"
+    },
+    {
+      "shot": "summary",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Zmiany"
+    },
+    {
+      "shot": "history",
+      "quiet": true
+    }
+  ],
+  "passive": true,
+  "integrated": true,
+  "restart": true
+}

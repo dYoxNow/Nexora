@@ -1,0 +1,42 @@
+{
+  "size": [
+    1600,
+    970
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 30,
+  "steps": [
+    {
+      "click": "Wznowienie dokumentacji",
+      "contains": true
+    },
+    {
+      "ms": 520,
+      "quiet": true
+    },
+    {
+      "shot": "later",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "reopened",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Zmiany"
+    },
+    {
+      "shot": "frozen",
+      "quiet": true
+    }
+  ],
+  "restart": true,
+  "integrated": true
+}

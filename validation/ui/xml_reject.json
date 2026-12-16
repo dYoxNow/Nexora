@@ -1,0 +1,68 @@
+{
+  "size": [
+    1580,
+    980
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 9,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Nmap / XML"
+    },
+    {
+      "click": "Importuj XML"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Strefa / B"
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "shot": "reject",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz w kwarantannie"
+    },
+    {
+      "ms": 530,
+      "quiet": true
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "click": "Kwarantanna"
+    },
+    {
+      "shot": "blocked",
+      "quiet": true
+    },
+    {
+      "click": "Historia źródeł"
+    },
+    {
+      "shot": "unchanged",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

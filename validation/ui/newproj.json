@@ -1,0 +1,71 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 4,
+  "steps": [
+    {
+      "click": "Nowy projekt"
+    },
+    {
+      "ms": 470,
+      "shot": "form"
+    },
+    {
+      "text": "Ów projekt z dość długim tytułem, statusem i nazwą"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Łąki Zielone"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Autor DEMO"
+    },
+    {
+      "shot": "filled",
+      "quiet": true
+    },
+    {
+      "click": "Utwórz projekt"
+    },
+    {
+      "ms": 580,
+      "quiet": true,
+      "shot": "empty"
+    },
+    {
+      "click": "Wybierz interfejsy"
+    },
+    {
+      "ms": 480,
+      "quiet": true,
+      "shot": "selector"
+    },
+    {
+      "click": "Wyczyść"
+    },
+    {
+      "click": "Zastosuj wybór"
+    },
+    {
+      "shot": "none",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "ms": 950,
+      "quiet": true,
+      "shot": "saved"
+    }
+  ]
+}

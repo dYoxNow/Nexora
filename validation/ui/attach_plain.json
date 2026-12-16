@@ -1,0 +1,100 @@
+{
+  "size": [
+    1630,
+    1040
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "shot": "recent",
+      "quiet": true
+    },
+    {
+      "click": "Chroniony ·",
+      "contains": true
+    },
+    {
+      "click": "Hasło",
+      "quiet": true
+    },
+    {
+      "text": "DEMO kopia ochronna ą 02"
+    },
+    {
+      "click": "Otwórz"
+    },
+    {
+      "ms": 1200,
+      "quiet": true
+    },
+    {
+      "shot": "opened",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Router brzegowy"
+    },
+    {
+      "shot": "search",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz  /  Router brzegowy",
+      "contains": true
+    },
+    {
+      "shot": "details",
+      "quiet": true
+    },
+    {
+      "click": "Dodaj dowód"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Opis dowodu"
+    },
+    {
+      "text": "Testowe oznaczenie końca toru na zdjęciu"
+    },
+    {
+      "shot": "attachment",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "shot": "preview",
+      "quiet": true
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "ms": 1200,
+      "quiet": true
+    },
+    {
+      "shot": "committed",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz dane"
+    },
+    {
+      "shot": "stored",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}
