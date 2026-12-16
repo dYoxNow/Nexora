@@ -62,6 +62,19 @@ fn sample() -> (Scan, Vec<Host>) {
 }
 
 #[test]
+fn uncertain_udp_state_keeps_its_label_and_only_suppresses_reply_only_differences() {
+    use PortState::*;
+    assert_eq!(OpenOrFiltered.label_pl(), "otwarty lub filtrowany");
+    for (before, after) in [(Open, OpenOrFiltered), (OpenOrFiltered, Open)] {
+        assert!(!after.changed_from(before, true));
+        assert!(after.changed_from(before, false));
+    }
+    assert!(Closed.changed_from(OpenOrFiltered, true));
+    assert!(Filtered.changed_from(Open, true));
+    assert!(!Open.changed_from(Open, false));
+}
+
+#[test]
 fn schema_roundtrip_and_persistent_identity() -> Result<()> {
     let tmp = tempdir()?;
     let path = tmp.path().join("Łódź 例.nexora");
