@@ -12,6 +12,7 @@ pub mod desktop;
 pub mod model;
 pub mod notices;
 pub mod reports;
+pub mod scan;
 pub mod storage;
 pub mod store;
 pub mod topology;
