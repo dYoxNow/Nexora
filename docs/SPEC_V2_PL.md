@@ -44,7 +44,7 @@ Nexora 2.0 odpowiada na trzy pytania: co jest w tej sieci, jak to jest połączo
 
 **Poza zakresem (jawnie).** Zarządzanie i konfiguracja urządzeń, logowanie się na urządzenia, testy podatności i exploity, zgodność KSC/NIS2, ocena ryzyka, checklisty odbiorowe, zadania i Kanban, ewidencja majątku, gwarancje i EOL, dokumentacja PV, raporty inwestorskie, podpisane pakiety aktualizacji reguł, test HTTPS do Internetu, analiza tuneli VPN.
 
-**Zasada bezpieczeństwa OT.** Domyślny profil skanu nie wysyła nic poza ARP, ICMP echo i TCP SYN/connect do listy portów, z limitem 20 pakietów/s na cały skan i max 1 równoczesnym połączeniem na host. Zapytania protokołów OT (Modbus, S7, ENIP) są osobnymi, wyłączonymi domyślnie przełącznikami z ostrzeżeniem.
+**Zasada bezpieczeństwa OT (wiążąca, nadrzędna nad innymi sekcjami).** Domyślny profil to „OT bezpieczny” i jest to skan aktywny. Wysyła: ARP, ICMP echo, TCP connect do listy podstawowej portów oraz sondy z poziomu *Pasywna* i *Bezpieczna* z katalogu usług (baner, TLS, HTTP GET, SNMP v2c GET z `public`, ONVIF/WS-Discovery, SSDP, mDNS, NetBIOS, RTSP OPTIONS). Limity: 20 pakietów/s na cały skan, 4 hosty równolegle, max 1 połączenie TCP na host. Sondy poziomu *OT-opcja* (Modbus, S7, MMS, OPC UA, IEC 104, DNP3, ENIP, BACnet, FINS, Fox, KNX, CoAP) są domyślnie wyłączone, każda osobnym przełącznikiem z ostrzeżeniem. Test wyjścia do Internetu jest domyślnie wyłączony. Profil „Tylko pasywnie” istnieje jako opcja, nie jako domyślny. Stara specyfikacja `docs/SPEC_PL.md` (zakaz wysyłania pakietów) nie obowiązuje.
 
 ## Co zostaje, co upraszczamy, co usuwamy
 
@@ -101,7 +101,7 @@ Każde źródło produkuje te same `Observation`; korelacja łączy je w hosty, 
 | `scan` | `id`, `started`, `finished`, `iface_guid`, `iface_name`, `local_ip`, `ranges`, `profile`, `flags`, `status` | `status`: complete, stopped, interrupted, import |
 | `host` | `id` (UUID), `first_seen`, `last_seen`, `class`, `class_reason`, `label`, `role`, `location`, `note` | Tożsamość trwała między przeglądami; ostatnie 4 pola ręczne |
 | `observation` | `scan_id`, `host_id`, `source`, `key`, `value`, `at` | `key`: ip, mac, name, vendor, model, firmware, serial, os, vlan |
-| `service` | `scan_id`, `host_id`, `proto`, `port`, `state`, `name`, `banner`, `at` | `state`: open, closed, filtered |
+| `service` | `scan_id`, `host_id`, `proto`, `port`, `state`, `name`, `banner`, `at` | `state`: open, closed, filtered, open\_or\_filtered. Ten ostatni oznacza UDP bez odpowiedzi; przy migracji projektów 1.x stan `open\|filtered` przechodzi na niego 1:1, bez zgadywania |
 | `link` | `scan_id`, `a_host`, `a_port`, `b_host`, `b_port`, `kind`, `confidence` | `kind`: lldp, cdp, fdb, segment; `confidence`: confirmed, probable, undetermined |
 | `import` | `id`, `scan_id`, `name`, `kind`, `sha256`, `imported` | Import pliku tworzy własny `scan` ze statusem import |
 
@@ -118,7 +118,7 @@ Nexora skanuje wyłącznie API Windows dostępnymi bez uprawnień administratora
 | 1. Kontekst | Odczyt karty, tras, ARP cache | `GetAdaptersAddresses`, `GetIpForwardTable2`, `GetIpNetTable2` (już w `system/net.rs`) | Nie | Podsieć do skanu, brama, DNS |
 | 2. Odkrywanie L2 | ARP request do każdego IP podsieci | `ResolveIpNetEntry2` lub `SendARP` | Nie | IP + MAC, także hostów blokujących ICMP |
 | 3. Odkrywanie L3 | ICMP echo (dla podsieci zdalnych za routerem) | `IcmpSendEcho2Ex` / `Icmp6SendEcho2` | Nie | Osiągalność, TTL (wskazówka systemu) |
-| 4. Porty | TCP connect z krótkim timeoutem | `socket2` non-blocking connect | Nie | open / closed / filtered (brak odpowiedzi) |
+| 4. Porty | TCP connect z krótkim timeoutem | `socket2` non-blocking connect | Nie | open / closed / filtered (brak odpowiedzi TCP); dla UDP open\_or\_filtered |
 | 5. Identyfikacja | Zapytania protokołów (lista niżej) | UDP i TCP przez `socket2` | Nie | Producent, model, firmware, nazwa |
 | 6. Nasłuch (opcja) | LLDP, CDP, ARP, DHCP, tag VLAN przez 60 s | istniejący pomocnik Pktmon | Tak (UAC) | Port switcha laptopa, VLAN, ciche hosty |
 
@@ -322,7 +322,7 @@ Strategia: nowy rdzeń i nowe UI powstają obok starego kodu, potem `main.rs` pr
    3. Dodaj `docs/SPEC_V2_PL.md` z treścią tego dokumentu; stary `SPEC_PL.md` oznacz nagłówkiem „Archiwum 1.0”.
    4. Dodaj workflow CI (GitHub Actions, `windows-latest`): fmt, clippy, test, build release.
 2. **Nowy model danych i magazyn (`src/model.rs`, `src/store.rs`).**
-   1. Typy: `Scan`, `Host`, `Observation`, `Service`, `Link`, `Import` według sekcji o architekturze. Enumy `Source`, `Confidence`, `HostClass`, `ScanStatus`, `PortState` z `serde`.
+   1. Typy: `Scan`, `Host`, `Observation`, `Service`, `Link`, `Import` według sekcji o architekturze. Enumy `Source`, `Confidence`, `HostClass`, `ScanStatus`, `PortState` z `serde`. `PortState` ma 4 warianty: `Open`, `Closed`, `Filtered`, `OpenOrFiltered`; UI i raport pokazują ostatni jako „otwarty lub filtrowany”, a porównanie przeglądów nie zgłasza zmiany `OpenOrFiltered` ↔ `Open`, gdy różnica wynika tylko z tego, że jeden ze skanów dostał odpowiedź protokołową
    2. SQLite schemat 3, tabele jak w sekcji o architekturze, `PRAGMA user_version = 3`, WAL, jedna transakcja na zapis wyniku skanu w porcjach po 500 wierszy.
    3. Otwieranie pliku ze schematem 2 (Nexora 1.x): komunikat „To projekt Nexora 1.x. Otwórz go w wersji archiwalnej albo zaimportuj hosty” i akcja importu tylko źródeł `Nmap XML` i aktywów `lifecycle=observed`. Plik zaszyfrowany 1.x: tylko komunikat, bez importu.
    4. Testy: zapis i odczyt, przerwanie w połowie transakcji, plik tylko do odczytu, plik z przyszłym `user_version`.
