@@ -12,6 +12,7 @@ Wersja 1.0.0-rc.1. Trwa odbiór. Ograniczenia z [KNOWN_LIMITATIONS.md](KNOWN_LIM
 | E. Aplikacja | Interfejs PL/EN, projekty, pięć głównych widoków, inspektor, ustawienia, integracje i licencje. Przebiegi syntetyczne w `validation/ui`. |
 | F. Raporty | 18 szablonów, wspólny model ekranu i druku. Testy niezależne CSV, XLSX, HTML, obrazu, PDF i rewizji. |
 | G. Weryfikacja | P59 usuwa osobną integrację z systemem monitorowania. P60–62 obejmują ochronę pamięci, testy interfejsu i TLS po potokach. Trwa powtórzenie odbioru na jednym EXE. |
+| Dokumentacja | [Obsługa PL](docs/INSTRUKCJA_PL.md) i [EN](docs/GUIDE_EN.md), [architektura](docs/ARCHITECTURE.md), [źródła](docs/SOURCES.md), [ochrona](docs/BEZPIECZENSTWO_PL.md) i [porównanie SDK](docs/COMPATIBILITY.md). |
 | H. Dystrybucja | D3D12, 263 pozycje SBOM. P62 ma pełną kontrolę narzędzi i źródeł. Wymaga potwierdzenia na czystych Windows 10 i 11. |
 
 ## Kontynuacja
