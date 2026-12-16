@@ -1,0 +1,401 @@
+use super::*;
+use crate::{
+    domain as old,
+    storage::{self, Key, Purpose},
+};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use tempfile::tempdir;
+
+fn sample() -> (Scan, Vec<Host>) {
+    let a = Uuid::from_u128(1);
+    let b = Uuid::from_u128(2);
+    let mut hosts = vec![Host::new(a, 25), Host::new(b, 30)];
+    hosts[0].label = "Kamera Łódź".into();
+    hosts[0].role = "Podgląd".into();
+    hosts[0].location = "Hala".into();
+    hosts[0].note = "O'Brien 🎥".into();
+    hosts[0].class = HostClass::Cctv;
+    hosts[0].class_reason = "DEMO".into();
+    let mut scan = Scan::new(20, ScanStatus::Import);
+    scan.finished = Some(40);
+    scan.iface_guid = Uuid::new_v4().to_string();
+    scan.iface_name = "Ethernet 1".into();
+    scan.local_ip = "192.0.2.3".into();
+    scan.ranges = vec!["192.0.2.0/28".into(), "2001:db8::1".into()];
+    scan.profile = "passive".into();
+    scan.flags.insert("listen".into(), false);
+    scan.observations.push(Observation {
+        host_id: a,
+        source: Source::Table,
+        key: ObservationKey::Ip,
+        value: "192.0.2.7".into(),
+        at: 25,
+    });
+    scan.links.push(Link {
+        a_host: a,
+        a_port: "A".into(),
+        b_host: b,
+        b_port: "B".into(),
+        kind: LinkKind::Lldp,
+        confidence: Confidence::Confirmed,
+    });
+    scan.services.push(Service {
+        host_id: b,
+        proto: "udp".into(),
+        port: 4599,
+        state: PortState::OpenOrFiltered,
+        name: String::new(),
+        banner: "raw\0text".into(),
+        at: 30,
+    });
+    scan.imports.push(Import {
+        id: Uuid::new_v4(),
+        name: "sieć.csv".into(),
+        kind: "csv".into(),
+        sha256: old::hash(b"csv"),
+        imported: 40,
+    });
+    (scan, hosts)
+}
+
+#[test]
+fn schema_roundtrip_and_persistent_identity() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("Łódź 例.nexora");
+    let (scan, mut hosts) = sample();
+    {
+        let mut store = Store::create(&path, "Łódź")?;
+        assert_eq!(version(&store.db)?, 3);
+        assert_eq!(
+            store
+                .db
+                .pragma_query_value(None, "journal_mode", |r| r.get::<_, String>(0))?,
+            "wal"
+        );
+        assert_eq!(
+            store
+                .db
+                .query_row("SELECT value FROM meta WHERE key='app_version'", [], |r| {
+                    r.get::<_, String>(0)
+                })?,
+            env!("CARGO_PKG_VERSION")
+        );
+        store.save_scan(&scan, &hosts)?;
+        assert_eq!(
+            store
+                .db
+                .query_row("SELECT state FROM service", [], |r| r.get::<_, String>(0))?,
+            "open_or_filtered"
+        );
+        assert!(store.save_scan(&scan, &hosts).is_err());
+    }
+    assert!(Store::create(&path, "inna nazwa").is_err());
+    let mut store = Store::open(&path)?;
+    assert!(!store.is_read_only());
+    assert_eq!(store.site()?, "Łódź");
+    assert_eq!(store.load_scan(scan.id)?, scan);
+    assert_eq!(store.hosts()?, hosts);
+    assert_eq!(
+        serde_json::from_slice::<Scan>(&serde_json::to_vec(&scan)?)?,
+        scan
+    );
+    let mut newer = Host::new(hosts[0].id, 70);
+    newer.class = HostClass::Network;
+    newer.class_reason = "nowe dane".into();
+    let stopped = Scan::new(70, ScanStatus::Stopped);
+    store.save_scan(&stopped, &[newer])?;
+    let earlier = Scan::new(10, ScanStatus::Interrupted);
+    store.save_scan(&earlier, &[Host::new(hosts[0].id, 10)])?;
+    hosts[0].last_seen = 70;
+    hosts[0].first_seen = 10;
+    hosts[0].class = HostClass::Network;
+    hosts[0].class_reason = "nowe dane".into();
+    assert_eq!(store.hosts()?, hosts);
+    assert_eq!(store.scans()?, [earlier.id, scan.id, stopped.id]);
+    assert_eq!(store.load_scan(scan.id)?, scan);
+    Ok(())
+}
+
+#[test]
+fn interrupt_second_batch_rolls_back_first_batch_and_host_updates() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("interrupted.nexora");
+    let mut store = Store::create(&path, "Próba")?;
+    let (first, hosts) = sample();
+    store.save_scan(&first, &hosts)?;
+    let mut next = Scan::new(75, ScanStatus::Complete);
+    next.observations = vec![first.observations[0].clone(); 1001];
+    let updated = [Host::new(hosts[0].id, 80), Host::new(Uuid::new_v4(), 80)];
+
+    // Interrupt SQLite after a full 500-row statement, while the next is executing.
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = count.clone();
+    store
+        .db
+        .update_hook(Some(move |_, _: &str, table: &str, _| {
+            if table == "observation" {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+        }))?;
+    let progress = count.clone();
+    store.db.progress_handler(
+        1,
+        Some(move || progress.load(Ordering::Relaxed) > BATCH_SIZE),
+    )?;
+    let error = store.save_scan(&next, &updated).unwrap_err();
+    assert_eq!(
+        error
+            .downcast_ref::<rusqlite::Error>()
+            .unwrap()
+            .sqlite_error_code(),
+        Some(rusqlite::ErrorCode::OperationInterrupted)
+    );
+    assert_eq!(count.load(Ordering::Relaxed), 501);
+    drop(store);
+    let mut store = Store::open(&path)?;
+    assert_eq!(store.scans()?, [first.id]);
+    assert_eq!(store.load_scan(first.id)?, first);
+    assert_eq!(store.hosts()?, hosts);
+    assert_eq!(
+        store
+            .db
+            .query_row("SELECT count(*) FROM observation", [], |r| r
+                .get::<_, i64>(0))?,
+        1
+    );
+    store.save_scan(&next, &updated)?;
+    assert_eq!(store.load_scan(next.id)?, next);
+    Ok(())
+}
+
+#[test]
+fn large_inventory_round_trip_crosses_all_batch_boundaries() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("hosts.nexora");
+    let mut scan = Scan::new(1, ScanStatus::Complete);
+    let hosts: Vec<_> = (1..=5000)
+        .map(|id| Host::new(Uuid::from_u128(id), 1))
+        .collect();
+    scan.observations = hosts
+        .iter()
+        .map(|h| Observation {
+            host_id: h.id,
+            source: Source::Table,
+            key: ObservationKey::Name,
+            value: h.id.to_string(),
+            at: 1,
+        })
+        .collect();
+    Store::create(&path, "A")?.save_scan(&scan, &hosts)?;
+    let store = Store::open(&path)?;
+    assert_eq!(store.hosts()?, hosts);
+    assert_eq!(store.load_scan(scan.id)?, scan);
+    Ok(())
+}
+
+#[test]
+fn late_foreign_key_failure_leaves_no_partial_scan() -> Result<()> {
+    let tmp = tempdir()?;
+    let mut store = Store::create(&tmp.path().join("fk.nexora"), "A")?;
+    let (mut scan, hosts) = sample();
+    scan.links[0].b_host = Uuid::new_v4();
+    assert!(store.save_scan(&scan, &hosts).is_err());
+    assert!(store.hosts()?.is_empty());
+    assert!(store.scans()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn read_only_allows_queries_rejects_writes() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("read-only.nexora");
+    let (scan, hosts) = sample();
+    Store::create(&path, "A")?.save_scan(&scan, &hosts)?;
+    let before = fs::read(&path)?;
+    let original = path.metadata()?.permissions();
+    let mut locked = original.clone();
+    locked.set_readonly(true);
+    fs::set_permissions(&path, locked)?;
+    let mut store = Store::open(&path)?;
+    assert!(store.is_read_only());
+    assert_eq!(store.load_scan(scan.id)?, scan);
+    let err = store
+        .save_scan(&Scan::new(120, ScanStatus::Stopped), &[])
+        .unwrap_err();
+    assert!(err.to_string().contains("tylko do odczytu"));
+    drop(store);
+    fs::set_permissions(&path, original)?;
+    assert_eq!(before, fs::read(&path)?);
+    Ok(())
+}
+
+#[test]
+fn future_version_and_unrelated_files_are_unchanged() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("future.nexora");
+    assert!(Store::open(&path).is_err());
+    assert!(!path.exists());
+    for v in [SCHEMA + 1, SCHEMA, 0] {
+        let db = Connection::open(&path)?;
+        db.pragma_update(None, "user_version", v)?;
+        drop(db);
+        let before = fs::read(&path)?;
+        let error = Store::open(&path).err().unwrap();
+        if v > SCHEMA {
+            assert!(error.to_string().contains("nowszej wersji"));
+        }
+        assert_eq!(before, fs::read(&path)?);
+    }
+    Ok(())
+}
+
+fn legacy_project() -> old::Project {
+    let mut p = old::Project::new("Stary projekt", "Łódź", "TEST");
+    let mut src = old::Source::new(p.id, "A", "old.xml", "Nmap XML", b"old");
+    src.hosts.push(old::Host {
+        id: Uuid::new_v4(),
+        at: 123,
+        names: vec!["Host A".into()],
+        addresses: vec![("ipv4".into(), "192.0.2.7".into())],
+        ports: vec![old::Port {
+            protocol: "udp".into(),
+            number: 4599,
+            state: "open|filtered".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let id = src.hosts[0].id;
+    p.reg().attach_xml(src);
+    p.reg()
+        .assets
+        .get_mut(&id)
+        .unwrap()
+        .data
+        .insert("note".into(), "ważne".into());
+    let mut observed = old::Asset::new("A", "Host B", "test");
+    observed.lifecycle = "observed".into();
+    observed
+        .data
+        .insert("mac".into(), "00:11:22:33:44:55".into());
+    observed.data.insert("firmware".into(), "v2.1".into());
+    observed.data.insert("owner".into(), "EXCLUDED".into());
+    p.reg().assets.insert(observed.id, observed);
+    let extra = old::Asset::new("A", "EXCLUDED", "test");
+    p.reg().assets.insert(extra.id, extra);
+    let mut csv = old::Source::new(p.id, "A", "EXCLUDED", "CSV", b"table");
+    csv.hosts.push(old::Host {
+        id: Uuid::new_v4(),
+        ..Default::default()
+    });
+    p.reg().sources.insert(csv.id, csv);
+    p
+}
+
+#[test]
+fn legacy_action_imports_only_eligible_records_without_touching_original() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("old.nexora");
+    let p = legacy_project();
+    storage::save(&path, &p, &Key::default(), None, Purpose::Project)?;
+    let mut target = Store::create(&tmp.path().join("new.nexora"), "A")?;
+    for v in [0, 2] {
+        if v == 2 {
+            Connection::open(&path)?.pragma_update(None, "user_version", v)?;
+        }
+        assert_eq!(version(&Connection::open(&path)?)?, v);
+        let before = fs::read(&path)?;
+        let error = Store::open(&path).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "To projekt Nexora 1.x. Otwórz go w wersji archiwalnej albo zaimportuj hosty"
+        );
+        assert!(error.downcast_ref::<LegacyProject>().unwrap().can_import());
+        let id = target.import_legacy(&path)?;
+        let scan = target.load_scan(id)?;
+        assert_eq!(scan.status, ScanStatus::Import);
+        assert_eq!(scan.imports.len(), 2);
+        assert_eq!(scan.imports[0].sha256, old::hash(&before));
+        assert_eq!(scan.imports[1].kind, "Nmap XML");
+        assert_eq!(scan.services.len(), 1);
+        assert_eq!(scan.services[0].state, PortState::OpenOrFiltered);
+        assert_eq!(
+            scan.observations
+                .iter()
+                .filter(|o| o.key == ObservationKey::Ip)
+                .count(),
+            1
+        );
+        assert!(
+            scan.observations
+                .iter()
+                .any(|o| o.key == ObservationKey::Firmware && o.value == "v2.1")
+        );
+        let hosts = target.hosts()?;
+        assert_eq!(hosts.len(), 2);
+        assert!(
+            hosts
+                .iter()
+                .any(|h| h.id == scan.services[0].host_id && h.note == "ważne")
+        );
+        assert!(!serde_json::to_string(&(scan, hosts))?.contains("EXCLUDED"));
+        assert_eq!(before, fs::read(&path)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn inconsistent_legacy_project_cannot_produce_a_partial_import() -> Result<()> {
+    let tmp = tempdir()?;
+    let source = tmp.path().join("damaged.nexora");
+    let mut project = legacy_project();
+    project
+        .reg()
+        .sources
+        .values_mut()
+        .find(|s| s.kind == "Nmap XML")
+        .unwrap()
+        .hosts[0]
+        .ports[0]
+        .state = "unrecognized".into();
+    storage::save(&source, &project, &Key::default(), None, Purpose::Project)?;
+    let mut target = Store::create(&tmp.path().join("new.nexora"), "A")?;
+    let error = target.import_legacy(&source).unwrap_err();
+    assert!(error.to_string().contains("stanu portu"));
+    Connection::open(&source)?.execute("UPDATE item SET body=x'00'", [])?;
+    let before = fs::read(&source)?;
+    assert!(target.import_legacy(&source).is_err());
+    assert_eq!(before, fs::read(&source)?);
+    assert!(target.hosts()?.is_empty());
+    assert!(target.scans()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn encrypted_legacy_has_only_a_message_and_cannot_be_imported() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("locked.nexora");
+    storage::save(
+        &path,
+        &legacy_project(),
+        &Key::create("Łódź przykładowy klucz 456")?,
+        None,
+        Purpose::Project,
+    )?;
+    let before = fs::read(&path)?;
+    let mut target = Store::create(&tmp.path().join("new.nexora"), "B")?;
+    for error in [
+        Store::open(&path).err().unwrap(),
+        target.import_legacy(&path).unwrap_err(),
+    ] {
+        assert!(!error.downcast_ref::<LegacyProject>().unwrap().can_import());
+        assert!(!error.to_string().contains("zaimportuj"));
+    }
+    assert!(target.scans()?.is_empty());
+    assert!(target.hosts()?.is_empty());
+    assert_eq!(before, fs::read(&path)?);
+    Ok(())
+}
