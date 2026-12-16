@@ -7,21 +7,16 @@ from pathlib import Path
 import re
 import struct
 
-SUITES = {
-    "assets": "test62AssetCycle",
-    "controls": "test62Controls",
-    "display": "test62Display",
-    "operations": "test62Operations",
-    "profiles": "test62Profiles",
-    "protection": "test62Protection",
-    "public": "test62Public",
-    "resumption": "test62Resumption",
-    "scope": "test62Scope",
-    "updates": "test62Updates",
-    "vendors": "test62Vendors",
-    "vpn": "test62Vpn",
-    "transfer": "transfer62",
-}
+def default_suites(tag, transfer_suffix=""):
+    require(re.fullmatch(r"[a-z0-9_]+", tag), "Unexpected build identifier")
+    sets = ("AssetCycle", "Controls", "Display", "Operations", "Profiles", "Protection",
+            "Public", "Resumption", "Scope", "Updates", "Vendors", "Vpn")
+    result = {"assets" if s == "AssetCycle" else s.lower(): f"test{tag}{s}" for s in sets}
+    result["transfer"] = f"transfer{tag}{transfer_suffix}"
+    return result
+
+
+
 TESTS = Path(__file__).parent / "ui"
 
 
@@ -171,8 +166,10 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(".work"))
     parser.add_argument("--suite", action="append", default=[], metavar="NAME=DIR")
     parser.add_argument("--no-defaults", action="store_true")
+    parser.add_argument("--build", default="63", help="Local output directory identifier")
     args = parser.parse_args()
-    roots = {} if args.no_defaults else {k: args.root / v for k, v in SUITES.items()}
+    defaults = default_suites(args.build, "b" if args.build == "63" else "")
+    roots = {} if args.no_defaults else {k: args.root / v for k, v in defaults.items()}
     for value in args.suite:
         key, path = value.split("=", 1)
         require(re.fullmatch("[a-z][a-z0-9_]{0,40}", key), "Invalid suite label")

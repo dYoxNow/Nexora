@@ -122,6 +122,7 @@ def materials(build, books):
 
 def check_docs(documentation, binary):
     result = {key: json.loads(read(documentation[f"validation/results/{key}.json"])) for key in RESULTS}
+    require(result["validation"].get("status") != "CHECKPOINT_ONLY", "Incomplete acceptance results")
     require(result["sdk"]["exe"].lower() == binary, "Different SDK build")
     require(result["receipts"]["binary_sha256"].lower() == binary, "Different GUI build")
     require(result["validation"]["binary_sha256"].lower() == binary, "Different acceptance build")

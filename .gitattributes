@@ -12,6 +12,8 @@ native/app.manifest -text
 *.gz binary
 *.zlib binary
 *.zip binary
+/downloads/**/Nexora.exe binary
+/downloads/**/SHA256SUMS.txt -text
 licensing/upstream/** -text
 docs/SPEC_PL.md -text
 fixtures/** -text
