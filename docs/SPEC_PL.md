@@ -1,3 +1,5 @@
+# Archiwum 1.0
+
 # NEXORA 1.0 — specyfikacja robocza po zmianie zakresu
 
 > Uwzględniono decyzje z 16.12.2026. Przyjęto obsługę istniejących tuneli L2TP/IPsec, SSTP, OpenVPN, FortiClient SSL i IPsec, Cloudflare jako konfigurowalny punkt HTTPS oraz wycofanie osobnej integracji z systemem monitorowania. Użytkownik wymaga także weryfikacji ochrony sekretów, audytowalności kodu oraz poszukiwania bezpłatnych i legalnych metod alternatywnych. Próby zastępcze muszą mieć jawnie opisany zakres. Źródłowy załącznik użytkownika pozostał bez zmian.
