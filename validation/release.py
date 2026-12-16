@@ -51,6 +51,30 @@ def screenshot(path, expected):
     return digest
 
 
+def event(step):
+    """Translate a GUI step to the public part of the executable's action log."""
+    for key in ("shot", "click", "expect", "key"):
+        if step.get(key):
+            return key + "/" + step[key]
+    for key, name in (("drop_inputs", "drop_files"), ("text", "type"), ("move_to", "move"),
+                      ("point", "point"), ("scroll", "wheel"), ("drag", "drag")):
+        if step.get(key):
+            return name
+    require(set(step).issubset({"quiet", "frames", "ms"}), "Unrecognised GUI step")
+    return "wait"
+
+
+def verify_actions(actions, steps, duration, frames):
+    require(len(actions) == len(steps) > 0, "Step count")
+    previous_time = previous_frame = 0
+    for index, (action, step) in enumerate(zip(actions, steps, strict=True)):
+        require(action["n"] == index, "Step order")
+        require(action["action"] == event(step), f"Unexpected GUI action at step {index}")
+        require(previous_time <= action["elapsed_ms"] <= duration, "Unexpected event time")
+        require(previous_frame <= action["frame"] <= frames, "Unexpected frame sequence")
+        previous_time, previous_frame = action["elapsed_ms"], action["frame"]
+
+
 def verify(receipt, binary):
     result = read(receipt)
     name = result["scenario"]
@@ -70,7 +94,7 @@ def verify(receipt, binary):
     actions = events["actions"]
     count = len(doc["steps"])
     require(count == result["expected"] == result["actions"] == len(actions), "Step count")
-    require([a["n"] for a in actions] == list(range(count)), "Step order")
+    verify_actions(actions, doc["steps"], events["elapsed_ms"], events["frames"])
     require(events["frames"] > 0 and events["elapsed_ms"] > 0, "Empty run")
     expected = [s["shot"] + ".png" for s in doc["steps"] if "shot" in s]
     shots = result["screens"]
@@ -86,6 +110,7 @@ def verify(receipt, binary):
     canonical = path.read_bytes().replace(b"\r\n", b"\n")
     return dict(
         scenario=name,
+        events=dict(sorted(Counter(a["action"].split("/", 1)[0] for a in actions).items())),
         restart=bool(result["restart"]),
         language=doc.get("lang", "pl"),
         actions=count,
@@ -99,7 +124,12 @@ def verify(receipt, binary):
 
 
 def summarize(rows):
+    events = Counter()
+    for row in rows:
+        events.update(row["events"])
+    require(sum(events.values()) == sum(r["actions"] for r in rows), "Mismatched action totals")
     return dict(
+        events=dict(sorted(events.items())),
         runs=len(rows),
         restarts=sum(r["restart"] for r in rows),
         scenarios=len({r["scenario"] for r in rows}),
@@ -126,7 +156,7 @@ def collect(binary, roots):
         groups[suite] = dict(totals=summarize(rows), runs=rows)
     all_rows = [r for s in groups.values() for r in s["runs"]]
     return dict(
-        format=1,
+        format=2,
         binary_sha256=binary,
         scope="Synthetic release GUI receipts only. Not a complete acceptance verdict.",
         totals=summarize(all_rows),

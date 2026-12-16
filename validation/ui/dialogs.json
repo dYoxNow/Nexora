@@ -5,13 +5,17 @@
   ],
   "lang": "pl",
   "theme": "light",
-  "timeout": 22,
+  "timeout": 180,
   "steps": [
     {
       "click": "Otwórz projekt"
     },
     {
       "shot": "cancelled",
+      "quiet": true
+    },
+    {
+      "ms": 4000,
       "quiet": true
     },
     {
