@@ -63,6 +63,33 @@ pub enum PortState {
     OpenOrFiltered,
 }
 
+impl PortState {
+    /// Shared wording for the Polish host view and exported reports.
+    pub fn label_pl(self) -> &'static str {
+        match self {
+            Self::Open => "otwarty",
+            Self::Closed => "zamknięty",
+            Self::Filtered => "filtrowany",
+            Self::OpenOrFiltered => "otwarty lub filtrowany",
+        }
+    }
+
+    /// Only suppress changes when the caller can attribute the difference
+    /// solely to a missing protocol reply on one of the two visits.
+    pub fn changed_from(self, previous: Self, response_only: bool) -> bool {
+        use PortState::{Open, OpenOrFiltered};
+        if response_only
+            && matches!(
+                (previous, self),
+                (Open, OpenOrFiltered) | (OpenOrFiltered, Open)
+            )
+        {
+            return false;
+        }
+        self != previous
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationKey {
