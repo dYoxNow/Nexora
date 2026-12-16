@@ -118,7 +118,7 @@ pub fn verify(input: &Path, out: &Path) -> Result<()> {
 mod tests {
     use super::*;
     fn corpus() -> Corpus {
-        serde_json::from_str(include_str!("../../validation/scope.json")).unwrap()
+        serde_json::from_str(include_str!("../../fixtures/scope.json")).unwrap()
     }
     #[test]
     fn lost_device_new_hardware_and_duplicate_addresses_stay_unassigned() {

@@ -33,7 +33,7 @@ W seriach po trzy przebiegi każdej wielkości na tym samym RX 7800 XT wariant O
 
 Późniejsze polecenie użytkownika wycofało integrację z systemem monitorowania. Zmiana dotyczy klienta API, dedykowanego formatu, przechowywania opcji, poświadczeń, przykładów i testów. Wspólny import płaskich tabel pozostaje dostępny. Jedyny wyjątek sieciowy w audycie to opcjonalna kontrola jednego celu HTTPS. Jedyna ścieżka tworzenia gniazda w aplikacji wymaga jawnego interfejsu. Właściwe testy reguł celu i WAN są częścią odbioru.
 
-Wskazówka sterownika VPN, wybór operatora i tożsamość sieci są trzema odrębnymi informacjami. Klient nie otrzymuje ani nie przechowuje konfiguracji połączenia. GUID może przetrwać zmianę obiektu. Nie mylimy [identyfikatora sesji logowania użytkownika RASCONN](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa376725%28v%3Dvs.85%29) z NET_LUID. Każde okno tunelu ma własną domenę obserwacji, chyba że operator poda numer dla tej samej, jednoznacznej sieci. [Instrukcja i źródła](docs/VPN_PL.md).
+Wskazówka sterownika VPN, wybór operatora i tożsamość sieci są trzema odrębnymi informacjami. Klient nie otrzymuje ani nie przechowuje konfiguracji połączenia. GUID może przetrwać zmianę obiektu. Nie mylimy [identyfikatora sesji logowania użytkownika RASCONN](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa376725%28v%3Dvs.85%29) z NET_LUID. Każde okno tunelu ma własną domenę obserwacji, chyba że operator poda numer dla tej samej, jednoznacznej sieci. [Instrukcja i źródła](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/VPN_PL.md).
 
 
 ## P62, 16 grudnia 2026
