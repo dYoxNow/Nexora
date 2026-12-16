@@ -1,6 +1,6 @@
 # Dostęp do Internetu i kontrola HTTPS
 
-Program rozpoczyna pracę offline. Import plików, rejestr, mapa i raporty działają bez sieci. Dwie operacje online są odrębne i każda wymaga wcześniejszej decyzji operatora. Audyt pasywny bieżącego komputera wyłącza obie.
+Program rozpoczyna pracę offline. Import plików, rejestr, mapa i raporty działają bez sieci. Jedyną opcjonalną operacją sieciową audytu jest kontrola jednego celu HTTPS. Wymaga decyzji operatora i jest wyłączona w trybie pasywnym.
 
 ## Odczyt wyniku
 
