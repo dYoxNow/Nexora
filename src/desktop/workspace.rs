@@ -1,6 +1,24 @@
 use super::*;
 use storage::session::save_global;
 
+// Leave time for the worker to commit and rotate a recovery copy within the 30 s period.
+const SAVE_AFTER: Duration = Duration::from_secs(27);
+
+fn save_delay(
+    first_change: Instant,
+    last_change: Instant,
+    last_commit: Option<Instant>,
+    idle_interval: Duration,
+    now: Instant,
+) -> Duration {
+    let start = last_commit
+        .filter(|&t| t <= first_change && first_change.duration_since(t) < idle_interval)
+        .unwrap_or(first_change);
+    let deadline = SAVE_AFTER.saturating_sub(now.saturating_duration_since(start));
+    let idle = idle_interval.saturating_sub(now.saturating_duration_since(last_change));
+    idle.min(deadline)
+}
+
 impl App {
     pub(super) fn work<R: Send + 'static>(
         &mut self,
@@ -234,6 +252,7 @@ impl App {
         self.options_dirty = None;
         self.options_busy = false;
         self.unsaved_at = None;
+        self.last_commit = None;
         self.retry_at = None;
         self.locked = false;
         self.passwords.clear();
@@ -406,6 +425,7 @@ impl App {
                 "Save failed. Review the recovery copy or choose another folder.",
             ));
         } else {
+            self.last_commit = Some(Instant::now());
             if self.retry_at.is_some() {
                 self.alert = None;
             }
@@ -514,12 +534,17 @@ impl App {
                 if enabled {
                     let interval =
                         Duration::from_secs(u64::from(s.file.plan.interval.clamp(1, 30)));
-                    if since.elapsed() >= Duration::from_secs(30)
-                        || self.last_change.elapsed() >= interval
-                    {
+                    let remaining = save_delay(
+                        since,
+                        self.last_change,
+                        self.last_commit,
+                        interval,
+                        Instant::now(),
+                    );
+                    if remaining.is_zero() {
                         self.flush()
                     } else {
-                        ctx.request_repaint_after(Duration::from_millis(340))
+                        ctx.request_repaint_after(remaining.min(Duration::from_millis(340)))
                     }
                 }
             } else if let Some(t) = self.retry_at
@@ -663,5 +688,32 @@ impl App {
         {
             self.flush()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Instant, save_delay};
+
+    #[test]
+    fn idle_and_continuous_edits_use_the_earlier_deadline() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let idle = Duration::from_secs(4);
+        assert_eq!(
+            save_delay(start, at(2), None, idle, at(4)),
+            Duration::from_secs(2)
+        );
+        assert!(save_delay(start, at(26), None, idle, at(27)).is_zero());
+        assert!(save_delay(at(2), at(26), Some(start), idle, at(27)).is_zero());
+    }
+
+    #[test]
+    fn new_edit_after_inactivity_starts_a_fresh_period() {
+        let commit = Instant::now();
+        let first = commit + Duration::from_secs(120);
+        let idle = Duration::from_secs(4);
+        assert_eq!(save_delay(first, first, Some(commit), idle, first), idle);
+        assert!(save_delay(first, first, Some(commit), idle, first + idle).is_zero());
     }
 }
