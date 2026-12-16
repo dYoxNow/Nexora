@@ -124,6 +124,41 @@
       "1690x1080": 27
     }
   },
+  "controls": {
+    "requests": 0,
+    "input_sha256": "ac93720dcbcf7c3702316f6e760a94b7ed387e5541bc8bc76b4b2c27eda4d371",
+    "cases": 23,
+    "rows": 222,
+    "confirmed_targets": 4,
+    "unexpected_confirmations": 0,
+    "negative_cases": 19,
+    "entities": 2,
+    "assessments": {
+      "ksc": 80,
+      "router": 36,
+      "guidance": 5
+    },
+    "reviewer_confirmed": 1,
+    "unexpected_passes": 0,
+    "withheld_public_records": 12,
+    "pages": {
+      "WAN": 5,
+      "RTR": 23,
+      "KSC": 11,
+      "REQ": 45
+    },
+    "interface": {
+      "processes": 3,
+      "actions": 67,
+      "screenshots": 25,
+      "export_rows": 36,
+      "export_values": 864,
+      "kept_reports": 4,
+      "new_reports": 6,
+      "replayed_pages": 46,
+      "assumed_https_results": 0
+    }
+  },
   "image": {
     "renderer": "dx12",
     "bytes": 34435072,
@@ -414,7 +449,161 @@
       "total": 5,
       "fraction": 1.0
     },
-    "conflicting_edges": 8
+    "conflicting_edges": 8,
+    "cases": {
+      "chain": {
+        "nodes": 4,
+        "links": 5,
+        "physical": 0,
+        "protocol": 2,
+        "conflicts": 0,
+        "unknown": 1
+      },
+      "unmanaged": {
+        "nodes": 4,
+        "links": 3,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 3
+      },
+      "ap": {
+        "nodes": 4,
+        "links": 3,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 3
+      },
+      "vm": {
+        "nodes": 4,
+        "links": 3,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 3
+      },
+      "phone": {
+        "nodes": 4,
+        "links": 3,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 3
+      },
+      "single": {
+        "nodes": 2,
+        "links": 1,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 1
+      },
+      "shared": {
+        "nodes": 2,
+        "links": 1,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 1
+      },
+      "mib": {
+        "nodes": 3,
+        "links": 2,
+        "physical": 0,
+        "protocol": 1,
+        "conflicts": 0,
+        "unknown": 1
+      },
+      "parallel": {
+        "nodes": 3,
+        "links": 9,
+        "physical": 3,
+        "protocol": 3,
+        "conflicts": 0,
+        "unknown": 0
+      },
+      "disagreement": {
+        "nodes": 4,
+        "links": 10,
+        "physical": 2,
+        "protocol": 2,
+        "conflicts": 3,
+        "unknown": 0
+      },
+      "expired": {
+        "nodes": 3,
+        "links": 3,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 3
+      },
+      "movement": {
+        "nodes": 3,
+        "links": 4,
+        "physical": 0,
+        "protocol": 1,
+        "conflicts": 2,
+        "unknown": 1
+      },
+      "domain": {
+        "nodes": 4,
+        "links": 3,
+        "physical": 0,
+        "protocol": 1,
+        "conflicts": 0,
+        "unknown": 2
+      },
+      "cycle": {
+        "nodes": 4,
+        "links": 6,
+        "physical": 0,
+        "protocol": 3,
+        "conflicts": 3,
+        "unknown": 0
+      },
+      "single_neighbour": {
+        "nodes": 3,
+        "links": 3,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 2
+      },
+      "blocked": {
+        "nodes": 3,
+        "links": 3,
+        "physical": 0,
+        "protocol": 1,
+        "conflicts": 0,
+        "unknown": 2
+      },
+      "next_hop": {
+        "nodes": 10,
+        "links": 8,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 2
+      },
+      "repeated_prefix": {
+        "nodes": 12,
+        "links": 8,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 2
+      },
+      "xml_and_cache": {
+        "nodes": 12,
+        "links": 8,
+        "physical": 0,
+        "protocol": 0,
+        "conflicts": 0,
+        "unknown": 2
+      }
+    }
   },
   "display": [
     {

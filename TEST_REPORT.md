@@ -1,5 +1,21 @@
 # Badania i weryfikacja
 
+## P63 · 16 grudnia 2026 · przerwano na prośbę właściciela
+
+**Kandydat do oceny na Windows x64. Odbiór produkcyjny pozostaje otwarty.** Źródła aplikacji w [45f21a7](https://github.com/dYoxNow/Nexora/commit/45f21a7fbfcd6c4735d41eae4199041f199dfece). Plik o rozmiarze 34 435 584 B ma SHA-256 `8e0b879f5581754a5ab3677d4d1a1116718109a0b8c6e8ff154e5bb5dc940fd2`. D3D12, tryb użytkownika, brak podpisu Authenticode. Dane audytu lokalnego pozostają poza repozytorium i paczką.
+
+| Zakres | Wynik |
+|---|---|
+| Rust i kompilacja | fmt, Clippy dla obu konfiguracji, 165/165 w każdym z trzech przebiegów, build Release z Cargo.lock. Kompilacja z Git odtworzyła kod, zasoby i wszystkie 241 plików licencyjnych. 20 bajtów różnicy w identyfikatorach linkera. [Porównanie](validation/results/p63/rebuild.json) |
+| Wykonywalny GUI | 211 udanych przebiegów, 162 różne scenariusze, 125 restartów, 4934 akcje, 1383 kadry w automatycznej kontroli układu i kontrastu. Pełnego przeglądu wzrokowego P63 nie ukończono. [Indeks](validation/results/p63/receipts.json) |
+| Autozapis | P62 przekraczał 30 s. W P63 planowanie po 27 s. Dwa testy po 69 zmian zakończyły się rewizją 123 z zachowaniem historii. Odstępy odczytu kolejnych zatwierdzonych rewizji, od stanu bazowego po zapis po bezczynności, wyniosły 27,985 / 27,078 / 21,250 s i 28,203 / 27,063 / 21,312 s. Kopie mają osobną częstotliwość. Pierwszy walidator wymagał kopii po każdym zapisie. Po korekcie sprawdzono zapisany przebieg i wykonano powtórkę. |
+| Dokumentacja | 18 szablonów DEMO, 234 strony i 9527 wartości. W rejestrze 38 arkuszy oraz 20 356 komórek. Sprawdzono dodanie i usunięcie logo PNG i JPEG oraz zachowanie wcześniejszych PDF. Po przekroczeniu 6 s przed pierwszą akcją global_plan podczas kompilacji ponowiono cały zestaw bez zwiększenia limitu. Przeszedł. |
+| Dane i ochrona | 19 przypadków topologii DEMO, 5/5 relacji fizycznych i 14/14 protokołowych w rozstrzygalnych próbach, bez dodatkowych trafień. 5/5 sytuacji niejednoznacznych pozostawiono bez rozstrzygnięcia. Sprawdzono 22 przypadki TLS na danych kontrolnych, 42 próby wyszukania znaczników sekretów bez trafień, trzy migracje, odmowę zapisu i odtworzenie po przerwaniu transakcji. [Wyniki](validation/results/p63/validation.json) |
+| Licencje | CycloneDX 1.6 zawiera 263 pozycje i 239 tekstów. Porównano oba eksporty GUI, dane EXE i treść paczki. cargo deny offline i cargo audit z lokalną bazą 1651 wpisów, bez kontroli wycofanych wydań w tej próbie. Brak zgłoszonych podatności. Trzy ostrzeżenia o utrzymaniu zbus_names, zvariant i zvariant_derive spoza docelowego składu Windows. |
+| Przenośność | Pojedynczy EXE poza repozytorium, katalog bez prawa zapisu, ścieżka ograniczona do katalogów systemowych. Zakończono na używanym Windows 11 Pro x64 10.0.26300.9974. [Kontrola importów SDK](validation/results/p63/sdk.json) ma charakter statyczny. |
+
+**Przerwane lub niewykonane.** Sprawdzono 37 stron dla zera aktywów i 40 dla jednego. Dla 10 000 wygenerowano 9307 stron. Niezależny odczyt zakończono przed sprawdzeniem całości. Przerwano próbę stabilności P63 po 9 cyklach i około 14 min, wcześniejszą P62 po 65 cyklach. Pełna seria wydajności P63 nie wystartowała. [Benchmarki](BENCHMARKS.md) dotyczą wcześniejszego P62. Zatrzymano dodatkowy scenariusz GUI tunelu. Nie przeprowadzono pełnego sprawdzenia dialogów systemowych i zewnętrznej automatyzacji dostępności na P63. Wymagania dotyczące czystych Windows, drugiego komputera, sprzętu, Pktmon i zewnętrznego HTTPS są opisane w [ograniczeniach](KNOWN_LIMITATIONS.md).
+
 ## Stan początkowy
 
 | Zakres | Metoda | Wynik |

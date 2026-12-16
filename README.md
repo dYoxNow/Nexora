@@ -1,5 +1,13 @@
 # Nexora
 
+## Pobierz Nexora Portable · Windows x64
+
+[**Pobierz Nexora-Portable.zip**](https://github.com/dYoxNow/Nexora/raw/refs/heads/main/downloads/p63/Nexora-Portable.zip) · [Sam Nexora.exe](https://github.com/dYoxNow/Nexora/raw/refs/heads/main/downloads/p63/Nexora.exe) · [SHA-256](https://github.com/dYoxNow/Nexora/blob/main/downloads/p63/SHA256SUMS.txt)
+
+**1.0.0-rc.1 · P63 · 16 grudnia 2026**. Wersja do oceny, bez podpisu Authenticode i bez dopuszczenia produkcyjnego. ZIP zawiera również instrukcje, licencje, rejestr oraz 18 raportów DEMO. Rozpakuj całość, uruchom `Nexora.exe` i wybierz **Otwórz przykład**. [Wyniki P63](TEST_REPORT.md) · [Macierz odbioru](RELEASE_CHECKLIST.md).
+
+`SHA-256 Nexora.exe  8e0b879f5581754a5ab3677d4d1a1116718109a0b8c6e8ff154e5bb5dc940fd2`
+
 Natywna aplikacja Windows x64 do pasywnych audytów IT/OT i prowadzenia dokumentacji obiektu. Gromadzi lokalne dane Windows oraz zatwierdzone materiały operatora, odtwarza relacje z uwzględnieniem źródeł i tworzy wersjonowane raporty. Nie wymaga instalacji, konta, Office ani Nmap.
 
 **1.0.0-rc.1 · kandydat w trakcie odbioru.** [Warunki dopuszczenia](KNOWN_LIMITATIONS.md) i [wyniki testów](TEST_REPORT.md) są rozdzielone. Do zapoznania się z działaniem wybierz **Otwórz przykład**. To oddzielny projekt PV 5 MW z danymi DEMO.

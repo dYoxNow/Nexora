@@ -1,5 +1,11 @@
 # Nexora 1.0 · stan projektu
 
+## Praca wstrzymana 16 grudnia 2026 o 19.19 CET
+
+Właściciel poprosił o zakończenie sesji i udostępnienie plików w repozytorium. Do opiniowania udostępniono P63, 1.0.0-rc.1. [Pobieranie](README.md), [wyniki](TEST_REPORT.md) i [warunki odbioru](RELEASE_CHECKLIST.md). Pomiary zatrzymano. Bez dopuszczenia produkcyjnego.
+
+Po otrzymaniu uwag zachować dotychczasowe dowody. Źródła EXE w rewizji `45f21a7`. W katalogu roboczym materiały P63 znajdują się w `.work/portable/p63`, `.work/books63`, `.work/transfer63b` oraz `.work/reportScale63`. Niezależny odczyt dużego zestawu pozwala na wznowienie przez `validation/report_scale.py --resume`. Test wielogodzinny wymaga nowego pełnego przebiegu. Pełny odbiór wymaga osobnego sprawdzenia zakresu z §19. Wyniki w `validation/results/p63` dotyczą punktu kontrolnego. Pliki bezpośrednio w `validation/results` są historyczne dla P62. Program i dokumenty zostały spakowane do oceny poza procedurą zatwierdzenia wydania. Nie zmieniono warunków zatwierdzenia.
+
 ## 16 grudnia 2026
 
 Wersja 1.0.0-rc.1. Trwa odbiór. Ograniczenia z [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) blokują wydanie produkcyjne. [Specyfikacja](docs/SPEC_PL.md) obejmuje uzgodnioną zmianę zakresu. Pełny lokalny dziennik sprzed pierwszej publikacji i wyniki z rzeczywistych sieci pozostają wyłącznie na stanowisku testowym.
