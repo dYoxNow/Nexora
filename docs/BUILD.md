@@ -92,3 +92,34 @@ Invoke-Nexora -Executable $gl.Executable -Arguments '--verify-templates','--out'
 ```
 
 Review `result.json`, emitted documents, independent validations and screenshots. Test-only routing of a file picker, an interaction in a synthetic fixture and a real operating system permission dialog carry distinct evidentiary weight. Keep the separate passive workstation audit outside source control and all public packages.
+
+## Portable acceptance and bundle
+
+The release script expects a source-verified D3D12 build, the embedded notices extracted by the binary check, a fresh `--verify-templates` output folder, and the reviewed results in `validation/results`. Generate test material with the same final executable. Treat all directories as new local destinations and preserve the original outputs. The PowerShell wrappers require 7.4 or newer. The validators require CPython 3.12 with the dependencies in `validation/requirements-win.txt`. Keep Python assertions enabled.
+
+```powershell
+$release = (Resolve-Path .work/review-dx).Path
+$exe = Join-Path $release 'Nexora.exe'
+. ./scripts/Invoke-Nexora.ps1
+Invoke-Nexora -Executable $exe -Arguments '--verify-templates','--out','.work/check-books' -TimeoutSeconds 900
+& $python validation/editions.py .work/check-books --images
+& $python validation/tables.py .work/check-books --demo
+& $python validation/test_bundle.py
+& ./scripts/Test-Standalone.ps1 -Executable $exe -Demo .work/check-books/DEMO-PV-05.nexora -Output .work/check-standalone -Python $python
+& ./scripts/Test-Session.ps1 -Executable $exe -Output .work/check-session -Python $python
+& ./scripts/Test-English.ps1 -Executable $exe -Output .work/check-en -Python $python
+```
+
+`Test-Standalone.ps1` creates a uniquely named temporary directory outside the repository. It denies file creation there only during the test, verifies the denial, runs the single executable with the Windows system path and restores the original directory permissions. It verifies an exported summary, an evidence matrix and a separate training audit across restarts. The `print` case of `Test-Session.ps1` is opt-in. It sends its DEMO page only to the local Microsoft Print to PDF queue after the application checks the driver and port. The print output can contain driver metadata. Keep it local.
+
+The reviewed evidence belongs to the binary identified in each file. A newly built binary may have a different digest. The scripts reject mismatched checksums. Re-run the acceptance matrix, store its evidence under the new digest and update the reviewed summaries before packaging. The check of a different hash cannot be reused. Synthetic GUI receipts are collected by `validation/release.py`, rendered pages and aggregate checks by `validation/acceptance.py`, performance by `validation/performance.py` and long runs by `validation/endurance.py`. The current directory names for the acceptance scripts identify the local P62 trials. Use the same layout in an isolated work directory or point the individual validators at the new series. Use `validation/release.py --no-defaults --suite label=path` to choose a different set of GUI suites. Keep passive workstation runs separate.
+
+After completing the evidence review, build and verify in a new directory
+
+```powershell
+$package = @{Build=$release; Demo='.work/check-books'; Output='dist'; Python=$python}
+& ./scripts/Package.ps1 @package
+& ./scripts/Package.ps1 @package -VerifyOnly
+```
+
+The script accepts an explicit list of files. It checks paths, local documentation links, known sensitive markers, embedded notices, license text hashes, the original report bytes and ZIP members. The outer `SHA256SUMS.txt` covers the ZIP and every loose file except the checksum list itself. The inner list covers only the extracted content and excludes the ZIP and its own checksum. Fixed member order and timestamps allow byte comparisons using the same zlib implementation and inputs. The package status records that validation is incomplete whenever this candidate script is used. It cannot grant production approval.

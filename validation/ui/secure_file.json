@@ -65,7 +65,7 @@
       "quiet": true
     },
     {
-      "click": "Dokument-demo",
+      "click": "Znacznik DEMO",
       "contains": true
     },
     {

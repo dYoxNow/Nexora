@@ -1,0 +1,160 @@
+{
+  "size": [
+    1510,
+    933
+  ],
+  "lang": "en",
+  "theme": "dark",
+  "timeout": 20,
+  "steps": [
+    {
+      "shot": "projects",
+      "quiet": true
+    },
+    {
+      "click": "Open sample"
+    },
+    {
+      "shot": "dashboard",
+      "quiet": true
+    },
+    {
+      "click": "Inventory"
+    },
+    {
+      "click": "No IP"
+    },
+    {
+      "shot": "offline",
+      "quiet": true
+    },
+    {
+      "click": "All"
+    },
+    {
+      "click": "Add asset"
+    },
+    {
+      "shot": "create",
+      "quiet": true
+    },
+    {
+      "click": "Name"
+    },
+    {
+      "text": "Meter EN-0001"
+    },
+    {
+      "click": "Role"
+    },
+    {
+      "click": "PLC"
+    },
+    {
+      "click": "Domain or scope"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "DEMO-SITE-EN"
+    },
+    {
+      "shot": "entry",
+      "quiet": true
+    },
+    {
+      "click": "Save entry"
+    },
+    {
+      "shot": "saved",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "click": "Dashboard"
+    },
+    {
+      "click": "Full"
+    },
+    {
+      "click": "Quick"
+    },
+    {
+      "shot": "profile",
+      "quiet": true
+    },
+    {
+      "click": "Apply profile"
+    },
+    {
+      "expect": "Quick"
+    },
+    {
+      "click": "Start audit"
+    },
+    {
+      "shot": "review",
+      "quiet": true
+    },
+    {
+      "expect": "View results"
+    },
+    {
+      "expect": "Review gaps"
+    },
+    {
+      "click": "Open report"
+    },
+    {
+      "shot": "report",
+      "quiet": true
+    },
+    {
+      "click": "Print preview"
+    },
+    {
+      "click": "Next page"
+    },
+    {
+      "click": "Fit width"
+    },
+    {
+      "shot": "wide",
+      "quiet": true
+    },
+    {
+      "click": "Export report"
+    },
+    {
+      "click": "PDF"
+    },
+    {
+      "click": "Choose destination"
+    },
+    {
+      "click": "I approve saving an unencrypted file",
+      "contains": true
+    },
+    {
+      "click": "Save file"
+    },
+    {
+      "click": "Done"
+    },
+    {
+      "shot": "pdf",
+      "quiet": true
+    },
+    {
+      "click": "Reports"
+    },
+    {
+      "shot": "reports",
+      "quiet": true
+    }
+  ],
+  "integrated": true
+}
