@@ -1,0 +1,160 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Kontrola formatów",
+      "contains": true
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Bezpieczeństwo"
+    },
+    {
+      "click": "Konfiguracje"
+    },
+    {
+      "shot": "before",
+      "quiet": true
+    },
+    {
+      "click": "Wczytaj konfigurację"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "LAB-01"
+    },
+    {
+      "click": "Format lub rejestr docelowy"
+    },
+    {
+      "shot": "profiles",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        739,
+        707,
+        -202
+      ]
+    },
+    {
+      "ms": 480
+    },
+    {
+      "shot": "other",
+      "quiet": true
+    },
+    {
+      "click": "Moxa"
+    },
+    {
+      "click": "Urządzenie"
+    },
+    {
+      "shot": "devices",
+      "quiet": true
+    },
+    {
+      "click": "DEMO Moxa",
+      "contains": true
+    },
+    {
+      "click": "Arkusz, kolumny",
+      "contains": true
+    },
+    {
+      "ms": 450
+    },
+    {
+      "click": "Arkusz XLSX"
+    },
+    {
+      "text": "Porty"
+    },
+    {
+      "click": "Wersja eksportu"
+    },
+    {
+      "text": "NPort DEMO 1"
+    },
+    {
+      "click": "Czas UTC, data lub ms epoki"
+    },
+    {
+      "text": "2026-12-16T08:30:00Z"
+    },
+    {
+      "shot": "source",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        840,
+        704,
+        -650
+      ]
+    },
+    {
+      "ms": 430
+    },
+    {
+      "shot": "ready",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "ms": 790,
+      "quiet": true
+    },
+    {
+      "shot": "preview",
+      "quiet": true
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "shot": "saved",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz dane"
+    },
+    {
+      "shot": "inspect",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "after",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true,
+  "import_set": "book"
+}

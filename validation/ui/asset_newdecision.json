@@ -1,0 +1,117 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Konflikty"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Przekaźnik lokalny"
+    },
+    {
+      "shot": "conflict",
+      "quiet": true
+    },
+    {
+      "click": "Importuj"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "PV-05"
+    },
+    {
+      "click": "Przyjmij importowaną"
+    },
+    {
+      "shot": "files",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "ms": 620,
+      "quiet": true
+    },
+    {
+      "shot": "conflict_again",
+      "quiet": true
+    },
+    {
+      "click": "Potwierdzam decyzję",
+      "contains": true
+    },
+    {
+      "shot": "accept",
+      "quiet": true
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "shot": "merged",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz dane"
+    },
+    {
+      "shot": "items",
+      "quiet": true
+    },
+    {
+      "click": "Przekaźnik lokalny",
+      "contains": true
+    },
+    {
+      "shot": "changed",
+      "quiet": true
+    },
+    {
+      "click": "Pochodzenie"
+    },
+    {
+      "shot": "proof",
+      "quiet": true
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "shot": "plan",
+      "quiet": true
+    },
+    {
+      "click": "Historia"
+    },
+    {
+      "shot": "changes",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

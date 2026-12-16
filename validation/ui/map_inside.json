@@ -1,0 +1,132 @@
+{
+  "size": [
+    1570,
+    972
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 10,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Mapa"
+    },
+    {
+      "click": "Wewnątrz grup",
+      "contains": true
+    },
+    {
+      "shot": "all",
+      "quiet": true
+    },
+    {
+      "click": "Szukaj relacji lub portu"
+    },
+    {
+      "text": "Falownik 01"
+    },
+    {
+      "shot": "one",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "RS485 / 232"
+    },
+    {
+      "shot": "serial",
+      "quiet": true
+    },
+    {
+      "click": "Grupowanie"
+    },
+    {
+      "click": "Stacja"
+    },
+    {
+      "shot": "stations",
+      "quiet": true
+    },
+    {
+      "click": "Wewnątrz grup",
+      "contains": true
+    },
+    {
+      "shot": "internal",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        1355,
+        407,
+        -530
+      ]
+    },
+    {
+      "shot": "serial1",
+      "quiet": true,
+      "ms": 410
+    },
+    {
+      "scroll": [
+        1355,
+        407,
+        -530
+      ]
+    },
+    {
+      "shot": "serial2",
+      "quiet": true,
+      "ms": 410
+    },
+    {
+      "scroll": [
+        1355,
+        407,
+        -530
+      ]
+    },
+    {
+      "shot": "serial3",
+      "quiet": true,
+      "ms": 410
+    },
+    {
+      "scroll": [
+        1355,
+        407,
+        -530
+      ]
+    },
+    {
+      "shot": "serial4",
+      "quiet": true,
+      "ms": 410
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Grupowanie"
+    },
+    {
+      "click": "Automatycznie"
+    },
+    {
+      "shot": "expanded",
+      "quiet": true
+    },
+    {
+      "click": "Węzeł  /  Logger 01"
+    },
+    {
+      "shot": "detail",
+      "quiet": true
+    }
+  ],
+  "integrated": true
+}

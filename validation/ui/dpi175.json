@@ -1,0 +1,185 @@
+{
+  "size": [
+    1920,
+    1080
+  ],
+  "lang": "pl",
+  "theme": "dark",
+  "timeout": 10,
+  "steps": [
+    {
+      "shot": "start",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "search",
+      "quiet": true
+    },
+    {
+      "key": "Shift+Tab"
+    },
+    {
+      "shot": "reverse",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+N"
+    },
+    {
+      "shot": "create",
+      "quiet": true
+    },
+    {
+      "text": "Projekt nowy, nazwa bardzo długa • test końcowych pól – Laboratorium O&M na farmie PV i przy stacji elektroenergetycznej I 例 東京"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "PP nr 05 • działka 19/9 na pograniczu dwóch gmin"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "shot": "fields",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "closed",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        246,
+        211,
+        -1800
+      ]
+    },
+    {
+      "ms": 740
+    },
+    {
+      "shot": "bottom",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "shot": "dashboard",
+      "quiet": true
+    },
+    {
+      "click": "Mapa"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "map",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "items",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "audit",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "reports",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        32,
+        325,
+        -990
+      ]
+    },
+    {
+      "ms": 800
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "shot": "sources",
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "shot": "integrations",
+      "quiet": true
+    },
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "shot": "settings",
+      "quiet": true
+    },
+    {
+      "click": "Pomoc"
+    },
+    {
+      "shot": "help",
+      "quiet": true
+    },
+    {
+      "click": "Licencje i wersja"
+    },
+    {
+      "shot": "notices",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "ms": 760,
+      "quiet": true
+    },
+    {
+      "shot": "return",
+      "quiet": true
+    }
+  ],
+  "scale": 175,
+  "integrated": true
+}

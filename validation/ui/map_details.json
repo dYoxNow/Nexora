@@ -1,0 +1,169 @@
+{
+  "size": [
+    1560,
+    936
+  ],
+  "lang": "pl",
+  "theme": "dark",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Mapa"
+    },
+    {
+      "shot": "overview",
+      "quiet": true
+    },
+    {
+      "click": "Węzeł  /  Stacja 01"
+    },
+    {
+      "shot": "group_info",
+      "quiet": true
+    },
+    {
+      "click": "Pokaż wnętrze"
+    },
+    {
+      "shot": "station",
+      "quiet": true
+    },
+    {
+      "click": "Wyczyść filtry"
+    },
+    {
+      "click": "Węzeł  /  Router brzegowy"
+    },
+    {
+      "shot": "router",
+      "quiet": true
+    },
+    {
+      "click": "Adnotacja"
+    },
+    {
+      "click": "Treść notatki"
+    },
+    {
+      "text": "Próba 01 • uwagi Ź / & <>"
+    },
+    {
+      "click": "Zapisz adnotację"
+    },
+    {
+      "shot": "note",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Odznacz"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Router brzegowy"
+    },
+    {
+      "shot": "search",
+      "quiet": true
+    },
+    {
+      "click": "Wyczyść wyszukiwanie"
+    },
+    {
+      "click": "Dopasuj"
+    },
+    {
+      "click": "Relacja  /  WAN",
+      "contains": true
+    },
+    {
+      "shot": "why",
+      "quiet": true
+    },
+    {
+      "click": "Adnotacja"
+    },
+    {
+      "click": "Treść notatki"
+    },
+    {
+      "text": "Notatka WAN 002"
+    },
+    {
+      "click": "Zapisz adnotację"
+    },
+    {
+      "shot": "changed",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Tabela"
+    },
+    {
+      "click": "Szukaj relacji"
+    },
+    {
+      "text": "WAN"
+    },
+    {
+      "shot": "searched",
+      "quiet": true
+    },
+    {
+      "click": "Wyczyść wyszukiwanie"
+    },
+    {
+      "click": "Diagram"
+    },
+    {
+      "click": "Dopasuj"
+    },
+    {
+      "shot": "ready",
+      "quiet": true
+    },
+    {
+      "click": "Zaznacz"
+    },
+    {
+      "click": "Węzeł  /  Router brzegowy"
+    },
+    {
+      "click": "Węzeł  /  Centrala SCADA"
+    },
+    {
+      "shot": "selection",
+      "quiet": true
+    },
+    {
+      "click": "Przypnij"
+    },
+    {
+      "shot": "pinned",
+      "quiet": true
+    },
+    {
+      "click": "Odznacz"
+    },
+    {
+      "click": "Zaznacz"
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    }
+  ]
+}

@@ -1,0 +1,198 @@
+[
+  {
+    "path": "mingw-w64-crt/cfguard/guard_dispatch.S",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/cfguard/guard_dispatch.S",
+    "sha1": "26fc8ef70c024ab756b1fb1b03eed646a63a03ab",
+    "sha256": "a479e2319b9a2789afd6f91aedb3e6c640ed16b746df6babffbb17f810432811",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/cfguard/mingw_cfguard_support.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/cfguard/mingw_cfguard_support.c",
+    "sha1": "5c736e162339dc590723f402380c4264601aefe3",
+    "sha256": "a05b0eb6e9d6553ae934f81324fced9c3a6dc89f71ad073dad8ef174d424d693",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/CRT_fp10.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/CRT_fp10.c",
+    "sha1": "bfa9517ef4c71436043da2138c8aaccb243ac3fa",
+    "sha256": "55bcff242bb9fe78c058f26ced7d564794a224a49b34e688c3892b0639a273e0",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/_newmode.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/_newmode.c",
+    "sha1": "2bb5d94a279942260b3091ae7278ac6e000351c5",
+    "sha256": "d85bb76f70f90b246c780ffbfbe6540a4d787b7801e98c8ac8c3edd50dcee971",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/cinitexe.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/cinitexe.c",
+    "sha1": "41774b8522d2ae78dafae174826b542084e955db",
+    "sha256": "596b125e411d08b1f7d78f0288297e3721d50c21e7c57679dcd6cc9a7c978aef",
+    "license": "ZPL-2.1"
+  },
+  {
+    "path": "mingw-w64-crt/crt/crtbegin.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/crtbegin.c",
+    "sha1": "39c0d85610f70f746f91adc9af67ccf2480b937b",
+    "sha256": "692fdc825a472b8dfda48e65eace55caf5396c8536236b814b967007c978a8b0",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/crtend.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/crtend.c",
+    "sha1": "39c0d85610f70f746f91adc9af67ccf2480b937b",
+    "sha256": "692fdc825a472b8dfda48e65eace55caf5396c8536236b814b967007c978a8b0",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/crtexe.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/crtexe.c",
+    "sha1": "f0c88beae1c1929c90cdc6b3f287e1d7a69888e3",
+    "sha256": "660fece8448b5ac25114c73abeec37d2f82fa9dc35049325962be818fedf5d97",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/dllargv.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/dllargv.c",
+    "sha1": "d6be1bc7c2cf76471df995bdf7509590cd4d8f4d",
+    "sha256": "98a1bf05b8a037d68ba1ea98ae40a2230a4e734196879fee4bd215c5c3283112",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/gccmain.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/gccmain.c",
+    "sha1": "7edf8360c91c182f8ec6e5a695c262332ee6c3ba",
+    "sha256": "07c83e890740008bb74b26ecf60d97048cfeb74d89d973b6e8db4f437bc66ac9",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/loadcfg.S",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/loadcfg.S",
+    "sha1": "5aba73462de3018c7d35ec93d5afcc6eda8276ff",
+    "sha256": "ea3b2928757e53d5f68edbacfc271f4b6070f8a118bf44e50f6a4dd44baba545",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/merr.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/merr.c",
+    "sha1": "f8d2fd290ee8a265d438d55e0db6a7363894ec73",
+    "sha256": "4caa7424f99571722c241a6934cea83374832f398132f92d453b92f589253a4e",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/pseudo-reloc.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/pseudo-reloc.c",
+    "sha1": "dd2a28e8c2a82fbd0d00731c38e666c09738d1f3",
+    "sha256": "24d57d7fec056a84268fcb3fa43dc7fc726c3c3f4c2ff4796652ca3dba33314a",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/tlssup.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/tlssup.c",
+    "sha1": "6273a1c527116aa889d3958bf10de7306a20d2a2",
+    "sha256": "3f330e9f97d39637245c74d8cd940b2e0238b50c56aee2ff579cff9314e48e9c",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/wildcard.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/wildcard.c",
+    "sha1": "b53cc18ec0c05a14962269e453b1d18b2ae1084d",
+    "sha256": "a574c6324511ef40619b62a7bfdfcfd4a24a101b790074979a53fd54f9b6b363",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/xncommod.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/xncommod.c",
+    "sha1": "b2ec312f09f4f03755c048a20b29ad7454b823a8",
+    "sha256": "011050a8ff748ea000d630892a16dff86ab9ffc43503befe52c1c0b79cb25479",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/xthdloc.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/xthdloc.c",
+    "sha1": "973ff45b16e494acf60cd8e26870460a754e9ac7",
+    "sha256": "3320df224c561ac5335121ad4e1f342b90bda7a291d0f14e89ce16c2cb17e54d",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/crt/xtxtmode.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/crt/xtxtmode.c",
+    "sha1": "dcbbe11846a5d0c9cea993f7adcc87bd6a5fe958",
+    "sha256": "a1c826ee8a440cf86dbb1ae6db80e727af5f079b5797f93a3e3a616b3db2bdb9",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/misc/__initenv.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/misc/__initenv.c",
+    "sha1": "30b11f284226c16e8e5320e4b3d164cc4a3c425d",
+    "sha256": "7ca289f2891fef05351cc52879413c219b30de0258b950dbc7d4e10d05a01f97",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/misc/__mingw_setusermatherr.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/misc/__mingw_setusermatherr.c",
+    "sha1": "cb063b29959d66d961cf13e98460d11d74a16037",
+    "sha256": "8d5dc380519f6e98e2d776871959056c2217e669f27ba809843d5d4efe0554a8",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/misc/__p___initenv.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/misc/__p___initenv.c",
+    "sha1": "e3f880b38408689890dff6091f2fe1ef831f8c46",
+    "sha256": "034d66df82c6da68cc4bc59ff829ff3f18edd431cbe2f6376d51667f9b90f509",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/misc/ucrt__getmainargs.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/misc/ucrt__getmainargs.c",
+    "sha1": "72fef92cc36e674db13500d74dee10a27a060631",
+    "sha256": "7d9139300468218e77c1f4b1bc52ba2802b9273ad1f1b1c3e50be624039d2f5e",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/misc/ucrt_amsg_exit.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/misc/ucrt_amsg_exit.c",
+    "sha1": "0aad4f6c368a7f284568ffb1e96c8e48f011e56a",
+    "sha256": "ad8dd7eb0b4e2fef5b5c16f4934b7f5bca265246e18440ecb380ab8ffe1a8c6d",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/ssp/stack_chk_fail.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/ssp/stack_chk_fail.c",
+    "sha1": "5619dd888d17d74376249b974b666fb01700464f",
+    "sha256": "e2191ed9168fac197756c435d0157a3e0b6b8e3c34aa6c33d2c6d556e8855449",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/ssp/stack_chk_guard.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/ssp/stack_chk_guard.c",
+    "sha1": "adffb537b0b5e3ad99ed8b667c0a8c4a4a9a35db",
+    "sha256": "0139b733231528f91131850639c8ee575b195fecfedd8e1fc455af476d285020",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/stdio/ucrt___local_stdio_printf_options.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/stdio/ucrt___local_stdio_printf_options.c",
+    "sha1": "ee98ac1ac827877eaa8e5de8a675bdc9dcced18c",
+    "sha256": "0c8ab6443db6f80930f95ee4f380faf7e0bd7a04ecafa0fcba8016bd77a0c98c",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/stdio/ucrt_fprintf.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/stdio/ucrt_fprintf.c",
+    "sha1": "0b06b14e9653a4dca58436e30cc2ad2feb9a5f2b",
+    "sha256": "080d99fcea70a61cde96b5347e8a381c28778928584227cb6b70a543c3b0933c",
+    "license": "LicenseRef-Public-Domain"
+  },
+  {
+    "path": "mingw-w64-crt/stdio/ucrt_vfprintf.c",
+    "url": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/stdio/ucrt_vfprintf.c",
+    "sha1": "6ac1bb8c115a5cbf82d3d1a364fc3460eeb47380",
+    "sha256": "682fc042d9007afcfa6c022373178d22591af8c9cb93de9ab5525b3d17cd5b75",
+    "license": "LicenseRef-Public-Domain"
+  }
+]

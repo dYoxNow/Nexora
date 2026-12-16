@@ -1,0 +1,144 @@
+{
+  "size": [
+    1530,
+    959
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 35,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Nmap / XML"
+    },
+    {
+      "click": "Folder XML"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Obszar-testowy"
+    },
+    {
+      "click": "Wybierz folder"
+    },
+    {
+      "click": "Obserwuj XML"
+    },
+    {
+      "ms": 1500
+    },
+    {
+      "click": "Pokaż szczegóły"
+    },
+    {
+      "shot": "waiting",
+      "ms": 500
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "shot": "initial",
+      "quiet": true
+    },
+    {
+      "ms": 15000
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Nmap / XML"
+    },
+    {
+      "click": "Pokaż szczegóły"
+    },
+    {
+      "shot": "finished",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    },
+    {
+      "click": "Kwarantanna"
+    },
+    {
+      "shot": "quarantine",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+N"
+    },
+    {
+      "text": "Drugi projekt"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "DEMO 2"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Recenzent testowy"
+    },
+    {
+      "click": "Utwórz projekt"
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Nmap / XML"
+    },
+    {
+      "click": "Pokaż szczegóły"
+    },
+    {
+      "shot": "other",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "click": "Historia źródeł"
+    },
+    {
+      "shot": "isolated",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

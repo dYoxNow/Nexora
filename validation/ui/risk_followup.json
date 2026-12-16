@@ -1,0 +1,62 @@
+{
+  "size": [
+    1510,
+    933
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 5,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Ryzyko"
+    },
+    {
+      "click": "P3 × 4",
+      "contains": true
+    },
+    {
+      "shot": "grade",
+      "quiet": true
+    },
+    {
+      "click": "Utrata jedynego toru nadzoru"
+    },
+    {
+      "shot": "risk",
+      "quiet": true
+    },
+    {
+      "click": "Utwórz zadanie"
+    },
+    {
+      "shot": "task",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz wpis"
+    },
+    {
+      "shot": "task_done",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Zadania"
+    },
+    {
+      "shot": "list",
+      "quiet": true
+    }
+  ]
+}

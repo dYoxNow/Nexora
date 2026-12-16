@@ -1,0 +1,149 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "click": "Licencje i wersja"
+    },
+    {
+      "ms": 250,
+      "quiet": true
+    },
+    {
+      "shot": "credits",
+      "quiet": true
+    },
+    {
+      "click": "Wykaz autorów"
+    },
+    {
+      "shot": "authors",
+      "quiet": true
+    },
+    {
+      "click": "Następna część"
+    },
+    {
+      "shot": "next",
+      "quiet": true
+    },
+    {
+      "click": "Poprzednia część"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "SBOM  /  CycloneDX"
+    },
+    {
+      "shot": "sbom",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Zasoby"
+    },
+    {
+      "shot": "fonts",
+      "quiet": true
+    },
+    {
+      "click": "Lato-Regular  ·  2.015"
+    },
+    {
+      "shot": "lato",
+      "quiet": true
+    },
+    {
+      "click": "OFL.txt"
+    },
+    {
+      "shot": "ofl",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Kod natywny"
+    },
+    {
+      "click": "rust-std  ·  1.100.1"
+    },
+    {
+      "shot": "std",
+      "quiet": true
+    },
+    {
+      "click": "COPYRIGHT-library",
+      "contains": true
+    },
+    {
+      "shot": "rust",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Wszystkie"
+    },
+    {
+      "click": "Nazwa, wersja lub licencja"
+    },
+    {
+      "text": "egui"
+    },
+    {
+      "shot": "egui",
+      "quiet": true
+    },
+    {
+      "click": "egui  ·  0.38.1"
+    },
+    {
+      "click": "egui/LICENSE-MIT"
+    },
+    {
+      "shot": "mit",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Zapisz komplet ZIP"
+    },
+    {
+      "ms": 200,
+      "quiet": true
+    },
+    {
+      "shot": "zipped",
+      "quiet": true
+    },
+    {
+      "click": "Gotowe"
+    }
+  ]
+}

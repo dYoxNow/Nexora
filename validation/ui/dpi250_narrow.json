@@ -1,0 +1,264 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 10,
+  "steps": [
+    {
+      "shot": "start",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "shot": "search",
+      "quiet": true
+    },
+    {
+      "key": "Shift+Tab"
+    },
+    {
+      "shot": "reverse",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+N"
+    },
+    {
+      "shot": "create",
+      "quiet": true
+    },
+    {
+      "text": "Projekt nowy, nazwa bardzo długa • test końcowych pól – Laboratorium O&M na farmie PV i przy stacji elektroenergetycznej I 例 東京"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "PP nr 05 • działka 19/9 na pograniczu dwóch gmin"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "shot": "fields",
+      "quiet": true
+    },
+    {
+      "text": "Zespół testowy"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "shot": "protect",
+      "quiet": true
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "shot": "path",
+      "quiet": true
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "shot": "commit",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "closed",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        200,
+        193,
+        -1800
+      ]
+    },
+    {
+      "ms": 900
+    },
+    {
+      "shot": "bottom",
+      "quiet": true
+    },
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "shot": "dashboard",
+      "quiet": true
+    },
+    {
+      "click": "Nawigacja"
+    },
+    {
+      "click": "Mapa"
+    },
+    {
+      "shot": "map",
+      "quiet": true
+    },
+    {
+      "click": "Nawigacja"
+    },
+    {
+      "scroll": [
+        231,
+        203,
+        -102
+      ]
+    },
+    {
+      "ms": 640
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "shot": "items",
+      "quiet": true
+    },
+    {
+      "click": "Nawigacja"
+    },
+    {
+      "scroll": [
+        231,
+        203,
+        -145
+      ]
+    },
+    {
+      "ms": 640
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "shot": "audit",
+      "quiet": true
+    },
+    {
+      "click": "Nawigacja"
+    },
+    {
+      "scroll": [
+        231,
+        203,
+        -195
+      ]
+    },
+    {
+      "ms": 640
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "reports",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Protokół odbioru"
+    },
+    {
+      "shot": "filtered",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        183,
+        203,
+        -623
+      ]
+    },
+    {
+      "ms": 780
+    },
+    {
+      "shot": "shelf",
+      "quiet": true
+    },
+    {
+      "expect": "Protokół odbioru"
+    },
+    {
+      "click": "PDF"
+    },
+    {
+      "ms": 660,
+      "quiet": true
+    },
+    {
+      "shot": "print",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        229,
+        201,
+        -355
+      ]
+    },
+    {
+      "ms": 700
+    },
+    {
+      "shot": "review",
+      "quiet": true
+    },
+    {
+      "click": "Zatwierdzam zapis jawnego pliku",
+      "contains": true
+    },
+    {
+      "click": "Zapisz plik"
+    },
+    {
+      "ms": 600,
+      "quiet": true
+    },
+    {
+      "shot": "saved",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        211,
+        172,
+        -598
+      ]
+    },
+    {
+      "ms": 500
+    },
+    {
+      "click": "Gotowe"
+    },
+    {
+      "shot": "back",
+      "quiet": true
+    }
+  ],
+  "scale": 250,
+  "integrated": true
+}

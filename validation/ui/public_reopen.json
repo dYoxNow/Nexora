@@ -1,0 +1,111 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "PL"
+    },
+    {
+      "shot": "english",
+      "quiet": true
+    },
+    {
+      "click": "Przegląd wykazu DEMO",
+      "contains": true
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "click": "Inventory"
+    },
+    {
+      "click": "Public resources"
+    },
+    {
+      "click": "Review public list"
+    },
+    {
+      "shot": "guard",
+      "quiet": true
+    },
+    {
+      "click": "I reviewed the entities",
+      "contains": true
+    },
+    {
+      "click": "CSV"
+    },
+    {
+      "shot": "file",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "reviews",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Review public list"
+    },
+    {
+      "shot": "second",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        820,
+        504,
+        -370
+      ]
+    },
+    {
+      "ms": 430
+    },
+    {
+      "shot": "rejected",
+      "quiet": true
+    },
+    {
+      "scroll": [
+        820,
+        500,
+        -3000
+      ]
+    },
+    {
+      "ms": 500
+    },
+    {
+      "shot": "last",
+      "quiet": true
+    },
+    {
+      "click": "www.cloudflare.com"
+    },
+    {
+      "shot": "detail",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "shot": "return",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

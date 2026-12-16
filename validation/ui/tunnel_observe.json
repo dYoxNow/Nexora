@@ -1,0 +1,140 @@
+{
+  "size": [
+    1610,
+    1080
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 95,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "shot": "open",
+      "quiet": true
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "ms": 1700,
+      "shot": "sampling"
+    },
+    {
+      "click": "Pracuj w tle"
+    },
+    {
+      "ms": 1550,
+      "shot": "background"
+    },
+    {
+      "click": "Postęp"
+    },
+    {
+      "ms": 29500,
+      "shot": "half"
+    },
+    {
+      "expect": "Zobacz wyniki",
+      "quiet": true
+    },
+    {
+      "shot": "complete",
+      "quiet": true
+    },
+    {
+      "click": "Zobacz wyniki"
+    },
+    {
+      "shot": "results",
+      "quiet": true
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "click": "Otwórz raport"
+    },
+    {
+      "shot": "summary",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "shot": "chart",
+      "quiet": true
+    },
+    {
+      "click": "Trasy VPN"
+    },
+    {
+      "shot": "tunnel",
+      "quiet": true
+    },
+    {
+      "click": "Adres IP obiektu"
+    },
+    {
+      "text": "example.invalid"
+    },
+    {
+      "shot": "invalid",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "192.0.2.13"
+    },
+    {
+      "shot": "offline",
+      "quiet": true
+    },
+    {
+      "click": "Wyczyść adres"
+    },
+    {
+      "shot": "cleared",
+      "quiet": true
+    },
+    {
+      "click": "Trasy karty"
+    },
+    {
+      "shot": "entries",
+      "quiet": true
+    },
+    {
+      "click": "Trasy VPN"
+    },
+    {
+      "click": "Wykres karty"
+    },
+    {
+      "shot": "selected",
+      "quiet": true
+    },
+    {
+      "click": "Dane tabelaryczne"
+    },
+    {
+      "shot": "series",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "passive": true,
+  "restart": true
+}

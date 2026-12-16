@@ -1,0 +1,153 @@
+{
+  "size": [
+    1540,
+    936
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 5,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "shot": "health",
+      "quiet": true
+    },
+    {
+      "click": "Pakiety/s"
+    },
+    {
+      "shot": "packets",
+      "quiet": true
+    },
+    {
+      "click": "Błędy i odrzucenia"
+    },
+    {
+      "shot": "issues",
+      "quiet": true
+    },
+    {
+      "click": "Jakość próbki"
+    },
+    {
+      "shot": "quality",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Tablice Windows"
+    },
+    {
+      "shot": "cards",
+      "quiet": true
+    },
+    {
+      "click": "ARP / NDP"
+    },
+    {
+      "shot": "cache",
+      "quiet": true
+    },
+    {
+      "click": "Trasy"
+    },
+    {
+      "shot": "routes",
+      "quiet": true
+    },
+    {
+      "click": "TCP"
+    },
+    {
+      "shot": "tcp",
+      "quiet": true
+    },
+    {
+      "click": "UDP"
+    },
+    {
+      "shot": "udp",
+      "quiet": true
+    },
+    {
+      "click": "Liczniki w czasie"
+    },
+    {
+      "shot": "rates",
+      "quiet": true
+    },
+    {
+      "click": "Do przypisania"
+    },
+    {
+      "shot": "unassigned",
+      "quiet": true
+    },
+    {
+      "click": "Próbki ruchu"
+    },
+    {
+      "shot": "samples",
+      "quiet": true
+    },
+    {
+      "click": "Komunikacja"
+    },
+    {
+      "shot": "communication",
+      "quiet": true
+    },
+    {
+      "click": "Dozwolone relacje"
+    },
+    {
+      "shot": "allow",
+      "quiet": true
+    },
+    {
+      "click": "Odchylenia"
+    },
+    {
+      "shot": "deviations",
+      "quiet": true
+    },
+    {
+      "click": "ARP / NDP"
+    },
+    {
+      "shot": "arp",
+      "quiet": true
+    },
+    {
+      "click": "LLDP"
+    },
+    {
+      "shot": "lldp",
+      "quiet": true
+    },
+    {
+      "click": "Macierz stref"
+    },
+    {
+      "shot": "matrix",
+      "quiet": true
+    },
+    {
+      "click": "Usługi"
+    },
+    {
+      "shot": "services",
+      "quiet": true
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "size": [
+    1390,
+    810
+  ],
+  "lang": "pl",
+  "theme": "dark",
+  "timeout": 10,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Pełny"
+    },
+    {
+      "click": "Odbiorowy"
+    },
+    {
+      "shot": "settings",
+      "quiet": true
+    },
+    {
+      "click": "Zastosuj profil"
+    },
+    {
+      "expect": "Odbiorowy"
+    },
+    {
+      "click": "Rozpocznij audyt"
+    },
+    {
+      "shot": "ready",
+      "quiet": true
+    },
+    {
+      "expect": "Zobacz wyniki"
+    },
+    {
+      "expect": "Uzupełnij braki"
+    },
+    {
+      "click": "Otwórz raport"
+    },
+    {
+      "shot": "first",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "list",
+      "quiet": true
+    }
+  ],
+  "integrated": true
+}

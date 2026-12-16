@@ -1,0 +1,34 @@
+{
+  "size": [
+    1620,
+    990
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 11,
+  "steps": [
+    {
+      "shot": "recent",
+      "quiet": true
+    },
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "ms": 1200,
+      "quiet": true
+    },
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "shot": "restored",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

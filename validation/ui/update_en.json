@@ -1,0 +1,97 @@
+{
+  "size": [
+    1502,
+    904
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "PL"
+    },
+    {
+      "shot": "english",
+      "quiet": true
+    },
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "ms": 550,
+      "quiet": true
+    },
+    {
+      "click": "Inventory"
+    },
+    {
+      "click": "Columns"
+    },
+    {
+      "click": "Search columns"
+    },
+    {
+      "text": "Sensor tag"
+    },
+    {
+      "shot": "alias",
+      "quiet": true
+    },
+    {
+      "expect": "Sensor tag"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Próba pakietu 01"
+    },
+    {
+      "shot": "filtered",
+      "quiet": true
+    },
+    {
+      "click": "Próba pakietu 01",
+      "contains": true
+    },
+    {
+      "shot": "item",
+      "quiet": true
+    },
+    {
+      "click": "Edit"
+    },
+    {
+      "click": "Custom fields"
+    },
+    {
+      "shot": "custom",
+      "quiet": true
+    },
+    {
+      "expect": "Sensor tag"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Settings"
+    },
+    {
+      "click": "Polski"
+    },
+    {
+      "shot": "polish",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

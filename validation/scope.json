@@ -1,0 +1,493 @@
+{
+  "before": [
+    {
+      "name": "Interfejs A DEMO",
+      "description": "Karta A DEMO",
+      "guid": "DEMO-GUID-A",
+      "luid": 111,
+      "index": 11,
+      "v6_index": 11,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.23/24",
+        "10.77.66.23/24",
+        "10.77.66.88/24",
+        "fe80::77%11/64",
+        "2001:db8:321::23/64"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:AA",
+      "mac_len": 6,
+      "at": 1797400800000
+    },
+    {
+      "name": "Interfejs B DEMO",
+      "description": "Karta B DEMO",
+      "guid": "DEMO-GUID-B",
+      "luid": 112,
+      "index": 12,
+      "v6_index": 12,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.55/24",
+        "10.77.66.88/24",
+        "2001:db8:321::55/64",
+        "fe80::cafe%12/64"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:BB",
+      "mac_len": 6,
+      "at": 1797400800000
+    },
+    {
+      "name": "Interfejs C DEMO",
+      "description": "Karta C DEMO",
+      "guid": "DEMO-GUID-C",
+      "luid": 113,
+      "index": 13,
+      "v6_index": 13,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.33/24"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:CC",
+      "mac_len": 6,
+      "at": 1797400800000
+    }
+  ],
+  "selected": [
+    "DEMO-GUID-A",
+    "DEMO-GUID-C"
+  ],
+  "current": [
+    {
+      "name": "Interfejs A DEMO",
+      "description": "Karta A DEMO",
+      "guid": "DEMO-GUID-A",
+      "luid": 111,
+      "index": 11,
+      "v6_index": 11,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.23/24",
+        "10.77.66.23/24",
+        "10.77.66.88/24",
+        "fe80::77%11/64",
+        "2001:db8:321::23/64"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:AA",
+      "mac_len": 6,
+      "at": 1797400800000,
+      "dns": [
+        "10.77.66.1",
+        "2001:db8:321::55"
+      ],
+      "gateways": [
+        "10.77.66.1",
+        "10.77.66.55"
+      ]
+    },
+    {
+      "name": "Interfejs B DEMO",
+      "description": "Karta B DEMO",
+      "guid": "DEMO-GUID-B",
+      "luid": 112,
+      "index": 12,
+      "v6_index": 12,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.55/24",
+        "10.77.66.88/24",
+        "2001:db8:321::55/64",
+        "fe80::cafe%12/64"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:BB",
+      "mac_len": 6,
+      "at": 1797400800000
+    },
+    {
+      "name": "Interfejs D DEMO",
+      "description": "Karta D DEMO",
+      "guid": "DEMO-GUID-D",
+      "luid": 211,
+      "index": 13,
+      "v6_index": 13,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.44/24"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:DD",
+      "mac_len": 6,
+      "at": 1797400800000
+    },
+    {
+      "name": "Interfejs E DEMO",
+      "description": "Karta E DEMO",
+      "guid": "DEMO-GUID-E",
+      "luid": 214,
+      "index": 14,
+      "v6_index": 14,
+      "kind": "Ethernet",
+      "if_type": 6,
+      "status": 1,
+      "physical": true,
+      "ips": [
+        "10.77.66.45/24"
+      ],
+      "speed": 1000000000,
+      "compartment": 1,
+      "addresses_ok": true,
+      "mac": "02:11:22:33:44:EE",
+      "mac_len": 6,
+      "at": 1797400800000
+    }
+  ],
+  "start": 1797400800000,
+  "end": 1797400860000,
+  "neighbors": [
+    [
+      111,
+      11,
+      {
+        "guid": "",
+        "ip": "10.77.66.1",
+        "mac": "02:11:22:33:44:01",
+        "mac_len": 6,
+        "state": "Reachable",
+        "at": 1797400805000
+      }
+    ],
+    [
+      111,
+      11,
+      {
+        "guid": "",
+        "ip": "10.77.66.55",
+        "mac": "02:11:22:33:44:BB",
+        "mac_len": 6,
+        "state": "Reachable",
+        "at": 1797400805000
+      }
+    ],
+    [
+      112,
+      12,
+      {
+        "guid": "",
+        "ip": "10.77.66.55",
+        "mac": "02:11:22:33:44:BB",
+        "mac_len": 6,
+        "state": "Reachable",
+        "at": 1797400805000
+      }
+    ],
+    [
+      211,
+      13,
+      {
+        "guid": "",
+        "ip": "10.77.66.44",
+        "mac": "02:11:22:33:44:DD",
+        "mac_len": 6,
+        "state": "Reachable",
+        "at": 1797400805000
+      }
+    ],
+    [
+      214,
+      14,
+      {
+        "guid": "",
+        "ip": "10.77.66.45",
+        "mac": "02:11:22:33:44:EE",
+        "mac_len": 6,
+        "state": "Reachable",
+        "at": 1797400805000
+      }
+    ],
+    [
+      113,
+      13,
+      {
+        "guid": "",
+        "ip": "10.77.66.33",
+        "mac": "02:11:22:33:44:CC",
+        "mac_len": 6,
+        "state": "Reachable",
+        "at": 1797400805000
+      }
+    ]
+  ],
+  "routes": [
+    [
+      111,
+      11,
+      {
+        "guid": "",
+        "prefix": "10.77.66.0/24",
+        "next_hop": "0.0.0.0",
+        "metric": 31,
+        "protocol": 3,
+        "origin": 1,
+        "age": 10,
+        "at": 1797400805000
+      }
+    ],
+    [
+      111,
+      11,
+      {
+        "guid": "",
+        "prefix": "0.0.0.0/0",
+        "next_hop": "10.77.66.1",
+        "metric": 31,
+        "protocol": 3,
+        "origin": 1,
+        "age": 10,
+        "at": 1797400805000
+      }
+    ],
+    [
+      111,
+      11,
+      {
+        "guid": "",
+        "prefix": "10.77.66.55/32",
+        "next_hop": "0.0.0.0",
+        "metric": 31,
+        "protocol": 3,
+        "origin": 1,
+        "age": 10,
+        "at": 1797400805000
+      }
+    ],
+    [
+      111,
+      11,
+      {
+        "guid": "",
+        "prefix": "2001:db8:456::/64",
+        "next_hop": "fe80::cafe%12",
+        "metric": 31,
+        "protocol": 3,
+        "origin": 1,
+        "age": 10,
+        "at": 1797400805000
+      }
+    ],
+    [
+      112,
+      12,
+      {
+        "guid": "",
+        "prefix": "10.77.66.55/32",
+        "next_hop": "10.77.66.1",
+        "metric": 31,
+        "protocol": 3,
+        "origin": 1,
+        "age": 10,
+        "at": 1797400805000
+      }
+    ],
+    [
+      211,
+      13,
+      {
+        "guid": "",
+        "prefix": "10.77.66.44/32",
+        "next_hop": "10.77.66.1",
+        "metric": 31,
+        "protocol": 3,
+        "origin": 1,
+        "age": 10,
+        "at": 1797400805000
+      }
+    ]
+  ],
+  "sockets": [
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 502,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "fe80::77%11",
+      "port": 123,
+      "proto": "UDP",
+      "state": "Endpoint",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 41000,
+      "proto": "TCP",
+      "state": "Established",
+      "remote": "10.77.66.1",
+      "remote_port": 443,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.55",
+      "port": 33311,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.44",
+      "port": 33312,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.45",
+      "port": 33313,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.88",
+      "port": 33314,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.222",
+      "port": 33315,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "0.0.0.0",
+      "port": 8902,
+      "proto": "TCP",
+      "state": "Listen",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "::",
+      "port": 8903,
+      "proto": "UDP",
+      "state": "Endpoint",
+      "remote": null,
+      "remote_port": null,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 41001,
+      "proto": "TCP",
+      "state": "Established",
+      "remote": "10.77.66.55",
+      "remote_port": 443,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 41002,
+      "proto": "TCP",
+      "state": "Established",
+      "remote": "::ffff:10.77.66.55",
+      "remote_port": 443,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 41003,
+      "proto": "TCP",
+      "state": "Established",
+      "remote": "fe80::cafe",
+      "remote_port": 443,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 41004,
+      "proto": "TCP",
+      "state": "Established",
+      "remote": "fe80::cafe%201326592",
+      "remote_port": 443,
+      "at": 1797400805000
+    },
+    {
+      "guid": "",
+      "ip": "10.77.66.23",
+      "port": 41005,
+      "proto": "TCP",
+      "state": "Established",
+      "remote": "2001:db8:0321:0:0:0:0:55",
+      "remote_port": 443,
+      "at": 1797400805000
+    }
+  ]
+}

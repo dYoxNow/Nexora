@@ -1,0 +1,191 @@
+{
+  "size": [
+    1550,
+    950
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "ms": 800,
+      "quiet": true
+    },
+    {
+      "click": "Ustawienia"
+    },
+    {
+      "click": "Projekt"
+    },
+    {
+      "shot": "project",
+      "quiet": true
+    },
+    {
+      "click": "Edytuj dane"
+    },
+    {
+      "click": "Nazwa"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Obiekt Łódź • Kontrola DEMO"
+    },
+    {
+      "click": "Obiekt"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Dolina Łódź Północ DEMO 例"
+    },
+    {
+      "click": "Autor"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Recenzent testowy"
+    },
+    {
+      "click": "Organizacja na raportach"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "Organizacja Demonstracyjna"
+    },
+    {
+      "click": "Logo PNG lub JPEG"
+    },
+    {
+      "shot": "picked",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz"
+    },
+    {
+      "ms": 700,
+      "quiet": true
+    },
+    {
+      "click": "Edytuj dane"
+    },
+    {
+      "shot": "applied",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Utwórz kopię szyfrowaną"
+    },
+    {
+      "shot": "encrypt",
+      "quiet": true
+    },
+    {
+      "click": "Nowe hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 01"
+    },
+    {
+      "click": "Powtórz hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 01"
+    },
+    {
+      "click": "Przejdź do nowej kopii"
+    },
+    {
+      "quiet": true,
+      "ms": 1000
+    },
+    {
+      "shot": "protected",
+      "quiet": true
+    },
+    {
+      "click": "Zmień hasło"
+    },
+    {
+      "click": "Dotychczasowe hasło"
+    },
+    {
+      "text": "Błędna poprzednia fraza"
+    },
+    {
+      "click": "Nowe hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 02"
+    },
+    {
+      "click": "Powtórz hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 02"
+    },
+    {
+      "click": "Przejdź do nowej kopii"
+    },
+    {
+      "quiet": true,
+      "ms": 850
+    },
+    {
+      "shot": "wrong",
+      "quiet": true
+    },
+    {
+      "click": "Dotychczasowe hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 01"
+    },
+    {
+      "click": "Nowe hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 02"
+    },
+    {
+      "click": "Powtórz hasło"
+    },
+    {
+      "text": "DEMO kopia ochronna ą 02"
+    },
+    {
+      "click": "Przejdź do nowej kopii"
+    },
+    {
+      "quiet": true,
+      "ms": 1000
+    },
+    {
+      "shot": "rotated",
+      "quiet": true
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "quiet": true,
+      "ms": 700
+    }
+  ],
+  "restart": true
+}

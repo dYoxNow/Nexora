@@ -1,0 +1,34 @@
+{
+  "size": [
+    1500,
+    933
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Sprawdzenia"
+    },
+    {
+      "shot": "restored",
+      "quiet": true
+    },
+    {
+      "click": "scada.3",
+      "contains": true
+    },
+    {
+      "shot": "check",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

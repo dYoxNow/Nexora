@@ -1,0 +1,62 @@
+{
+  "size": [
+    1656,
+    990
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Zakres kart DEMO",
+      "contains": true
+    },
+    {
+      "ms": 620,
+      "quiet": true
+    },
+    {
+      "shot": "home",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Stan sieci"
+    },
+    {
+      "click": "Tablice Windows"
+    },
+    {
+      "click": "TCP"
+    },
+    {
+      "shot": "sockets",
+      "quiet": true
+    },
+    {
+      "click": "Do przypisania"
+    },
+    {
+      "shot": "wildcards",
+      "quiet": true
+    },
+    {
+      "click": "Zmiany"
+    },
+    {
+      "shot": "history",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "stored",
+      "quiet": true
+    }
+  ],
+  "restart": true,
+  "integrated": true
+}

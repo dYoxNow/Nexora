@@ -1,0 +1,33 @@
+{
+  "size": [
+    1500,
+    933
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 6,
+  "steps": [
+    {
+      "click": "Badanie syntetyczne",
+      "contains": true
+    },
+    {
+      "click": "Źródła"
+    },
+    {
+      "click": "Profile kolumn"
+    },
+    {
+      "shot": "mapping",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "shot": "restored",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

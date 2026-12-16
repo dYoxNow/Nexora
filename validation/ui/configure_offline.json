@@ -1,0 +1,115 @@
+{
+  "size": [
+    1610,
+    1080
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 10,
+  "steps": [
+    {
+      "click": "Nowy projekt"
+    },
+    {
+      "text": "Badanie syntetyczne"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "DEMO-QA"
+    },
+    {
+      "key": "Tab"
+    },
+    {
+      "text": "Recenzent testowy"
+    },
+    {
+      "click": "Utwórz projekt"
+    },
+    {
+      "quiet": true,
+      "ms": 700
+    },
+    {
+      "shot": "home",
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "shot": "off",
+      "quiet": true
+    },
+    {
+      "click": "Skonfiguruj cel"
+    },
+    {
+      "shot": "defaults",
+      "quiet": true
+    },
+    {
+      "click": "Cloudflare IPv6"
+    },
+    {
+      "shot": "ipv6",
+      "quiet": true
+    },
+    {
+      "click": "Cloudflare IPv4"
+    },
+    {
+      "click": "    /    Ethernet    •    Up",
+      "contains": true
+    },
+    {
+      "click": "Organizacja zatwierdziła cel, przypisanie i kartę wyjściową"
+    },
+    {
+      "click": "Pojedynczy adres IPv4 lub IPv6"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "192.0.2.1"
+    },
+    {
+      "shot": "modified",
+      "quiet": true
+    },
+    {
+      "click": "Organizacja zatwierdziła cel, przypisanie i kartę wyjściową"
+    },
+    {
+      "click": "Zatwierdź i włącz"
+    },
+    {
+      "shot": "rejected",
+      "quiet": true
+    },
+    {
+      "click": "Cloudflare IPv4"
+    },
+    {
+      "click": "Organizacja zatwierdziła cel, przypisanie i kartę wyjściową"
+    },
+    {
+      "click": "Zatwierdź i włącz"
+    },
+    {
+      "shot": "enabled",
+      "quiet": true
+    },
+    {
+      "click": "Pulpit"
+    },
+    {
+      "shot": "notice",
+      "quiet": true
+    }
+  ],
+  "integrated": true
+}

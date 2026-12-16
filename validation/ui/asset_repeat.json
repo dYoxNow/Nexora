@@ -1,0 +1,94 @@
+{
+  "size": [
+    1680,
+    1010
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "click": "Konflikty"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Przekaźnik lokalny"
+    },
+    {
+      "shot": "conflict",
+      "quiet": true
+    },
+    {
+      "click": "Importuj"
+    },
+    {
+      "click": "Wybierz pliki"
+    },
+    {
+      "click": "Domena obserwacji"
+    },
+    {
+      "key": "Ctrl+A"
+    },
+    {
+      "text": "PV-05"
+    },
+    {
+      "click": "Osobna rewizja"
+    },
+    {
+      "shot": "files",
+      "quiet": true
+    },
+    {
+      "click": "Podgląd zmian"
+    },
+    {
+      "ms": 520,
+      "quiet": true
+    },
+    {
+      "shot": "conflict_again",
+      "quiet": true
+    },
+    {
+      "click": "Potwierdzam decyzję",
+      "contains": true
+    },
+    {
+      "shot": "accept",
+      "quiet": true
+    },
+    {
+      "click": "Scal i zapisz"
+    },
+    {
+      "shot": "branch",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Zmiany"
+    },
+    {
+      "shot": "history",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

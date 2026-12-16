@@ -1,0 +1,166 @@
+{
+  "size": [
+    1366,
+    724
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Otwórz przykład"
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "shot": "table",
+      "quiet": true
+    },
+    {
+      "click": "Bez IP"
+    },
+    {
+      "shot": "noip",
+      "quiet": true
+    },
+    {
+      "click": "Wszystkie"
+    },
+    {
+      "click": "Konflikty"
+    },
+    {
+      "shot": "conflicts",
+      "quiet": true
+    },
+    {
+      "click": "Wszystkie"
+    },
+    {
+      "click": "Kolumny"
+    },
+    {
+      "shot": "columns",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Filtry"
+    },
+    {
+      "shot": "filters",
+      "quiet": true
+    },
+    {
+      "key": "Escape"
+    },
+    {
+      "click": "Widoki"
+    },
+    {
+      "click": "Nazwa nowego widoku"
+    },
+    {
+      "text": "Serwis"
+    },
+    {
+      "click": "Zapisz widok"
+    },
+    {
+      "shot": "saved",
+      "quiet": true
+    },
+    {
+      "click": "Dodaj aktywo"
+    },
+    {
+      "shot": "form",
+      "quiet": true
+    },
+    {
+      "click": "Nazwa"
+    },
+    {
+      "text": "Przekaźnik testowy"
+    },
+    {
+      "click": "Rola"
+    },
+    {
+      "shot": "roles",
+      "quiet": true
+    },
+    {
+      "click": "PLC"
+    },
+    {
+      "click": "Pola własne"
+    },
+    {
+      "click": "Nowe pole"
+    },
+    {
+      "text": "TOR_PROJEKTU"
+    },
+    {
+      "click": "Wartość pola"
+    },
+    {
+      "text": "0012"
+    },
+    {
+      "click": "Dodaj pole"
+    },
+    {
+      "shot": "custom",
+      "quiet": true
+    },
+    {
+      "click": "Zapisz wpis"
+    },
+    {
+      "shot": "item",
+      "quiet": true
+    },
+    {
+      "click": "Edytuj"
+    },
+    {
+      "scroll": [
+        580,
+        520,
+        -230
+      ]
+    },
+    {
+      "ms": 390
+    },
+    {
+      "shot": "scroll",
+      "quiet": true
+    },
+    {
+      "click": "Producent"
+    },
+    {
+      "text": "Producent PL"
+    },
+    {
+      "key": "Ctrl+S"
+    },
+    {
+      "shot": "edited",
+      "quiet": true
+    },
+    {
+      "click": "Historia"
+    },
+    {
+      "shot": "history",
+      "quiet": true
+    }
+  ]
+}

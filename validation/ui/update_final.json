@@ -1,0 +1,65 @@
+{
+  "size": [
+    1502,
+    904
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 12,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "ms": 520,
+      "quiet": true
+    },
+    {
+      "click": "Integracje"
+    },
+    {
+      "click": "Pakiety offline"
+    },
+    {
+      "shot": "history",
+      "quiet": true
+    },
+    {
+      "click": "Inwentaryzacja"
+    },
+    {
+      "key": "Ctrl+F"
+    },
+    {
+      "text": "Próba pakietu 01"
+    },
+    {
+      "shot": "filtered",
+      "quiet": true
+    },
+    {
+      "click": "Próba pakietu 01",
+      "contains": true
+    },
+    {
+      "shot": "item",
+      "quiet": true
+    },
+    {
+      "click": "Edytuj"
+    },
+    {
+      "click": "Pola własne"
+    },
+    {
+      "shot": "former",
+      "quiet": true
+    },
+    {
+      "expect": "sensor_code"
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}

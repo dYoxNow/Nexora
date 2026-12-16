@@ -1,0 +1,37 @@
+{
+  "size": [
+    1470,
+    870
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 8,
+  "steps": [
+    {
+      "click": "Dolina",
+      "contains": true
+    },
+    {
+      "shot": "later",
+      "quiet": true
+    },
+    {
+      "click": "Raporty"
+    },
+    {
+      "shot": "reopened",
+      "quiet": true
+    },
+    {
+      "click": "Audyty"
+    },
+    {
+      "click": "Zmiany"
+    },
+    {
+      "shot": "frozen",
+      "quiet": true
+    }
+  ],
+  "restart": true
+}

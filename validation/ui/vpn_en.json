@@ -1,0 +1,97 @@
+{
+  "size": [
+    1280,
+    790
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "steps": [
+    {
+      "click": "PL"
+    },
+    {
+      "shot": "start",
+      "quiet": true
+    },
+    {
+      "click": "Trasy tuneli DEMO",
+      "contains": true
+    },
+    {
+      "ms": 670,
+      "quiet": true
+    },
+    {
+      "click": "Audits"
+    },
+    {
+      "click": "Network health"
+    },
+    {
+      "click": "VPN routes"
+    },
+    {
+      "shot": "routes",
+      "quiet": true
+    },
+    {
+      "click": "Site IP address"
+    },
+    {
+      "text": "10.40.1.64"
+    },
+    {
+      "shot": "v4",
+      "quiet": true
+    },
+    {
+      "click": "Clear address"
+    },
+    {
+      "click": "Site IP address"
+    },
+    {
+      "text": "fd42:ffaa::4"
+    },
+    {
+      "shot": "v6",
+      "quiet": true
+    },
+    {
+      "click": "Clear address"
+    },
+    {
+      "click": "Site IP address"
+    },
+    {
+      "text": "site.example.invalid"
+    },
+    {
+      "shot": "invalid",
+      "quiet": true
+    },
+    {
+      "click": "Clear address"
+    },
+    {
+      "click": "Adapter routes"
+    },
+    {
+      "shot": "table",
+      "quiet": true
+    },
+    {
+      "click": "VPN routes"
+    },
+    {
+      "click": "Adapter chart"
+    },
+    {
+      "shot": "plot",
+      "quiet": true
+    }
+  ],
+  "integrated": true,
+  "restart": true
+}
