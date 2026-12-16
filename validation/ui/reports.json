@@ -89,7 +89,7 @@
       "quiet": true
     },
     {
-      "click": "5 · MikroTik RouterOS",
+      "click": "· MikroTik RouterOS",
       "contains": true
     },
     {
