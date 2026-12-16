@@ -4,8 +4,8 @@ Format `.nexora-pack` służy wyłącznie do dostarczania treści. Nie jest form
 
 ## Proces publikacji
 
-1. Uprawniony wydawca przygotowuje plik UTF-8 według [przykładu](../fixtures/update.json). Pozycje w kanale stanowią przyrost. Identyfikator pozycji w obrębie typu i kanału pozostaje stały w kolejnych wersjach.
-2. [Narzędzie wydawcy](../examples/sign-pack.rs) można uruchomić przez `cargo run --release --locked --example sign-pack -- payload.json <plik-z-32-bajtowym-ziarnem> wynik.nexora-pack`. Wymaga oddzielnie chronionego materiału prywatnego wydawcy. Nie wkładaj klucza do obszaru projektu ani do pakietu. Narzędzie odczytuje dokładnie 32 bajty materiału binarnego w odizolowanym środowisku wydawcy. Loguje tylko klucz publiczny i jego odcisk. Środowiska z HSM mogą złożyć taki sam podpis niezależnie.
+1. Uprawniony wydawca przygotowuje plik UTF-8 według [przykładu](https://github.com/dYoxNow/Nexora/blob/822e6960c7d632f8a4169bff1321f4b5f25317fe/fixtures/update.json). Pozycje w kanale stanowią przyrost. Identyfikator pozycji w obrębie typu i kanału pozostaje stały w kolejnych wersjach.
+2. [Narzędzie wydawcy](https://github.com/dYoxNow/Nexora/blob/822e6960c7d632f8a4169bff1321f4b5f25317fe/examples/sign-pack.rs) można uruchomić przez `cargo run --release --locked --example sign-pack -- payload.json <plik-z-32-bajtowym-ziarnem> wynik.nexora-pack`. Wymaga oddzielnie chronionego materiału prywatnego wydawcy. Nie wkładaj klucza do obszaru projektu ani do pakietu. Narzędzie odczytuje dokładnie 32 bajty materiału binarnego w odizolowanym środowisku wydawcy. Loguje tylko klucz publiczny i jego odcisk. Środowiska z HSM mogą złożyć taki sam podpis niezależnie.
 3. Przekaż operatorowi klucz publiczny i odcisk SHA-256 innym, uprzednio uzgodnionym kanałem. Porównaj cały odcisk. Osoba kontrolująca plik z aktualizacją może zastąpić zawarty w nim klucz.
 4. Wczytanie podglądu sprawdza poprawność podpisu i składnię. Zastosowanie wymaga dodatkowo zgodności z kluczem publicznym w ustawieniach tego komputera. Lokalna lista nie przenosi się w projekcie. Aktualizację zatwierdza operator. Deklaracje w projekcie otrzymanym od osób trzecich także wymagają oceny pochodzenia i uprawnień.
 5. Wycofuj wersje od najnowszej w danym kanale. Po zmianach lokalnych wymagana jest dodatkowa świadoma decyzja. Zachowane zostają historia, poprzednie migawki, raporty i oryginał. Usunięcie klucza z listy zaufanej uniemożliwia dalsze zastosowania, nie zmienia historii.
@@ -17,7 +17,7 @@ Koperta JSON ma pola `format` o wartości `nexora-pack/1`, `key`, `body` i `sign
 * Maksimum 4 MiB koperty i do 4096 elementów. Jedna pozycja zawiera typ, identyfikator i mapę dozwolonych pól tekstowych. Nie występują ścieżki ekstrakcji, dynamiczne zapytania, kod lub skrypty wykonawcze.
 * Typy `rule`, `catalog`, `translation`, `template` dodają odpowiednio wymaganie organizacyjne, sugestię katalogową, parę etykiet pól PL/EN i dodatkowy punkt checklisty. Etykiety dotyczą pól merytorycznych. Komunikaty o uprawnieniach pozostają wbudowane. Nowe reguły początkowo oczekują na decyzję o stosowaniu. Podpis nie zatwierdza obowiązku prawnego ani wyniku.
 * Projekt z treścią dostarczoną przez obcą osobę jest osobnym źródłem wymagającym weryfikacji. Suma kontrolna nieszyfrowanej bazy wykrywa zmiany danych względem manifestu, nie uwierzytelnia osoby przygotowującej cały plik.
-* [Testy](../tests/pack.rs) korzystają z jawnych, syntetycznych wartości wyłącznie do prób jednostkowych. Nie używaj ich w publikacji.
+* [Testy](https://github.com/dYoxNow/Nexora/blob/822e6960c7d632f8a4169bff1321f4b5f25317fe/tests/pack.rs) korzystają z jawnych, syntetycznych wartości wyłącznie do prób jednostkowych. Nie używaj ich w publikacji.
 
 
 ## Obsługa w programie

@@ -20,7 +20,7 @@ Zanim dojdzie do pomiaru, sprawdzane są wersje narzędzia i biblioteki systemow
 
 ## Reguły O&M
 
-Wzrost nieunicastu wymaga porównywalnych okien tej samej karty o co najmniej 100 pakietach i czasie 30 s. Liczniki Windows podają wspólną kategorię, a dane Ethernet z ramek rozróżniają oba rodzaje. Cykliczność jest weryfikowana oddzielnie dla kierunku i wzorca z datami obowiązywania. Widoczne przerwy wymagają odniesienia do błędów i dostępności punktu pomiarowego. Powtarzające się numery sekwencyjne są wskazówką do analizy. Próbka nie przesądza o przyczynach ani o jakości komunikacji w całym obiekcie. Dalsze kryteria i wartości progowe zawiera [kod reguł](../src/audit/operations.rs) i [testy graniczne](../tests/operations.rs).
+Wzrost nieunicastu wymaga porównywalnych okien tej samej karty o co najmniej 100 pakietach i czasie 30 s. Liczniki Windows podają wspólną kategorię, a dane Ethernet z ramek rozróżniają oba rodzaje. Cykliczność jest weryfikowana oddzielnie dla kierunku i wzorca z datami obowiązywania. Widoczne przerwy wymagają odniesienia do błędów i dostępności punktu pomiarowego. Powtarzające się numery sekwencyjne są wskazówką do analizy. Próbka nie przesądza o przyczynach ani o jakości komunikacji w całym obiekcie. Dalsze kryteria i wartości progowe zawiera [kod reguł](https://github.com/dYoxNow/Nexora/blob/822e6960c7d632f8a4169bff1321f4b5f25317fe/src/audit/operations.rs) i [testy graniczne](https://github.com/dYoxNow/Nexora/blob/822e6960c7d632f8a4169bff1321f4b5f25317fe/tests/operations.rs).
 
 
 ### Ograniczenie danych innych kart

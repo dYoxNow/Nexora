@@ -8,8 +8,7 @@
   "timeout": 9,
   "steps": [
     {
-      "click": "Chroniony ·",
-      "contains": true
+      "click": "Otwórz projekt"
     },
     {
       "ms": 350,
