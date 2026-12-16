@@ -35,3 +35,11 @@ Późniejsze polecenie użytkownika wycofało integrację z systemem monitorowan
 
 Wskazówka sterownika VPN, wybór operatora i tożsamość sieci są trzema odrębnymi informacjami. Klient nie otrzymuje ani nie przechowuje konfiguracji połączenia. GUID może przetrwać zmianę obiektu. Nie mylimy [identyfikatora sesji logowania użytkownika RASCONN](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa376725%28v%3Dvs.85%29) z NET_LUID. Każde okno tunelu ma własną domenę obserwacji, chyba że operator poda numer dla tej samej, jednoznacznej sieci. [Instrukcja i źródła](docs/VPN_PL.md).
 
+
+## P62, 16 grudnia 2026
+
+1. GitHub zawiera aktualną gałąź główną od stanu po zmianie zakresu. Wcześniejsza lokalna historia i wyniki z rzeczywistych sieci pozostają wyłącznie na stanowisku. Do kolejnych zmian używamy zwykłych commitów i publikacji bez przepisywania historii.
+2. W projekcie chronionym hasło i materiał klucza zajmują osobne strony z blokadą Windows. Nie ma klucza wspólnego dla użytkowników. [Ochrona dostępu](docs/BEZPIECZENSTWO_PL.md) opisuje rozdzielenie buforów i ograniczenia pamięci.
+3. Do powtarzalnych prób TLS wybrano prawdziwą wymianę kryptograficzną między dwoma procesami przez potoki. Certyfikat i zaufanie testu mają własny, izolowany zakres. Potwierdzenie działania połączenia na karcie sieciowej wymaga oddzielnej próby.
+4. Przy braku czystych systemów porównano importy z trzema zestawami SDK. Wynik [analizy statycznej](docs/COMPATIBILITY.md) wyznacza elementy do ponownego zbadania. Wymagania wykonania na czystych systemach pozostają zablokowane.
+5. Dla tej kompilacji zapisujemy wyniki według SHA-256 EXE. Oddzielnym dowodem jest sprawdzenie pliku po rozpakowaniu. Skorygowane odwołanie w teście raportów wykorzystuje nazwę źródła, dzięki czemu dodanie tabeli do raportu nie zmienia celu testu.
