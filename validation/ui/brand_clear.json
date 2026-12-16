@@ -1,0 +1,35 @@
+{
+  "size": [
+    1560,
+    936
+  ],
+  "lang": "pl",
+  "theme": "light",
+  "timeout": 15,
+  "integrated": true,
+  "restart": true,
+  "steps": [
+    {"click":"Dolina","contains":true},
+    {"ms":720,"quiet":true},
+    {"click":"Ustawienia"},
+    {"click":"Projekt"},
+    {"click":"Edytuj dane"},
+    {"shot":"details","quiet":true},
+    {"click":"Usuń logo"},
+    {"shot":"cleared","quiet":true},
+    {"click":"Zapisz"},
+    {"ms":700,"quiet":true},
+    {"click":"Edytuj dane"},
+    {"shot":"stored","quiet":true},
+    {"key":"Escape"},
+    {"click":"Pulpit"},
+    {"shot":"configured","quiet":true},
+    {"expect":"Szybki"},
+    {"click":"Rozpocznij audyt"},
+    {"shot":"ready","quiet":true},
+    {"click":"Otwórz raport"},
+    {"shot":"report","quiet":true},
+    {"click":"Podgląd wydruku"},
+    {"shot":"page","quiet":true}
+  ]
+}
