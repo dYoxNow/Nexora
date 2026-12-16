@@ -290,7 +290,7 @@ fn profiles_for_offline_verification() {
         .unwrap();
         std::fs::write(
             output.join("replies.json"),
-            include_bytes!("../validation/controls.json"),
+            include_bytes!("../fixtures/controls.json"),
         )
         .unwrap();
     }
