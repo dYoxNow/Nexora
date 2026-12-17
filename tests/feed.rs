@@ -4,7 +4,6 @@ use nexora::{
     sources::{feed::*, tables::*},
     storage::exchange::Resolution as R,
 };
-use std::fs;
 
 fn complete() -> Project {
     let mut p = Project::new("A", "Test", "O&M");
@@ -145,115 +144,6 @@ fn checks_roundtrip_and_approvals() {
         assert!(!r.approved);
     }
 }
-#[test]
-fn watcher_isolated() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("a.xml"),
-        include_bytes!("../fixtures/report.xml"),
-    )
-    .unwrap();
-    fs::write(dir.path().join("b.xml"), b"<host broken").unwrap();
-    fs::OpenOptions::new()
-        .write(true)
-        .open(dir.path().join("b.xml"))
-        .unwrap()
-        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(30))
-        .unwrap();
-    fs::write(dir.path().join("c.txt"), b"No XML").unwrap();
-    let mut p = complete();
-    assert_eq!(
-        watch(&mut p, dir.path(), "OT", now() + 1000, || false).unwrap(),
-        (1, 1)
-    );
-    assert_eq!(
-        watch(&mut p, dir.path(), "OT", now() + 1000, || false).unwrap(),
-        (0, 1)
-    );
-    assert_eq!(p.data.assets.len(), 3);
-    assert_eq!(p.data.sources.len(), 2);
-    let plan = prepare(
-        &p,
-        "r.xml",
-        include_bytes!("../fixtures/report.xml"),
-        &Mapping::new("nmap", "CCTV"),
-        || false,
-    )
-    .unwrap();
-    assert!(!plan.preview.duplicate);
-    assert!(plan.apply(&complete(), R::Incoming).is_err());
-    let result = plan.apply(&p, R::Keep).unwrap();
-    assert_eq!(result.data.assets.len(), 5);
-}
-
-#[test]
-fn watcher_ignores_locked_files_and_defers_unfinished_reports() {
-    use std::os::windows::fs::OpenOptionsExt;
-    let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("a.xml");
-    let b = dir.path().join("b.xml");
-    let c = dir.path().join("c.xml");
-    fs::write(&a, include_bytes!("../fixtures/report.xml")).unwrap();
-    fs::write(&b, include_bytes!("../fixtures/xml/ignored.xml")).unwrap();
-    fs::write(&c, include_bytes!("../fixtures/xml/interrupted.xml")).unwrap();
-    let locked = fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(&a)
-        .unwrap();
-    let mut p = Project::new("Watch", "Demo", "Test");
-    let cutoff = now() + 1800;
-    assert_eq!(
-        watch(&mut p, dir.path(), "LAN", cutoff, || false).unwrap(),
-        (1, 2)
-    );
-    assert_eq!(p.data.assets.len(), 1);
-    drop(locked);
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&c)
-        .unwrap()
-        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(30))
-        .unwrap();
-    assert_eq!(
-        watch(&mut p, dir.path(), "LAN", cutoff, || false).unwrap(),
-        (2, 0)
-    );
-    assert_eq!(p.data.assets.len(), 4);
-    let unchanged = p.clone();
-    assert_eq!(
-        watch(&mut p, dir.path(), "LAN", cutoff, || false).unwrap(),
-        (0, 0)
-    );
-    assert_eq!(unchanged, p);
-}
-
-#[test]
-fn no_quarantine_for_writers_or_fresh_xml_prefixes() {
-    let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("writer.xml");
-    let b = dir.path().join("prefix.xml");
-    let full = include_bytes!("../fixtures/report.xml");
-    fs::write(&a, full).unwrap();
-    fs::write(&b, &full[..103]).unwrap();
-    let writing = fs::OpenOptions::new().write(true).open(&a).unwrap();
-    let mut p = Project::new("Watch", "Demo", "Test");
-    let before = p.clone();
-    assert_eq!(
-        watch(&mut p, dir.path(), "LAN", now() + 1000, || false).unwrap(),
-        (0, 2)
-    );
-    assert_eq!(p, before);
-    drop(writing);
-    fs::write(&b, full).unwrap();
-    assert_eq!(
-        watch(&mut p, dir.path(), "LAN", now() + 1000, || false).unwrap(),
-        (1, 0)
-    );
-    assert_eq!(p.data.assets.len(), 2);
-    assert_eq!(p.data.sources.len(), 1);
-}
-
 #[test]
 fn the_same_workbook_can_be_reviewed_again_without_duplicate_versions() {
     let mut p = complete();

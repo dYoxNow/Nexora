@@ -107,6 +107,7 @@ pub enum ObservationKey {
     RoutedVia,
     Prefix,
     Gateway,
+    Protocol,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
