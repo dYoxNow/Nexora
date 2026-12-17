@@ -1,5 +1,3 @@
-//! Text profiles with sections. A masked heading must change the active scope
-//! even when the heading itself is discarded.
 use super::*;
 
 #[derive(Default)]

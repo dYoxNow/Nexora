@@ -1,4 +1,3 @@
-//! Evidence-aware differences between two reviews.
 use crate::{
     classify::{Evidence, Review, index},
     correlate::possible,

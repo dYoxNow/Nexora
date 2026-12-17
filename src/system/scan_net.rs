@@ -1,7 +1,3 @@
-//! Windows implementation of the scan engine's `NetApi`. No administrator
-//! rights, no driver, no raw sockets: IP Helper for ARP and ICMP, Winsock
-//! (through `socket2`) for TCP connect. Every call is bound to the card
-//! selected for the scan.
 use crate::scan::api::{EchoReply, Hop, Mac, NetApi, TcpOutcome, TcpSession, UdpReply};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::{
@@ -31,20 +27,16 @@ use windows_sys::Win32::{
     },
 };
 
-/// Cancellation and the link are checked at least this often while a
-/// connect is pending.
 const POLL_STEP: Duration = Duration::from_millis(50);
 const WSAECONNREFUSED: i32 = 10061;
 const WSAEWOULDBLOCK: i32 = 10035;
 const WSAECONNRESET: i32 = 10054;
-/// The same 32 bytes as Windows `ping`.
 const ECHO_DATA: &[u8; 32] = b"abcdefghijklmnopqrstuvwabcdefghi";
 
 #[derive(Default)]
 pub struct WindowsNet;
 
 fn v4(ip: Ipv4Addr) -> u32 {
-    // IPAddr is in network byte order.
     u32::from_ne_bytes(ip.octets())
 }
 
@@ -67,11 +59,9 @@ fn mac(bytes: &[u8]) -> Option<Mac> {
 }
 
 impl WindowsNet {
-    /// Fallback when the stack refuses `ResolveIpNetEntry2` to this user.
     fn send_arp(&self, source: Ipv4Addr, target: Ipv4Addr) -> io::Result<Option<Mac>> {
         let mut buffer = [0u8; 8];
         let mut len = buffer.len() as u32;
-        // SAFETY: the buffer outlives the call and `len` holds its size.
         let rc = unsafe { SendARP(v4(target), v4(source), buffer.as_mut_ptr().cast(), &mut len) };
         match rc {
             0 if len == 6 => Ok(mac(&buffer)),
@@ -99,7 +89,6 @@ fn echo(
     ttl: Option<u8>,
     timeout: Duration,
 ) -> io::Result<Option<ICMP_ECHO_REPLY>> {
-    // SAFETY: the handle is closed below on every path.
     let handle = unsafe { IcmpCreateFile() };
     if handle == INVALID_HANDLE_VALUE || handle.is_null() {
         return Err(io::Error::last_os_error());
@@ -114,7 +103,6 @@ fn echo(
         OptionsSize: 0,
         OptionsData: ptr::null_mut(),
     };
-    // SAFETY: synchronous call (no event, no APC); buffers outlive it.
     let count = unsafe {
         IcmpSendEcho2Ex(
             handle,
@@ -132,21 +120,16 @@ fn echo(
         )
     };
     let error = io::Error::last_os_error();
-    // SAFETY: handle came from IcmpCreateFile.
     unsafe { IcmpCloseHandle(handle) };
     if count == 0 {
         return match error.raw_os_error() {
-            Some(code) if code == IP_TTL_EXPIRED_TRANSIT as i32 => {
-                // SAFETY: the buffer holds the router's reply header.
-                Ok(Some(unsafe {
-                    ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>())
-                }))
-            }
+            Some(code) if code == IP_TTL_EXPIRED_TRANSIT as i32 => Ok(Some(unsafe {
+                ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>())
+            })),
             Some(0 | 11000..=11050) | None => Ok(None),
             Some(_) => Err(error),
         };
     }
-    // SAFETY: on success the buffer starts with an ICMP_ECHO_REPLY.
     Ok(Some(unsafe {
         ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>())
     }))
@@ -183,7 +166,6 @@ fn receive(socket: &Socket) -> io::Result<Option<(SocketAddr, Vec<u8>)>> {
     let mut buf = [MaybeUninit::<u8>::uninit(); 8192];
     match socket.recv_from(&mut buf) {
         Ok((n, from)) => {
-            // SAFETY: recv_from initialised the first n bytes.
             let data = buf[..n]
                 .iter()
                 .map(|b| unsafe { b.assume_init() })
@@ -219,7 +201,6 @@ impl TcpSession for Connection {
     }
 
     fn close(self: Box<Self>) {
-        // SO_LINGER 0: one RST, the device's connection slot is freed now.
         let _ = self.0.set_linger(Some(Duration::ZERO));
     }
 }
@@ -227,7 +208,6 @@ impl TcpSession for Connection {
 impl NetApi for WindowsNet {
     fn arp_retransmit(&self, luid: u64) -> Duration {
         let mut row = MIB_IPINTERFACE_ROW::default();
-        // SAFETY: plain out-structure owned by this frame.
         let rc = unsafe {
             InitializeIpInterfaceEntry(&mut row);
             row.Family = AF_INET;
@@ -253,7 +233,6 @@ impl NetApi for WindowsNet {
             ..Default::default()
         };
         let src = sockaddr_v4(source);
-        // SAFETY: both structures live for the whole call.
         let rc = unsafe { ResolveIpNetEntry2(&mut row, &src) };
         match rc {
             0 => {
@@ -316,7 +295,6 @@ impl NetApi for WindowsNet {
             Some(Protocol::TCP),
         )?;
         socket.set_nonblocking(true)?;
-        // Bound to the card's address: no traffic through another card.
         socket.bind(&SockAddr::from(local(source, target)))?;
         match socket.connect(&SockAddr::from(target)) {
             Ok(()) => return Ok(TcpOutcome::Open(Box::new(Connection::new(socket)?))),
@@ -326,7 +304,6 @@ impl NetApi for WindowsNet {
         }
         let deadline = Instant::now() + timeout;
         loop {
-            // Dropping a socket in SYN_SENT sends nothing.
             if cancelled() {
                 return Ok(TcpOutcome::Filtered);
             }
@@ -340,7 +317,6 @@ impl NetApi for WindowsNet {
                 revents: 0,
             };
             let step = left.min(POLL_STEP).as_millis().max(1) as i32;
-            // SAFETY: one valid descriptor for the duration of the call.
             let ready = unsafe { WSAPoll(&mut fd, 1, step) };
             if ready < 0 {
                 return Err(io::Error::last_os_error());
@@ -422,7 +398,6 @@ impl NetApi for WindowsNet {
             InterfaceLuid: NET_LUID_LH { Value: luid },
             ..Default::default()
         };
-        // SAFETY: plain out-structure owned by this frame.
         unsafe { GetIfEntry2(&mut row) == 0 && row.OperStatus == IfOperStatusUp }
     }
 }

@@ -1,5 +1,3 @@
-//! TLS 1.2 ClientHello and the server certificate, read without completing
-//! the handshake. TLS 1.3 servers that refuse 1.2 answer with an alert.
 use super::ber::{Reader, parse_oid};
 use super::{ANSWER, Exchange, Found, Target, u16_be};
 

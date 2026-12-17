@@ -1,0 +1,64 @@
+# Nexora 2.0
+
+Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami, a kolejne przeglądy porównuje ze sobą i ze wzorcem obiektu. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
+
+## Wymagania
+
+- Windows 10 lub 11, 64-bit.
+- Konto zwykłego użytkownika. Program nie wymaga uprawnień administratora, instalacji, sterowników, Npcapa ani Nmapa.
+- Karta sieciowa podłączona do badanej sieci.
+
+## Uruchomienie
+
+1. Rozpakuj `Nexora-Portable.zip` do lokalnego folderu i porównaj sumę `Nexora.exe` z plikiem `SHA256SUMS.txt`.
+2. Uruchom `Nexora.exe`. W widoku **Skan** wybierz kartę sieciową, sprawdź zakres i profil, a potem naciśnij **Skanuj** (F5).
+3. Wyniki zobaczysz w widokach **Hosty**, **Mapa** i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
+
+Pełny opis pracy z programem znajduje się w [instrukcji](docs/instrukcja.md).
+
+## Co robi skan
+
+| Etap | Co jest wysyłane |
+|---|---|
+| Wykrywanie hostów | ARP w sieci lokalnej karty, ICMP echo do adresów za bramą. |
+| Porty TCP | Połączenie TCP do portów z listy profilu lub z listy operatora, tylko na hostach, które odpowiedziały. Po zakończeniu jeden RST. |
+| Rozpoznawanie usług | Odczyt powitania usługi, a potem do czterech krótkich zapytań na port (np. TLS, HTTP, RDP, SMB, RTSP). Zapytania do sterowników OT (Modbus, S7, OPC UA, IEC 104, DNP3, EtherNet/IP i inne) są tylko do odczytu i domyślnie wyłączone. |
+| UDP | SNMP v2c (GET), NetBIOS, w profilu IT także DNS i NTP. WS-Discovery, SSDP i mDNS raz na skan, tylko w podsieci karty. |
+| Mapa L2 | Odczyt tablic IF-MIB, BRIDGE-MIB, Q-BRIDGE i LLDP-MIB z przełączników, które odpowiedziały na SNMP. |
+| Test wyjścia | Tylko po włączeniu: zapytanie DNS, połączenia TCP 443 do 1.1.1.1 i 9.9.9.9, ścieżka ICMP do 8 skoków. |
+
+Każdy pakiet przechodzi przez ogranicznik tempa:
+
+| Profil | Pakiety na sekundę | Hosty naraz | Połączenia na host |
+|---|---|---|---|
+| OT bezpieczny (domyślny) | 20 | 4 | 1 |
+| IT standard | 200 | 32 | 4 |
+| Tylko pasywnie | 0 | 0 | 0 |
+
+Esc zatrzymuje skan w ciągu sekundy. Odłączenie kabla przerywa skan bez przełączania na inną kartę. Zakres jest ograniczony do 65 536 adresów.
+
+## Bezpieczeństwo danych
+
+- Plik projektu i raporty zawierają adresy, nazwy i szczegóły infrastruktury. Plik projektu nie jest szyfrowany przez program. Przechowuj projekty i raporty na dysku chronionym przez BitLocker (lub inne szyfrowanie całego dysku) i w folderze z ograniczonym dostępem.
+- Community SNMP nie jest zapisywane w projekcie.
+- Uruchamiaj skan tylko w sieci, na której badanie masz zgodę właściciela. Zapytania OT i test wyjścia włączaj wyłącznie po uzgodnieniu z właścicielem instalacji, bo systemy IDS mogą je zgłosić.
+
+## Ograniczenia
+
+- Brak odpowiedzi nie dowodzi braku urządzenia. Zapora może ukrywać host lub port.
+- Mapa L2 wymaga odczytu SNMP z przełączników. Bez niego program pokazuje tylko podsieci L3 i informuje o braku danych L2.
+- Rozpoznawanie producenta po adresie MAC jest wskazówką, nie dowodem.
+- Testy automatyczne działają na symulowanej sieci i na nagraniach odpowiedzi zbudowanych według specyfikacji protokołów. Zachowanie z konkretnymi urządzeniami trzeba potwierdzić w terenie.
+
+## Budowanie
+
+Instrukcja budowania i weryfikacji wersji przenośnej jest w [docs/build.md](docs/build.md). W skrócie:
+
+```powershell
+cargo test --locked
+cargo build --release --locked
+```
+
+## Licencje
+
+Archiwum przenośne zawiera wykaz składników `SBOM.cdx.json`, informacje o pochodzeniu `THIRD_PARTY_NOTICES.txt` oraz teksty licencji w folderze `LICENSES/`. Te same teksty można zapisać z **Ustawień** programu.

@@ -1,5 +1,3 @@
-//! Lossless grouping of a projection for interactive display. A group never
-//! becomes a recorded device or a new assertion about reachability.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

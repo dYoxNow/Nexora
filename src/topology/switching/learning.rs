@@ -1,5 +1,3 @@
-//! FDB entries identify learning directions within one domain. They never
-//! introduce a physical link, even for one MAC behind an otherwise empty port.
 use super::*;
 
 #[derive(Default)]
@@ -121,8 +119,6 @@ impl Observation<'_> {
         !self.blocked && self.conflicts.is_empty()
     }
     fn mac_key(&self) -> String {
-        // A forwarding database number is local to a bridge. A MAC in
-        // unidentified VLAN scope is not a global device identifier.
         let unresolved = if self.vlans.is_empty()
             && (self.row.get("l2_domain").is_empty() || !self.fdb.is_empty())
         {
@@ -162,8 +158,6 @@ fn unicast(s: &str) -> Option<String> {
     }
     Some(mac)
 }
-/// A single successor per row still permits faulty input to form cycles.
-/// Resolve iteratively so that a long chain consumes no recursion stack.
 fn loops(next: &[Option<Hop>]) -> Vec<bool> {
     let mut resolved = vec![false; next.len()];
     let mut cyclic = vec![false; next.len()];
@@ -204,8 +198,6 @@ impl Builder<'_> {
         let mut by_dev: HashMap<(Id, String, String), Vec<usize>> = HashMap::new();
         let mut unique: HashMap<(Id, String, Scope, String), usize> = HashMap::new();
         let mut segments: HashMap<(Id, String, Scope), Count> = HashMap::new();
-        // One independent witness per port is enough to identify a conflict.
-        // Its own edge carries all original evidence for that port.
         type Witnesses = BTreeMap<String, Id>;
         let mut port_sets: HashMap<(Id, String, Scope), Witnesses> = HashMap::new();
         let mut noncurrent = 0usize;
@@ -419,7 +411,6 @@ impl Builder<'_> {
                 if let Some(&id) = nodes.get(&key) {
                     parent = id
                 } else {
-                    // Preserve grouping positions across successive samples.
                     let mut group_scope = e.scope();
                     group_scope.window.clear();
                     parent = self.node(

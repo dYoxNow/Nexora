@@ -33,7 +33,6 @@ fn cell_count(a: i32, b: i32, c: i32, d: i32) -> u64 {
     (1 + u64::from(a.abs_diff(c))).saturating_mul(1 + u64::from(b.abs_diff(d)))
 }
 impl SpatialIndex {
-    /// None means every link must be considered. Long links are never dropped.
     pub fn candidate_links(&self, min: [f32; 2], max: [f32; 2]) -> Option<Vec<usize>> {
         let (a, b) = cell(min);
         let (c, d) = cell(max);
@@ -80,8 +79,6 @@ impl SpatialIndex {
             if s.link_count < 320 {
                 continue;
             }
-            // Include the complete curve envelope, not just visible endpoints.
-            // Parallel::build caps the control-point offset below 84 world units.
             let (Some(a), Some(b)) = (pos.get(&l.a), pos.get(&l.b)) else {
                 s.long_links.push(i);
                 continue;
@@ -250,8 +247,6 @@ pub fn positions(g: &Topology, layout: Layout, pins: &IdMap<[f32; 2]>) -> IdMap<
     }
     result
 }
-// Keep disconnected components apart and fill shelves deterministically. Each
-// component has its own bounds and padding, also when a domain has no edges.
 struct Block {
     w: f32,
     h: f32,
@@ -298,7 +293,6 @@ fn pack(out: &mut IdMap<[f32; 2]>, mut blocks: Vec<Block>) {
     let (mut x, mut y, mut h) = (0., 0., 0.0_f32);
     let mut shelves: Vec<(f32, f32, f32, f32)> = vec![];
     for block in blocks {
-        // A thin component can use a side column instead of a whole second row.
         let mut start = [x, y];
         if x > 0. && x + block.w > limit {
             if let Some(slot) = shelves

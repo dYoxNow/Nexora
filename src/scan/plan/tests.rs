@@ -2,7 +2,7 @@ use super::*;
 
 fn adapter() -> Adapter {
     Adapter {
-        guid: "DEMO-GUID".into(),
+        guid: "TEST-GUID".into(),
         luid: 123,
         status: 1,
         addresses_ok: true,

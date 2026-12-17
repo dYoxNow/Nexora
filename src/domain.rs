@@ -1,4 +1,3 @@
-//! Persistent IDs and observations. A network address is not a device identity.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -489,7 +488,6 @@ pub struct Register {
     pub org: Fields,
 }
 impl Register {
-    /// Preserve stable identifiers in data. Resolve them for human-facing summaries.
     pub fn endpoint<'a>(&'a self, value: &'a str) -> &'a str {
         if let Ok(id) = value.parse::<Id>() {
             if let Some(a) = self.asset(id)

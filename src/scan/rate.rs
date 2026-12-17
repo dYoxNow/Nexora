@@ -1,10 +1,3 @@
-//! Shared, nonblocking safety limits. There is no queue or background worker.
-//! Accounting uses a monotonic clock and opaque identities.
-//!
-//! Every packet the scan may cause, including retransmissions that Windows
-//! sends on its own after a call returns control, is booked on one shared
-//! timeline. Two booked packets are never closer than `1 s / per_second`, so
-//! no one-second window holds more than the profile allows.
 use super::plan::Profile;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -77,7 +70,6 @@ impl SafetyLimits {
         self.limits
     }
 
-    /// Reject excess concurrency instead of waiting, including after cancellation.
     pub fn try_acquire(&self, host: Uuid) -> Option<Slot<'_>> {
         let mut state = self.state.lock().ok()?;
         if host.is_nil()
@@ -105,8 +97,6 @@ impl Slot<'_> {
         self.charge(|| now)
     }
 
-    // A one-token bucket cannot accumulate a burst during idle time. There is
-    // one clock for the entire budget, not one clock per slot.
     fn charge(&self, clock: impl FnOnce() -> Instant) -> bool {
         let Ok(mut state) = self.owner.state.lock() else {
             return false;
@@ -131,16 +121,11 @@ impl Slot<'_> {
         true
     }
 
-    /// Minimum spacing between two packets of this budget.
     pub fn period(&self) -> Option<Duration> {
         let rate = self.owner.limits.per_second;
         (rate > 0).then(|| Duration::from_secs(1) / rate)
     }
 
-    /// Book one packet at each `offsets[i]` after a common start and return
-    /// the earliest start that keeps every packet at least one period away
-    /// from all others. `offsets` must be ascending and spaced by at least
-    /// one period. Returns `None` after cancellation or for a passive profile.
     pub fn reserve(&self, offsets: &[Duration]) -> Option<Instant> {
         self.reserve_from(Instant::now(), offsets)
     }
@@ -163,7 +148,6 @@ impl Slot<'_> {
         if let Some(last) = state.last {
             start = start.max(last + period);
         }
-        // Each conflict moves the start forward; bookings are finite.
         'search: loop {
             for offset in offsets {
                 if let Some(busy) = conflict(&state.booked, start + *offset, period) {
@@ -183,8 +167,6 @@ impl Slot<'_> {
         Some(start)
     }
 
-    /// Book `offsets`, then sleep until the start in short steps. Returns
-    /// `false` if the scan was cancelled before the first packet was due.
     pub fn wait(&self, offsets: &[Duration]) -> bool {
         let Some(start) = self.reserve(offsets) else {
             return false;
@@ -202,7 +184,6 @@ impl Slot<'_> {
     }
 }
 
-/// Cancellation is checked at least this often while a worker waits.
 pub const STEP: Duration = Duration::from_millis(50);
 
 fn conflict(booked: &BTreeSet<Instant>, at: Instant, period: Duration) -> Option<Instant> {
@@ -283,8 +264,6 @@ mod tests {
         assert_eq!(a.reserve_from(t0, &arp), Some(t0));
         assert_eq!(b.reserve_from(t0, &[Duration::ZERO]), Some(t0 + p));
         assert_eq!(a.reserve_from(t0, &arp), Some(t0 + 2 * p));
-        // One second later the first retransmissions of both resolutions
-        // hold t0+1s and t0+1s+2p; the gap between them is free.
         let later = t0 + Duration::from_secs(1);
         assert_eq!(b.reserve_from(later, &[Duration::ZERO]), Some(later + p));
         assert!(!b.charge_at(t0 + Duration::from_secs(2) + p / 2));
@@ -297,7 +276,6 @@ mod tests {
             .copied()
             .collect();
         assert!(booked.windows(2).all(|w| w[1] - w[0] >= p));
-        // Offsets closer than one period cannot be honoured.
         assert_eq!(
             a.reserve_from(t0, &[Duration::ZERO, Duration::from_millis(10)]),
             None

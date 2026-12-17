@@ -1,5 +1,3 @@
-//! Mappings apply to one bridge, one network domain and one observation window.
-//! Unknown port subtypes stay separate even if their printed values are numeric.
 use super::*;
 
 fn port_type(t: &str) -> String {

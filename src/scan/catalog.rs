@@ -1,6 +1,3 @@
-//! The service catalogue (`assets/services.tsv`): which probe recognises
-//! which service, the port hints, and the patterns for banners and pages.
-//! A port number is only ever a hint; a service is named after an answer.
 use crate::model::HostClass;
 use anyhow::{Context, Result, bail, ensure};
 use regex::bytes::{Regex, RegexBuilder};
@@ -130,15 +127,11 @@ impl Catalog {
         Ok(Self { entries })
     }
 
-    /// The entry a probe's answer belongs to: one hinted by this port if
-    /// several fit, otherwise the first in file order.
     pub fn named(&self, probe: &str, port: u16) -> Option<&Entry> {
         let fits = || self.entries.iter().filter(|e| e.probe == probe);
         fits().find(|e| e.hints(port)).or_else(|| fits().next())
     }
 
-    /// The entry whose pattern matches a banner or page: a product
-    /// fingerprint first, then one hinted by the port, then file order.
     pub fn matching(&self, probe: &str, port: u16, bytes: &[u8]) -> Option<(&Entry, String)> {
         let hit =
             |e: &&Entry| e.probe == probe && e.pattern.as_ref().is_some_and(|p| p.is_match(bytes));
@@ -159,7 +152,6 @@ impl Catalog {
         Some((entry, version))
     }
 
-    /// Hint from the port number alone, shown in brackets.
     pub fn hint(&self, transport: &str, port: u16) -> Option<&Entry> {
         self.entries
             .iter()

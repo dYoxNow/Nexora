@@ -1,4 +1,3 @@
-//! The application's own vector mark, sampled in sRGB for Windows icons.
 fn color(x: f32, y: f32) -> Option<[u32; 3]> {
     if (x - x.clamp(9., 23.)).hypot(y - y.clamp(9., 23.)) > 9. {
         return None;

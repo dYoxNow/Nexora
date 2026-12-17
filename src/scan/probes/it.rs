@@ -1,9 +1,7 @@
-//! IT services that answer one standard client request.
 use super::ber::{self, Reader};
 use super::{ANSWER, Exchange, Found, Target, field, tpkt_done, u16_be, u16_le};
 use crate::model::ObservationKey;
 
-/// X.224 Connection Request with an RDP negotiation request (TLS, CredSSP).
 pub fn rdp(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let request = [
         0x03, 0x00, 0x00, 0x13, 0x0e, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x08, 0x00,
@@ -26,8 +24,6 @@ pub fn rdp(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     Some(Found::new("rdp", detail))
 }
 
-/// SMB2 NEGOTIATE with dialects 2.0.2 to 3.0.2, after a NetBIOS session
-/// header. No session setup follows.
 pub fn smb(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let mut msg = Vec::with_capacity(112);
     msg.extend(b"\xfeSMB");
@@ -69,7 +65,6 @@ pub fn smb(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     Some(Found::new("smb", format!("SMB {dialect}, {signing}")))
 }
 
-/// TDS PRELOGIN with only the version and encryption options.
 pub fn mssql(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let payload = [
         0x00, 0x00, 0x0b, 0x00, 0x06, 0x01, 0x00, 0x11, 0x00, 0x01, 0xff, 0, 0, 0, 0, 0, 0, 0x02,
@@ -123,7 +118,6 @@ pub fn redis(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     }
 }
 
-/// CONNECT without credentials, then DISCONNECT at once.
 pub fn mqtt(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let connect = [
         0x10, 0x12, 0x00, 0x04, b'M', b'Q', b'T', b'T', 0x04, 0x02, 0x00, 0x3c, 0x00, 0x06, b'n',
@@ -153,7 +147,6 @@ pub fn amqp(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
         .then(|| Found::new("amqp", "AMQP 0-9-1"))
 }
 
-/// RTMP handshake C0 and C1; the server answers S0 and S1.
 pub fn rtmp(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let mut request = vec![0x03];
     request.extend([0u8; 8]);
@@ -162,7 +155,6 @@ pub fn rtmp(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     (r.len() >= 1537 && r[0] == 0x03).then(|| Found::new("rtmp", "RTMP"))
 }
 
-/// Anonymous search of the root DSE for a few public attributes.
 pub fn ldap(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let attrs = ber::seq(&[
         ber::octets(b"dnsHostName"),

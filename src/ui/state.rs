@@ -25,7 +25,7 @@ pub(super) fn save_file(suggested: &str, bytes: &[u8]) -> Result<String> {
 }
 
 #[cfg(test)]
-pub(super) fn demo(stop: &AtomicBool) -> Result<Vec<Review>> {
+pub(super) fn sample(stop: &AtomicBool) -> Result<Vec<Review>> {
     let mut reviews = vec![];
     for f in [Fixture::First, Fixture::Second] {
         let mut rows = vec![];
@@ -47,7 +47,7 @@ pub(super) fn demo(stop: &AtomicBool) -> Result<Vec<Review>> {
             }
         }
         if stop.load(Ordering::Acquire) {
-            anyhow::bail!("Anulowano DEMO.")
+            anyhow::bail!("Anulowano.")
         }
     }
     Ok(reviews)
@@ -71,12 +71,12 @@ impl Project {
         })
     }
     #[cfg(test)]
-    pub(super) fn demo() -> Result<Self> {
+    pub(super) fn sample() -> Result<Self> {
         Ok(Self {
-            site: "DEMO · Zakład pokazowy".into(),
+            site: "Zakład testowy".into(),
             path: PathBuf::new(),
             db: None,
-            reviews: demo(&AtomicBool::new(false))?,
+            reviews: sample(&AtomicBool::new(false))?,
             versions: vec![],
         })
     }
@@ -85,7 +85,9 @@ impl Project {
     }
     #[cfg(test)]
     pub(super) fn simulated(&self) -> bool {
-        self.reviews.first().is_some_and(|r| r.scan.is_demo())
+        self.reviews
+            .first()
+            .is_some_and(|r| r.scan.iface_guid == "TEST")
     }
 }
 
@@ -241,8 +243,8 @@ impl App {
     }
 
     #[cfg(test)]
-    pub(super) fn show_demo(&mut self) -> Result<()> {
-        self.replace(Project::demo()?);
+    pub(super) fn show_sample(&mut self) -> Result<()> {
+        self.replace(Project::sample()?);
         Ok(())
     }
     pub(super) fn poll(&mut self, ctx: &egui::Context) -> Result<()> {

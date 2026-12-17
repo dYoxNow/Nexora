@@ -15,7 +15,7 @@ fn sample() -> (Scan, Vec<Host>) {
     hosts[0].location = "Hala".into();
     hosts[0].note = "O'Brien 🎥".into();
     hosts[0].class = HostClass::Cctv;
-    hosts[0].class_reason = "DEMO".into();
+    hosts[0].class_reason = "Test".into();
     let mut scan = Scan::new(20, ScanStatus::Import);
     scan.finished = Some(40);
     scan.iface_guid = Uuid::new_v4().to_string();
@@ -140,7 +140,6 @@ fn interrupt_second_batch_rolls_back_first_batch_and_host_updates() -> Result<()
     next.observations = vec![first.observations[0].clone(); 1001];
     let updated = [Host::new(hosts[0].id, 80), Host::new(Uuid::new_v4(), 80)];
 
-    // Interrupt SQLite after a full 500-row statement, while the next is executing.
     let count = Arc::new(AtomicUsize::new(0));
     let seen = count.clone();
     store

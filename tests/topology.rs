@@ -615,8 +615,6 @@ fn local_lag_members_do_not_create_cables() {
     assert!(!g.links.iter().any(Link::is_cable));
 }
 
-/// A real, portable, deterministic DEMO project for the separate executable
-/// and independent graph validator. No test-only graph implementation.
 #[test]
 fn acceptance_project() {
     let base = stable(Id::nil(), "topology-acceptance");
@@ -627,7 +625,6 @@ fn acceptance_project() {
         evidence.push((name.to_owned(), graph));
     };
     let mut r = learned_pair();
-    // A/1 -> B/8, B/7 -> C/8. The same source MAC is last visible at C/4.
     adj(&mut r, "B", "7", "C", "8");
     fdb(&mut r, "C", "4", MAC);
     emit("chain", r, Local::default());

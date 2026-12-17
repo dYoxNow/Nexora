@@ -127,7 +127,7 @@ pub fn configure(ctx: &egui::Context, mode: Mode) {
         ("Bold", reports::BOLD),
         (
             "Mono",
-            include_bytes!("../../assets/JetBrainsMono-Regular.ttf").as_slice(),
+            include_bytes!("../../assets/jetbrainsmono-regular.ttf").as_slice(),
         ),
         ("Unicode", reports::fallback_ttf()),
     ] {

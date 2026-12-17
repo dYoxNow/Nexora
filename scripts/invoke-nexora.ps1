@@ -1,6 +1,4 @@
 #requires -Version 7.4
-# GUI executables do not block an interactive PowerShell session by default.
-# Use ArgumentList so that a Unicode output directory is passed as one value.
 Set-StrictMode -Version Latest
 function Invoke-Nexora {
     [CmdletBinding()]

@@ -1,5 +1,3 @@
-//! Complete, read-only attributions for this particular Windows target.
-//! Compressed separately from project data. No browser, script or network calls.
 use crate::domain::hash;
 use anyhow::{Result, ensure};
 use serde::Deserialize;

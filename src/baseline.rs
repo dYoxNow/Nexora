@@ -1,4 +1,3 @@
-//! Immutable, versioned expectations for one site. No authentication data.
 use crate::{
     classify::{Review, index},
     diff::{Changes, Delta, covers, values},
@@ -20,7 +19,6 @@ pub struct Plan {
     pub extra_ports: Vec<u16>,
     pub snmp_port: Option<u16>,
     pub snmp_version: Option<String>,
-    pub demo: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -99,7 +97,6 @@ impl Baseline {
             extra_ports: vec![],
             snmp_port: None,
             snmp_version: None,
-            demo: s.is_demo(),
         };
         Ok(Self {
             id: Uuid::new_v4(),
@@ -111,10 +108,6 @@ impl Baseline {
     }
 
     pub fn compare(&self, r: &Review) -> Result<Changes> {
-        ensure!(
-            self.plan.demo == r.scan.is_demo(),
-            "Wzorzec i dane muszą pochodzić z tego samego obiektu."
-        );
         let current = inventory(r);
         let ev = index(&r.scan);
         let mut changes = Changes::default();
@@ -176,7 +169,6 @@ impl Baseline {
         Ok(changes)
     }
 
-    /// Accept exactly the selected difference, leaving other deviations visible.
     pub fn accept(&self, r: &Review, id: Uuid, field: &str, note: String) -> Result<Self> {
         ensure!(!note.trim().is_empty(), "Dodaj notatkę do zmiany wzorca.");
         let d = self.compare(r)?;

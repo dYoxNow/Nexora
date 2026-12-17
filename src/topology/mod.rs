@@ -1,4 +1,3 @@
-//! Projection from scoped evidence. Layout and projection never mutate the register.
 use crate::domain::*;
 use petgraph::Undirected;
 use petgraph::stable_graph::{NodeIndex, StableGraph};
@@ -191,7 +190,6 @@ impl<'a> Builder<'a> {
                 node.role = "Host".into()
             }
             self.out.nodes.insert(a.id, node);
-            // Only explicit inventory identifiers can resolve an external endpoint. Never an IP, display name or OUI.
             for key in [
                 a.id.to_string(),
                 canonical(a.value("chassis")),

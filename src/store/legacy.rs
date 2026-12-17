@@ -1,5 +1,3 @@
-//! Read only validated, already-decoded records from the current 1.x register.
-//! No external files referenced by the project are opened.
 use super::{Store, connect, reader as storage, version};
 use crate::{domain as old, model::*, system};
 use anyhow::{Result, bail, ensure};
@@ -32,7 +30,6 @@ impl fmt::Display for LegacyProject {
 impl std::error::Error for LegacyProject {}
 
 pub(super) fn inspect(path: &Path) -> Result<LegacyProject> {
-    // P63 sets meta.version=2 and leaves PRAGMA user_version at its default (0).
     let header = storage::inspect(path)?;
     ensure!(
         header.schema == 2,
@@ -47,7 +44,6 @@ impl Store {
     pub fn import_legacy(&mut self, path: &Path) -> Result<Uuid> {
         self.ensure_writable()?;
         system::check_local_input(path)?;
-        // Keep the source stable between header inspection, validation and hashing.
         let mut file = system::open_shared_read(path)?;
         let db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         ensure!(
@@ -200,7 +196,6 @@ fn convert(reg: &old::Register, scan: &mut Scan) -> Result<Vec<Host>> {
                 add(old::field(&asset.data, field), asset.updated);
             }
             for item in asset.observations.get(field).into_iter().flatten() {
-                // attach_xml mirrored these values into an asset under the same UUID.
                 if from_xml
                     && reg
                         .sources
