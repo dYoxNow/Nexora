@@ -37,7 +37,7 @@ pub(crate) fn app_mark() -> std::sync::Arc<image::Image> {
         let data = mark::rgba(size);
         let mut rgb = Vec::with_capacity(size * size * 3);
         let mut alpha = Vec::with_capacity(size * size);
-        for px in data.chunks_exact(4) {
+        for px in data.as_chunks::<4>().0 {
             rgb.extend_from_slice(&px[..3]);
             alpha.push(px[3]);
         }
