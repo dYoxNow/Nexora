@@ -1,5 +1,5 @@
 //! Ustawienia aplikacji zapamiętywane między uruchomieniami w
-//! „%APPDATA%\Nexora\ustawienia.json”.
+//! „%APPDATA%\nexora-scan\ustawienia.json” (dawniej „%APPDATA%\Nexora”, przenoszony).
 //!
 //! Zapytania do sterowników OT, test wyjścia do Internetu i community SNMP nie są
 //! zapisywane: po każdym uruchomieniu wracają do bezpiecznych wartości domyślnych.
@@ -8,7 +8,9 @@ use super::*;
 
 pub(super) fn path() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
-    Some(PathBuf::from(base).join("Nexora").join("ustawienia.json"))
+    let base = PathBuf::from(base);
+    let dir = super::state::migrate(&base.join("Nexora"), &base.join("nexora-scan"));
+    Some(dir.join("ustawienia.json"))
 }
 
 impl App {

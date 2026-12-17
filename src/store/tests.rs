@@ -276,7 +276,7 @@ fn legacy_action_imports_only_eligible_records_without_touching_original() -> Re
         let error = Store::open(&path).err().unwrap();
         assert_eq!(
             error.to_string(),
-            "To projekt Nexora 1.x. Otwórz go w wersji archiwalnej albo zaimportuj hosty"
+            "To projekt Nexora Scan 1.x. Otwórz go w wersji archiwalnej albo zaimportuj hosty"
         );
         assert!(error.downcast_ref::<LegacyProject>().unwrap().can_import());
         let id = target.import_legacy(&path)?;

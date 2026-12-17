@@ -1,4 +1,4 @@
-use nexora::sources::tables::*;
+use nexora_scan::sources::tables::*;
 use std::io::{Cursor, Write};
 
 #[test]
@@ -11,11 +11,15 @@ fn operator_guide_csv_imports_two_hosts_without_claiming_coverage() -> anyhow::R
         .unwrap()
         .0
         .trim();
-    let scan =
-        nexora::sources::offline::parse("guide.csv", csv.as_bytes(), "arp", &Default::default())?;
-    let review = nexora::correlate::correlate(scan, &[], &[]);
+    let scan = nexora_scan::sources::offline::parse(
+        "guide.csv",
+        csv.as_bytes(),
+        "arp",
+        &Default::default(),
+    )?;
+    let review = nexora_scan::correlate::correlate(scan, &[], &[]);
     assert_eq!(review.hosts.len(), 2);
-    assert!(!nexora::diff::covers(&review.scan, "192.0.2.12"));
+    assert!(!nexora_scan::diff::covers(&review.scan, "192.0.2.12"));
     Ok(())
 }
 

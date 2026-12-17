@@ -20,9 +20,9 @@ impl LegacyProject {
 impl fmt::Display for LegacyProject {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         out.write_str(if self.encrypted {
-            "To zaszyfrowany projekt Nexora 1.x. Otwórz go w wersji archiwalnej."
+            "To zaszyfrowany projekt Nexora Scan 1.x. Otwórz go w wersji archiwalnej."
         } else {
-            "To projekt Nexora 1.x. Otwórz go w wersji archiwalnej albo zaimportuj hosty"
+            "To projekt Nexora Scan 1.x. Otwórz go w wersji archiwalnej albo zaimportuj hosty"
         })
     }
 }
@@ -33,7 +33,7 @@ pub(super) fn inspect(path: &Path) -> Result<LegacyProject> {
     let header = storage::inspect(path)?;
     ensure!(
         header.schema == 2,
-        "Nieobsługiwany schemat projektu Nexora 1.x."
+        "Nieobsługiwany schemat projektu Nexora Scan 1.x."
     );
     Ok(LegacyProject {
         encrypted: header.encrypted,
@@ -48,7 +48,7 @@ impl Store {
         let db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         ensure!(
             matches!(version(&db)?, 0 | 2),
-            "Oczekiwano projektu Nexora 1.x."
+            "Oczekiwano projektu Nexora Scan 1.x."
         );
         drop(db);
         let legacy = inspect(path)?;
@@ -67,7 +67,7 @@ impl Store {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned(),
-            kind: "Nexora 1.x".into(),
+            kind: "Nexora Scan 1.x".into(),
             sha256: format!("{:x}", hasher.finalize()),
             imported: now,
         });

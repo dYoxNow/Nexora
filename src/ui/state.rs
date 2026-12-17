@@ -10,11 +10,22 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-/// Domyślny folder plików Nexora: „Dokumenty\Nexora” bieżącego użytkownika.
+/// Domyślny folder plików Nexora Scan: „Dokumenty\nexora-scan” bieżącego użytkownika.
+/// Folder „Dokumenty\Nexora” z wersji sprzed zmiany nazwy jest przenoszony pod nową nazwę,
+/// a gdy przeniesienie się nie uda, program dalej z niego korzysta.
 pub(super) fn home_dir() -> Option<PathBuf> {
-    let dir = crate::system::documents_dir()?.join("Nexora");
+    let docs = crate::system::documents_dir()?;
+    let dir = migrate(&docs.join("Nexora"), &docs.join("nexora-scan"));
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
+}
+
+/// Przenosi folder pod nową nazwę, jeśli nowego jeszcze nie ma. Zwraca folder do użycia.
+pub(super) fn migrate(old: &Path, new: &Path) -> PathBuf {
+    if !new.exists() && old.is_dir() && std::fs::rename(old, new).is_err() {
+        return old.to_path_buf();
+    }
+    new.to_path_buf()
 }
 
 /// „Review_Hala A_2026-12-17_1627”: czas bez dwukropków, nazwa projektu bez znaków
@@ -37,7 +48,7 @@ pub(super) fn export_file_name(kind: &str, project: &str, time: &str) -> String 
     }
 }
 
-/// Logo firmy do raportów: plik „logo-raportu.png” albo „.jpg” w Dokumenty\Nexora.
+/// Logo firmy do raportów: plik „logo-raportu.png” albo „.jpg” w Dokumenty\nexora-scan.
 pub(super) fn logo_path() -> Option<PathBuf> {
     let dir = home_dir()?;
     ["png", "jpg"]
@@ -79,7 +90,7 @@ pub(super) fn file_name(text: &str) -> String {
             && (upper.starts_with("COM") || upper.starts_with("LPT"))
             && upper.as_bytes()[3].is_ascii_digit());
     if clean.is_empty() || reserved {
-        "Nexora".into()
+        "nexora-scan".into()
     } else {
         clean
     }
@@ -101,7 +112,7 @@ pub(super) fn with_extension(path: PathBuf, ext: &str) -> (PathBuf, bool) {
 
 pub(super) fn filter_label(ext: &str) -> &'static str {
     match ext {
-        "nexora" => "Projekt Nexora",
+        "nexora" => "Projekt Nexora Scan",
         "pdf" => "Dokument PDF",
         "csv" => "Arkusz CSV",
         "json" => "Dane JSON",
@@ -339,13 +350,13 @@ impl App {
 
     pub(super) fn open_dialog(&mut self) -> Result<()> {
         self.flush()?;
-        if let Some(path) = self.ask_open("Projekt Nexora", &["nexora"]) {
+        if let Some(path) = self.ask_open("Projekt Nexora Scan", &["nexora"]) {
             self.open(path)?;
         }
         Ok(())
     }
 
-    /// Okno zapisu: domyślnie „Dokumenty\Nexora”, filtr i rozszerzenie zgodne z formatem.
+    /// Okno zapisu: domyślnie „Dokumenty\nexora-scan”, filtr i rozszerzenie zgodne z formatem.
     /// Drugi element mówi, czy wolno zastąpić istniejący plik (użytkownik potwierdził go w oknie).
     pub(super) fn ask_save(&mut self, name: &str, ext: &str) -> Option<(PathBuf, bool)> {
         let mut dialog = rfd::FileDialog::new()
@@ -389,7 +400,7 @@ impl App {
             crate::reports::image::Image::Jpeg { .. } => "jpg",
             crate::reports::image::Image::Raw { .. } => "png",
         };
-        let dir = home_dir().context("Brak folderu Dokumenty\\Nexora.")?;
+        let dir = home_dir().context("Brak folderu Dokumenty\\nexora-scan.")?;
         self.remove_logo()?;
         write_file(&dir.join(format!("logo-raportu.{ext}")), &bytes, true)?;
         let (w, h) = image.size();
@@ -463,7 +474,7 @@ impl App {
         let flag = stop.clone();
         let section = self.section;
         self.term.command(format!(
-            "nexora import \"{}\"",
+            "nexora-scan import \"{}\"",
             path.file_name().unwrap_or_default().to_string_lossy()
         ));
         std::thread::Builder::new()
@@ -677,5 +688,5 @@ impl App {
 }
 
 fn new_project_error(err: anyhow::Error) -> anyhow::Error {
-    err.context("Nexora nie nadpisuje istniejących projektów. Wybierz nową nazwę pliku.")
+    err.context("Nexora Scan nie nadpisuje istniejących projektów. Wybierz nową nazwę pliku.")
 }

@@ -206,7 +206,7 @@ pub(super) fn load(path: &Path) -> Result<Register> {
     let m = head(db)?;
     ensure!(
         m.purpose == Purpose::Project,
-        "Wybierz pełny projekt Nexora 1.x."
+        "Wybierz pełny projekt Nexora Scan 1.x."
     );
     let count: i64 = db.query_row("SELECT count(*) FROM item", [], |r| r.get(0))?;
     ensure!(

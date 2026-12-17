@@ -1,4 +1,4 @@
-use nexora::{domain::*, topology::*};
+use nexora_scan::{domain::*, topology::*};
 const T: i64 = 1_780_000_000_000;
 const MAC: &str = "00:11:22:33:44:55";
 fn add(r: &mut Register, k: &str, f: Fields) -> Id {

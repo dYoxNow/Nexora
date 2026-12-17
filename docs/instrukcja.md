@@ -1,13 +1,13 @@
-# Nexora 2.1 · instrukcja
+# Nexora Scan 2.1 · instrukcja
 
 ## 1. Projekt
 
-Rozpakuj paczkę na lokalnym dysku i uruchom **Nexora.exe**. Program działa z uprawnieniami zwykłego użytkownika.
+Rozpakuj paczkę na lokalnym dysku i uruchom **nexora-scan.exe**. Program działa z uprawnieniami zwykłego użytkownika.
 
 - Nazwę obiektu wpisujesz bezpośrednio w górnym pasku, w dowolnym widoku. Po pierwszym zapisie zmiana nazwy trafia do pliku projektu.
 - Menu **Projekt** zawiera **Nowy projekt**, **Otwórz** i **Zapisz kopię**. Projekt tylko do odczytu pozwala przeglądać historię. Aby dopisać nowy przegląd, wybierz **Zapisz kopię**.
 - Wyniki skanu bez otwartego projektu zapiszesz przyciskiem **Zapisz projekt** (Ctrl+S).
-- Okna zapisu i otwierania startują w folderze **Dokumenty\Nexora** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_…”), z czasem przeglądu. Istniejący plik projektu nigdy nie jest nadpisywany.
+- Okna zapisu i otwierania startują w folderze **Dokumenty\nexora-scan** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_…”), z czasem przeglądu. Istniejący plik projektu nigdy nie jest nadpisywany.
 - **Autozapis** jest dostępny po pierwszym zapisaniu projektu na dysk, wcześniej przełącznik jest wyszarzony. Gdy jest włączony, zmiany nazwy obiektu, opisów hostów i ustawień skanu zapisują się 1,5 s po ostatniej edycji oraz przy zamykaniu okna. Bez autozapisu zapisuje je **Zapisz** (Ctrl+S). Wyniki skanów zapisują się zawsze od razu.
 - Plik z Nexory 1.x otwórz przez **Otwórz** i wybierz **Importuj do nowego projektu**. Oryginał pozostaje bez zmian.
 
@@ -86,7 +86,7 @@ W **Historii przeglądów** wybierz bieżący przegląd i przegląd do porównan
 
 **Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV i JSON. PDF ma zawsze układ pionowy A4: stronę tytułową (z logo firmy, jeśli je ustawisz w **Ustawienia → Logo firmy w raporcie**, PNG albo JPEG), a potem listę hostów z otwartymi portami albo listę zmian, z wyśrodkowaną stroną tytułową. Raport zawiera tylko porty otwarte. Przy każdym hoście są MAC, producent, model, firmware, rola, lokalizacja i notatka (wartości wpisane ręcznie mają pierwszeństwo). Te same pola są w raporcie zmian i w eksporcie CSV hostów.
 
-**Zapamiętane ustawienia**: Nexora zapisuje w `%APPDATA%\Nexora\ustawienia.json` ostatnią kartę sieciową, zakres, profil, porty, motyw, wykonawcę raportów i ostatni folder. Zapytania do sterowników OT i test wyjścia do Internetu nie są zapisywane i po każdym uruchomieniu są wyłączone.
+**Zapamiętane ustawienia**: Nexora Scan zapisuje w `%APPDATA%\nexora-scan\ustawienia.json` ostatnią kartę sieciową, zakres, profil, porty, motyw, wykonawcę raportów i ostatni folder. Zapytania do sterowników OT i test wyjścia do Internetu nie są zapisywane i po każdym uruchomieniu są wyłączone.
 
 ## 7. Skróty
 

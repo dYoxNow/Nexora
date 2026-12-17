@@ -109,9 +109,9 @@ pub fn startup_message() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     let body = wide(concat!(
         "Nie udało się otworzyć okna Nexory. Sprawdź dostęp do profilu Windows, sterownik grafiki oraz sumę SHA-256 aplikacji. Projekt nie został otwarty.\r\n\r\n",
-        "Nexora could not open a window. Check access to your Windows profile, the graphics driver and the application SHA-256 digest. The project was not opened."
+        "Nexora Scan could not open a window. Check access to your Windows profile, the graphics driver and the application SHA-256 digest. The project was not opened."
     ));
-    let title = wide("Nexora");
+    let title = wide("Nexora Scan");
     unsafe {
         MessageBoxW(
             ptr::null_mut(),

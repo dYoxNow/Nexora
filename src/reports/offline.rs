@@ -602,7 +602,7 @@ impl Report {
             y = 110. + h + 70.;
         }
         let y = y.max(250.);
-        page.center(y, 11., true, ACCENT, "NEXORA");
+        page.center(y, 11., true, ACCENT, "NEXORA SCAN");
         let title = wrap(&self.title, 470., 30., true);
         let mut y = y + 46.;
         for line in &title {
@@ -745,7 +745,7 @@ impl Report {
                 [9., 9.],
                 std::sync::Arc::clone(&mark),
             );
-            page.text([MARGIN + lw + 16., y], 7.5, true, INK, "Nexora");
+            page.text([MARGIN + lw + 16., y], 7.5, true, INK, "Nexora Scan");
             let date = &self.exported;
             let dw = super::pages::width(date, 7.5, false);
             page.text(
@@ -840,7 +840,7 @@ mod tests {
             Report::changes("Łódź", "Anna", Some(&a), &b)?,
         ] {
             let pages = doc.pages()?;
-            assert!(pages[0].contains("NEXORA") && pages[0].contains("Łódź"));
+            assert!(pages[0].contains("NEXORA SCAN") && pages[0].contains("Łódź"));
             assert!(pages[1..].iter().all(|p| p.contains("Łódź")));
             let pdf = doc.pdf()?;
             assert!(pdf.starts_with(b"%PDF-1.7") && pdf.ends_with(b"%%EOF\n"));

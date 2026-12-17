@@ -158,8 +158,8 @@ fn presets_map_to_engine_profiles_and_settings_round_trip() {
 fn export_names_get_extension_and_safe_characters() {
     use std::path::PathBuf;
     assert_eq!(state::file_name("Zakład: hala 2/3?"), "Zakład hala 2 3");
-    assert_eq!(state::file_name("  ..  "), "Nexora");
-    assert_eq!(state::file_name("com1"), "Nexora");
+    assert_eq!(state::file_name("  ..  "), "nexora-scan");
+    assert_eq!(state::file_name("com1"), "nexora-scan");
     assert_eq!(
         state::export_file_name("Review", "Hala: A/1", "2026-12-17 16:27"),
         "Review_Hala A 1_2026-12-17_1627"
@@ -201,13 +201,13 @@ fn terminal_progress_bar_is_fixed_width_and_clamped() {
 #[test]
 fn terminal_wraps_long_commands_and_keeps_a_bounded_log() {
     let mut t = scan::Terminal::default();
-    t.command("nexora scan --iface Ethernet --range 10.20.0.0/24 --profile ot --rate 20/s --hosts 4 --snmp-get");
+    t.command("nexora-scan --iface Ethernet --range 10.20.0.0/24 --profile ot --rate 20/s --hosts 4 --snmp-get");
     assert!(t.contains("\\"));
     assert!(t.contains("--snmp-get"));
     for n in 0..7000 {
         t.push(scan::Tone::Quiet, n.to_string());
     }
-    assert!(!t.contains("nexora scan"));
+    assert!(!t.contains("nexora-scan --iface"));
     assert!(t.contains("6999"));
 }
 
@@ -296,4 +296,17 @@ fn app_prefs_round_trip_without_ot_probes_or_egress() {
     );
     other.restore_prefs("nie json");
     assert_eq!(other.operator, "Serwis OT", "a broken file changes nothing");
+}
+
+#[test]
+fn old_nexora_folder_moves_to_nexora_scan() {
+    let d = tempfile::tempdir().unwrap();
+    let (old, new) = (d.path().join("Nexora"), d.path().join("nexora-scan"));
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join("logo-raportu.png"), b"x").unwrap();
+    assert_eq!(state::migrate(&old, &new), new);
+    assert!(new.join("logo-raportu.png").is_file() && !old.exists());
+    std::fs::create_dir(&old).unwrap();
+    assert_eq!(state::migrate(&old, &new), new, "existing new folder wins");
+    assert!(old.exists(), "the old folder is left alone then");
 }

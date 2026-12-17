@@ -193,12 +193,12 @@ impl Default for Terminal {
     fn default() -> Self {
         let mut t = Self {
             lines: VecDeque::new(),
-            prompt: "nexora".into(),
+            prompt: "nexora-scan".into(),
         };
         t.push(
             Tone::Info,
             format!(
-                "Nexora {} · inwentaryzacja sieci OT/IT",
+                "Nexora Scan {} · inwentaryzacja sieci OT/IT",
                 env!("CARGO_PKG_VERSION")
             ),
         );
@@ -396,7 +396,7 @@ impl App {
             self.reset_range();
         }
         if let Some(c) = self.cards.get(self.card) {
-            self.term.prompt = format!("nexora@{}", c.name.replace(' ', "-"));
+            self.term.prompt = format!("nexora-scan@{}", c.name.replace(' ', "-"));
             let ip = source_prefix(c)
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "brak IPv4".into());
@@ -600,7 +600,7 @@ impl App {
             return Err("Brak karty sieciowej.".into());
         }
         if self.profile == Profile::PassiveOnly {
-            return Err("Tempo „pasywnie”: Nexora nie wyśle pakietów.".into());
+            return Err("Tempo „pasywnie”: Nexora Scan nie wyśle pakietów.".into());
         }
         self.scope().map(|_| ()).map_err(|e| format!("{e:#}"))
     }
@@ -622,7 +622,7 @@ impl App {
         };
         let limits = plan.profile.limits();
         let mut cmd = format!(
-            "nexora scan --iface {} --range {} --profile {} --rate {}/s --hosts {}",
+            "nexora-scan --iface {} --range {} --profile {} --rate {}/s --hosts {}",
             card.name.replace(' ', "-"),
             plan.ranges.join(","),
             profile_label(plan.profile)
@@ -1240,7 +1240,7 @@ impl App {
                     self.card = i;
                     self.reset_range();
                     if let Some(c) = self.cards.get(i) {
-                        self.term.prompt = format!("nexora@{}", c.name.replace(' ', "-"));
+                        self.term.prompt = format!("nexora-scan@{}", c.name.replace(' ', "-"));
                     }
                 }
                 if let Some(c) = self.cards.get(self.card) {

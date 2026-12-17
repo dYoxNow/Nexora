@@ -517,7 +517,7 @@ pub fn icon_button(
     }
 }
 
-/// Znak Nexora (jak ikona .exe): biały sześciokąt z plusem na czarnym kwadracie.
+/// Znak Nexora Scan (jak ikona .exe): biały sześciokąt z plusem na czarnym kwadracie.
 pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, border: C) {
     let back = C::from_rgb(12, 12, 14);
     let u = rect.width() / 32.;

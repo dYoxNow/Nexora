@@ -528,7 +528,9 @@ impl App {
                 self.wide = !self.wide;
             }
             if wide {
-                ui.label(Text::new("NEXORA").font(bold(18.)).color(p.text));
+                ui.spacing_mut().item_spacing.x = 5.;
+                ui.label(Text::new("NEXORA").font(bold(17.)).color(p.text));
+                ui.label(Text::new("SCAN").font(bold(17.)).color(p.accent));
             }
         });
         ui.add_space(22.);
@@ -749,7 +751,7 @@ impl App {
                 if let Some(path) = self.legacy.clone() {
                     card(&p).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(Text::new("Projekt z Nexora 1.x").font(bold(15.)));
+                        ui.label(Text::new("Projekt z Nexora Scan 1.x").font(bold(15.)));
                         ui.label(Text::new("Hosty można przenieść do nowego pliku. Oryginał pozostaje bez zmian.").color(p.muted));
                         ui.horizontal(|ui| {
                             if ui.add(primary(&p, "Importuj do nowego projektu")).clicked() {
@@ -862,7 +864,7 @@ impl App {
                 ui.separator();
                 ui.label(
                     Text::new(format!(
-                        "Nexora {}  ·  Windows x64",
+                        "Nexora Scan {}  ·  Windows x64",
                         env!("CARGO_PKG_VERSION")
                     ))
                     .color(p.muted),
@@ -870,7 +872,7 @@ impl App {
                 if ui.add(ghost(&p, "Zapisz licencje składników")).clicked() {
                     let archive =
                         crate::notices::Notices::read().and_then(|n| n.archive(|| Ok(())));
-                    self.action(|s| s.export("Nexora-licencje", "zip", &archive?));
+                    self.action(|s| s.export("nexora-scan-licencje", "zip", &archive?));
                 }
             });
         self.settings = settings;
@@ -931,7 +933,7 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1360., 820.])
             .with_min_inner_size([1040., 640.])
-            .with_app_id("Nexora")
+            .with_app_id("nexora-scan")
             .with_icon(Arc::new(egui::IconData {
                 rgba: crate::reports::mark::rgba(64),
                 width: 64,
@@ -951,7 +953,7 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         options
     };
     eframe::run_native(
-        "Nexora",
+        "Nexora Scan",
         options,
         Box::new(move |cc| {
             let mut app = App::default();

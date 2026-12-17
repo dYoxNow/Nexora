@@ -14,7 +14,7 @@ if(Test-Path -LiteralPath $out){throw 'Use a new output directory for the portab
 $record=Get-Content -LiteralPath "$buildDir/build.json" -Raw | ConvertFrom-Json
 $legal=Join-Path $buildDir 'Legal'
 $files=[ordered]@{
-    'Nexora.exe'              = Join-Path $buildDir 'Nexora.exe'
+    'nexora-scan.exe'              = Join-Path $buildDir 'nexora-scan.exe'
     'SBOM.cdx.json'           = Join-Path $legal 'SBOM.cdx.json'
     'THIRD_PARTY_NOTICES.txt' = Join-Path $legal 'THIRD_PARTY_NOTICES.txt'
     'LICENSE'                 = Join-Path $PSScriptRoot '../LICENSE'
@@ -22,7 +22,7 @@ $files=[ordered]@{
     'docs/instrukcja.md'   = Join-Path $PSScriptRoot '../docs/instrukcja.md'
 }
 $expected=@{
-    'Nexora.exe'=$record.sha256
+    'nexora-scan.exe'=$record.sha256
     'SBOM.cdx.json'=$record.disclosures.SBOM
     'THIRD_PARTY_NOTICES.txt'=$record.disclosures.Notices
 }
@@ -44,11 +44,11 @@ foreach($name in $files.Keys){
 }
 
 [void][IO.Directory]::CreateDirectory($out)
-$exe=Join-Path $out 'Nexora.exe'
-$zip=Join-Path $out 'Nexora-Portable.zip'
+$exe=Join-Path $out 'nexora-scan.exe'
+$zip=Join-Path $out 'nexora-scan-portable.zip'
 $sums=Join-Path $out 'SHA256SUMS.txt'
-[IO.File]::Copy($files['Nexora.exe'],$exe)
-$files['Nexora.exe']=$exe
+[IO.File]::Copy($files['nexora-scan.exe'],$exe)
+$files['nexora-scan.exe']=$exe
 $archive=[IO.Compression.ZipFile]::Open($zip,[IO.Compression.ZipArchiveMode]::Create)
 try {
     foreach($name in $files.Keys){
@@ -58,11 +58,11 @@ try {
     $archive.Dispose()
 }
 
-$lines=@("$(Get-Sha256File $zip)  Nexora-Portable.zip","$($record.sha256.ToLowerInvariant())  Nexora.exe")
+$lines=@("$(Get-Sha256File $zip)  nexora-scan-portable.zip","$($record.sha256.ToLowerInvariant())  nexora-scan.exe")
 [IO.File]::WriteAllLines($sums,$lines,[Text.Encoding]::ASCII)
 $written=[IO.File]::ReadAllLines($sums)
-if($written.Count -ne 2 -or $written[0] -cne "$(Get-Sha256File $zip)  Nexora-Portable.zip" -or
-    $written[1] -cne "$(Get-Sha256File $exe)  Nexora.exe"){
+if($written.Count -ne 2 -or $written[0] -cne "$(Get-Sha256File $zip)  nexora-scan-portable.zip" -or
+    $written[1] -cne "$(Get-Sha256File $exe)  nexora-scan.exe"){
     throw 'Portable package failed SHA-256 verification.'
 }
 [pscustomobject]@{Executable=$exe;Archive=$zip;Checksums=$sums}

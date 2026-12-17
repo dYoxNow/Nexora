@@ -74,22 +74,22 @@ try {
     $licenses=Join-Path $destination 'Legal'
     $collected=& "$PSScriptRoot/collect-licenses.ps1" -Backend $Backend -VerifySources:$VerifySources -Output $licenses
     $buildLog=Join-Path $destination 'compiler.jsonl'
-    $cargoArgs=@('build','--release','--locked','--target',$target,'--no-default-features','--features',$Backend,'--bin','Nexora','--message-format=json-render-diagnostics')
+    $cargoArgs=@('build','--release','--locked','--target',$target,'--no-default-features','--features',$Backend,'--bin','nexora-scan','--message-format=json-render-diagnostics')
     cargo @cargoArgs > $buildLog
     if($LASTEXITCODE){throw "Cargo build failed ($LASTEXITCODE)"}
     $exe=$null
     $map=$null
     $messages=Get-Content -LiteralPath $buildLog |ForEach-Object{ConvertFrom-Json $_ -AsHashtable -Depth 40}
-    $id=($messages |Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -ceq 'Nexora' -and $_.executable } |Select-Object -Last 1).package_id
+    $id=($messages |Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -ceq 'nexora-scan' -and $_.executable } |Select-Object -Last 1).package_id
     foreach($m in $messages){
         if($m.reason -eq 'build-finished' -or $m.package_id -ne $id){continue}
-        if($m.reason -eq 'build-script-executed'){$map=Join-Path $m.out_dir 'Nexora.link.map'}
-        if($m.reason -eq 'compiler-artifact' -and $m.target.name -ceq 'Nexora' -and $m.executable){$exe=$m.executable}
+        if($m.reason -eq 'build-script-executed'){$map=Join-Path $m.out_dir 'nexora-scan.link.map'}
+        if($m.reason -eq 'compiler-artifact' -and $m.target.name -ceq 'nexora-scan' -and $m.executable){$exe=$m.executable}
     }
     if(!$exe -or !$map -or !(Test-Path -LiteralPath $map)){throw 'Missing MSVC executable or provenance map'}
-    $mapCopy=Join-Path $destination 'Nexora.link.map'
+    $mapCopy=Join-Path $destination 'nexora-scan.link.map'
     Copy-Item -LiteralPath $map -Destination $mapCopy
-    $binary=Join-Path $destination 'Nexora.exe'
+    $binary=Join-Path $destination 'nexora-scan.exe'
     & "$tools/bin/llvm-strip.exe" --strip-debug -o $binary $exe
     if($LASTEXITCODE){throw 'Failed to remove debug sections'}
     if($SigningThumbprint){

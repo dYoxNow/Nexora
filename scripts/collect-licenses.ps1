@@ -187,8 +187,8 @@ foreach ($entry in $entries) {
         hashes=@([ordered]@{alg='SHA-256';content=$entry.digest})
         externalReferences=@([ordered]@{type='distribution';url=$entry.source})
         properties=@(
-            [ordered]@{name='nexora:role';value=$entry.mode}
-            [ordered]@{name='nexora:digest-input';value=$entry.origin}
+            [ordered]@{name='nexora-scan:role';value=$entry.mode}
+            [ordered]@{name='nexora-scan:digest-input';value=$entry.origin}
         )
     })
 }
@@ -208,11 +208,11 @@ $sbom=[ordered]@{
     bomFormat='CycloneDX';specVersion='1.6';version=1
     metadata=[ordered]@{
         component=[ordered]@{
-            type='application';name='Nexora';version=$rootVersion;'bom-ref'=$rootRef;purl=$rootRef
+            type='application';name='Nexora Scan';version=$rootVersion;'bom-ref'=$rootRef;purl=$rootRef
             properties=@(
-                [ordered]@{name='nexora:target';value=$target}
-                [ordered]@{name='nexora:renderer';value=$Backend}
-                [ordered]@{name='nexora:lock-sha256-lf';value=$lock}
+                [ordered]@{name='nexora-scan:target';value=$target}
+                [ordered]@{name='nexora-scan:renderer';value=$Backend}
+                [ordered]@{name='nexora-scan:lock-sha256-lf';value=$lock}
             )
         }
     }
@@ -220,7 +220,7 @@ $sbom=[ordered]@{
 } | ConvertTo-Json -Compress -Depth 20
 $notice=[Text.StringBuilder]::new()
 foreach($line in @(
-    "Nexora Portable $rootVersion | $target | $Backend"
+    "Nexora Scan Portable $rootVersion | $target | $Backend"
     'THIRD_PARTY_NOTICES'
     "Cargo.lock SHA-256 (LF) $lock"
     ''

@@ -61,7 +61,7 @@ fn checked(cmd: &mut Command) {
     );
 }
 fn link(v: impl std::fmt::Display) {
-    println!("cargo::rustc-link-arg-bin=Nexora={v}")
+    println!("cargo::rustc-link-arg-bin=nexora-scan={v}")
 }
 fn resources(out: &Path, root: Option<&Path>) {
     let rc = include_str!("native/app.rc").replace("@VERSION@", env!("CARGO_PKG_VERSION"));
@@ -140,7 +140,10 @@ fn portable(out: &Path, root: &Path) {
     ] {
         link(arg)
     }
-    link(format!("/map:{}", out.join("Nexora.link.map").display()));
+    link(format!(
+        "/map:{}",
+        out.join("nexora-scan.link.map").display()
+    ));
     for file in ["crt2.o", "crtbegin.o", "libmingw32.a"] {
         link(lib.join(file).display())
     }

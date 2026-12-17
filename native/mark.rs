@@ -1,4 +1,4 @@
-// Znak Nexora: biały sześciokąt z ciemnym plusem na czarnym, zaokrąglonym kwadracie.
+// Znak Nexora Scan: biały sześciokąt z ciemnym plusem na czarnym, zaokrąglonym kwadracie.
 // Współrzędne w siatce 32×32; ten sam plik rysuje ikonę .exe (build.rs) i ikonę okna.
 const BACK: [u32; 3] = [12, 12, 14];
 const FACE: [u32; 3] = [245, 245, 247];

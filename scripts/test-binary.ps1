@@ -46,7 +46,7 @@ foreach($dll in 'kernel32.dll','user32.dll','api-ms-win-crt-private-l1-1-0.dll',
     if($dll -notin $imports){throw "Missing expected DLL $dll"}
 }
 $info=$file.VersionInfo
-if($info.ProductName -ne 'Nexora' -or ($info.FileVersion -notmatch '^\d+\.\d+\.\d+(-rc\.\d+)?$') -or $info.IsPreRelease){throw 'Unrecognised release file version'}
+if($info.ProductName -ne 'Nexora Scan' -or ($info.FileVersion -notmatch '^\d+\.\d+\.\d+(-rc\.\d+)?$') -or $info.IsPreRelease){throw 'Unrecognised release file version'}
 $bytes=[IO.File]::ReadAllBytes($file.FullName)
 $text=[Text.Encoding]::Latin1.GetString($bytes)
 foreach($dir in @($env:USERPROFILE,$env:CARGO_HOME,$env:RUSTUP_HOME,$env:CARGO_TARGET_DIR,$LlvmRoot,$PWD.Path)){

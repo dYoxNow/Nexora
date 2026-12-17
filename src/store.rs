@@ -136,7 +136,9 @@ impl Store {
         let db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         match version(&db)? {
             SCHEMA => check_schema(&db)?,
-            n if n > SCHEMA => bail!("Projekt pochodzi z nowszej wersji Nexora (schemat {n})."),
+            n if n > SCHEMA => {
+                bail!("Projekt pochodzi z nowszej wersji Nexora Scan (schemat {n}).")
+            }
             0 | 2 => {
                 drop(db);
                 return Err(legacy::inspect(path)?.into());

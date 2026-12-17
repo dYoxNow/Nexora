@@ -66,7 +66,7 @@ jobs:
         run: ./scripts/package.ps1 -Build .work/ci-glow -Output dist
       - uses: actions/upload-artifact@v4
         with:
-          name: nexora-portable
+          name: nexora-scan-portable
           path: dist/*
           if-no-files-found: error
 
@@ -80,7 +80,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: nexora-portable
+          name: nexora-scan-portable
           path: dist
       - name: Publish the release
         env:
@@ -95,4 +95,4 @@ jobs:
             echo "Wydanie $tag już istnieje."
             exit 0
           fi
-          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexora $tag" --notes "Nexora Portable dla Windows x64. Pobierz Nexora-Portable.zip, sprawdź sumę w SHA256SUMS.txt i uruchom Nexora.exe."
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexora Scan $tag" --notes "Nexora Scan Portable dla Windows x64. Pobierz nexora-scan-portable.zip, sprawdź sumę w SHA256SUMS.txt i uruchom nexora-scan.exe."
