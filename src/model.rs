@@ -105,6 +105,8 @@ pub enum ObservationKey {
     Vlan,
     Segment,
     RoutedVia,
+    Prefix,
+    Gateway,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
