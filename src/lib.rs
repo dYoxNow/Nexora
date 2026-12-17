@@ -8,6 +8,7 @@ pub mod audit;
 pub mod batch;
 pub mod catalog;
 pub mod classify;
+pub mod correlate;
 pub mod demo;
 pub mod desktop;
 pub mod model;
