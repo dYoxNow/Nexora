@@ -1,5 +1,3 @@
-//! Small, deterministic PDF 1.7 writer for the restricted page model.
-//! No imported PDF objects, scripting, external files, launch actions or tracking metadata.
 use super::{BOLD, Op, Page, REGULAR, UNIFONT_ZLIB, typeface::font};
 use anyhow::{Result, ensure};
 use flate2::{Compression, write::ZlibEncoder};

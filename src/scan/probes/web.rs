@@ -1,4 +1,3 @@
-//! Text protocols over TCP: HTTP `GET /`, RTSP `OPTIONS`, SIP `OPTIONS`.
 use super::{ANSWER, Exchange, Found, PAGE, Target, clean, header};
 use crate::model::ObservationKey;
 use regex::bytes::Regex;
@@ -20,7 +19,6 @@ pub fn get(t: &Target) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Read a response head and up to [`PAGE`] bytes of body.
 fn page_done(b: &[u8]) -> bool {
     if b.len() >= PAGE {
         return true;
@@ -35,7 +33,6 @@ fn page_done(b: &[u8]) -> bool {
     }
 }
 
-/// The HTTP exchange itself; the catalogue decides what the page means.
 pub fn fetch(x: &mut dyn Exchange, t: &Target) -> Vec<u8> {
     let mut page = x.ask(&get(t), ANSWER, &page_done);
     page.truncate(PAGE);
@@ -45,7 +42,6 @@ pub fn fetch(x: &mut dyn Exchange, t: &Target) -> Vec<u8> {
 static TITLE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<title[^>]*>(.{0,200}?)</title").unwrap());
 
-/// Status, `Server` and `<title>` of an HTTP response, if it is one.
 pub fn summary(page: &[u8]) -> Option<(String, Vec<(ObservationKey, String)>)> {
     if !page.starts_with(b"HTTP/1.") {
         return None;

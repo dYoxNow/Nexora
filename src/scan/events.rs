@@ -1,6 +1,3 @@
-//! What the runner reports, and how a finished stream becomes a schema 3
-//! scan. Host identities here are provisional (one per address); the
-//! correlation step maps them onto persistent hosts.
 use super::api::Mac;
 use super::arp;
 use crate::model::{
@@ -12,7 +9,6 @@ use std::{
 };
 use uuid::Uuid;
 
-/// Capacity of the runner's event channel (backpressure, not loss).
 pub const CHANNEL: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,15 +20,10 @@ pub enum Phase {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Warning {
-    /// More than five addresses answered with one MAC. Not merged.
     ProxyArp { mac: Mac, addresses: usize },
-    /// 200 open ports: the rest of the host is skipped.
     Tarpit,
-    /// Off-link target while the card has no default gateway.
     NoRoute,
-    /// The gateway did not answer ARP, so off-link probing was skipped.
     GatewayUnreachable(IpAddr),
-    /// The operating system refused a call; the scan continues.
     Io(String),
 }
 
@@ -49,8 +40,6 @@ pub enum ScanEvent {
         done: usize,
         total: usize,
     },
-    /// Live host. `via` is `Arp` (on-link, with MAC) or `Icmp` (off-link,
-    /// behind `gateway`), or `Windows` for IPv6 neighbour evidence.
     HostUp {
         ip: IpAddr,
         mac: Option<Mac>,
@@ -64,8 +53,6 @@ pub enum ScanEvent {
         state: PortState,
         at: i64,
     },
-    /// What a probe learned about a port: the service name (empty when
-    /// unknown), a short description, and fields for the host.
     Service {
         target: SocketAddr,
         proto: &'static str,
@@ -96,7 +83,6 @@ pub enum ScanEvent {
     },
 }
 
-/// Collects events into a [`Scan`] and its provisional [`Host`] rows.
 pub struct Recorder {
     scan: Scan,
     hosts: BTreeMap<IpAddr, Host>,
@@ -146,7 +132,6 @@ impl Recorder {
                 }
             }
             ScanEvent::Port { target, state, at } => {
-                // With `assume_up`, silence is not evidence that a host exists.
                 let known = self.hosts.contains_key(&target.ip());
                 if !known && *state == PortState::Filtered {
                     return;

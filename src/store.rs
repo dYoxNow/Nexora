@@ -1,4 +1,3 @@
-//! Transactional SQLite project store. Only the creation path initializes a file.
 mod baseline;
 mod edit;
 mod legacy;
@@ -59,7 +58,6 @@ CREATE INDEX link_scan ON link(scan_id);
 CREATE INDEX import_scan ON import(scan_id);
 ";
 
-// Keep the same textual enum spelling in project files and JSON exports.
 fn tag(value: impl Serialize) -> Result<Value> {
     match serde_json::to_value(value)? {
         serde_json::Value::String(s) => Ok(Value::Text(s)),
@@ -133,7 +131,6 @@ impl Store {
         })
     }
 
-    /// The caller can downcast an error to LegacyProject to offer the import action.
     pub fn open(path: &Path) -> Result<Self> {
         system::check_local_input(path)?;
         let db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -295,7 +292,6 @@ impl Store {
         Ok(scan)
     }
 
-    /// Keep every batch inside the same transaction, including identity changes.
     pub fn save_scan(&mut self, scan: &Scan, hosts: &[Host]) -> Result<()> {
         self.ensure_writable()?;
         ensure!(!scan.id.is_nil(), "Brak identyfikatora przeglądu.");
@@ -313,7 +309,6 @@ impl Store {
             ],
         )?;
 
-        // A later observation may change classification, never the operator's fields.
         insert(
             &tx,
             "host(id,first_seen,last_seen,class,class_reason,label,role,location,note)",
@@ -428,8 +423,6 @@ fn rows<T>(
     db.prepare(sql)?.query_and_then([scan], decode)?.collect()
 }
 
-/// Only fixed table/column lists and conflict clauses from this module are SQL.
-/// Bind each row as values, up to 500 rows per statement.
 fn insert<T, const N: usize>(
     db: &Connection,
     columns: &'static str,

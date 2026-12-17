@@ -1,4 +1,3 @@
-//! Synthetic offline capture files only. No sockets, privileges, or packet transmission.
 use nexora::sources::capture::*;
 use std::collections::BTreeSet;
 fn ethernet(kind: u16, body: &[u8]) -> Vec<u8> {

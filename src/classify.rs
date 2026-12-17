@@ -1,4 +1,3 @@
-//! Classify saved evidence only. A port hint never changes a service name.
 use crate::{model::*, scan::oui};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -207,8 +206,6 @@ pub fn classify(e: &Evidence<'_>) -> (HostClass, String) {
     (Unknown, "Brak rozstrzygających danych".into())
 }
 
-/// A review contains only the hosts observed at that time. The project keeps
-/// the operator's four shared fields. Classification is local to this review.
 #[derive(Clone, Debug)]
 pub struct Review {
     pub scan: Scan,

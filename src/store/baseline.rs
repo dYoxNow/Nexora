@@ -54,7 +54,6 @@ impl Store {
         Ok(())
     }
 
-    /// The newest commit is the sole active version, even if the clock changed.
     pub fn baselines(&self) -> Result<Vec<Baseline>> {
         let tx = self.db.unchecked_transaction()?;
         let mut versions = vec![];

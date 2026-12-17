@@ -20,7 +20,6 @@ pub fn replies(name: &str) -> Vec<Vec<u8>> {
     out
 }
 
-/// Plays back recorded answers, one per request, and keeps the requests.
 pub struct Replay {
     answers: VecDeque<Vec<u8>>,
     pub sent: Vec<Vec<u8>>,
@@ -238,7 +237,6 @@ fn every_probe_has_a_recording() {
     }
 }
 
-/// Cut and corrupted answers: no panic, no recognised service from noise.
 #[test]
 fn truncated_and_hostile_answers() {
     let mut files: Vec<String> = std::fs::read_dir(dir())

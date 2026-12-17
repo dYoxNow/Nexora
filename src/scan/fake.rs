@@ -1,7 +1,3 @@
-//! Scripted network for tests and for building the UI without a network.
-//! It records every packet the real stack could send for each call, using
-//! the same worst-case schedules the runner books, so tests can measure the
-//! packet rate, per-host concurrency and payloads.
 use super::api::{EchoReply, Hop, Mac, NetApi, TcpOutcome, TcpSession, UdpReply};
 use super::{arp, tcp};
 use crate::model::PortState;
@@ -17,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Scripted answer to one request.
 pub type Answer = dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync;
 
 #[derive(Clone)]
@@ -28,7 +23,6 @@ impl Responder {
         Self(Arc::new(f))
     }
 
-    /// Answer every request with the same bytes.
     pub fn fixed(reply: &[u8]) -> Self {
         let reply = reply.to_vec();
         Self::new(move |_| Some(reply.clone()))
@@ -44,15 +38,10 @@ impl std::fmt::Debug for Responder {
 #[derive(Clone, Debug, Default)]
 pub struct FakeHost {
     pub mac: Option<Mac>,
-    /// Answers ICMP echo with this TTL.
     pub icmp_ttl: Option<u8>,
-    /// Port states; unlisted ports are closed (RST).
     pub ports: BTreeMap<u16, PortState>,
-    /// Sent by the server right after the handshake.
     pub banners: BTreeMap<u16, Vec<u8>>,
-    /// Answers to client requests on open TCP ports.
     pub replies: BTreeMap<u16, Responder>,
-    /// UDP services; other ports answer "port unreachable".
     pub udp: BTreeMap<u16, Responder>,
 }
 
@@ -74,7 +63,6 @@ pub struct Packet {
     pub kind: Kind,
     pub target: IpAddr,
     pub port: u16,
-    /// Application payload.
     pub payload: Vec<u8>,
 }
 
@@ -89,14 +77,10 @@ struct Log {
 pub struct FakeNet {
     pub hosts: BTreeMap<IpAddr, FakeHost>,
     pub retransmit: Duration,
-    /// Simulated duration of each call.
     pub latency: Duration,
     pub link: AtomicBool,
-    /// Pull the cable after this many calls.
     pub unplug_after: Option<usize>,
-    /// Replies to multicast discovery, by group port.
     pub discovery: BTreeMap<u16, Vec<(SocketAddr, Vec<u8>)>>,
-    /// Routers on the path to any off-link target, nearest first.
     pub route: Vec<Ipv4Addr>,
     log: Arc<Mutex<Log>>,
 }
@@ -122,8 +106,6 @@ impl FakeNet {
         self
     }
 
-    /// A small generic site on 192.0.2.0/24: gateway, switch, PLC, camera,
-    /// workstation, plus one routed PLC at 198.51.100.20.
     pub fn lab() -> Self {
         let host = |mac: u8, ports: &[u16]| FakeHost {
             mac: Some([0x00, 0x1B, 0x1B, 0, 0, mac]),
@@ -310,8 +292,6 @@ impl NetApi for FakeNet {
                     .unwrap_or(PortState::Closed)
             })
             .unwrap_or(PortState::Filtered);
-        // Worst case as on Windows: SYN, then two more SYNs (retransmission
-        // or retries after RST) unless the handshake completes.
         let schedule = tcp::connect_schedule(Duration::ZERO);
         let syns: &[Duration] = match state {
             PortState::Open => &schedule[..1],

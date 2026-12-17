@@ -1,7 +1,3 @@
-//! Service recognition on an open TCP port, independent of the port
-//! number: wait for a banner, then TLS, HTTP and the enabled controller
-//! queries, at most four active attempts and six seconds per port, stop at
-//! the first answer that a probe recognises. Every packet is booked first.
 use super::api::{NetApi, TcpOutcome, TcpSession, UdpReply};
 use super::catalog::{CATALOG, Entry, Level};
 use super::plan::OtOptions;
@@ -19,8 +15,6 @@ pub const PORT_BUDGET: Duration = Duration::from_secs(6);
 pub const ATTEMPTS: usize = 4;
 pub const UDP_WAIT: Duration = Duration::from_millis(1500);
 
-/// Ports where nothing but a TCP handshake is sent unless the operator
-/// enabled controller queries.
 pub const OT_PORTS: &[(u16, u16)] = &[
     (102, 102),
     (502, 503),
@@ -47,8 +41,6 @@ pub const OT_PORTS: &[(u16, u16)] = &[
     (48010, 48010),
 ];
 
-/// Controller queries tried on a port that hints none of them, most
-/// distinctive first.
 const OT_ORDER: &[&str] = &[
     "opcua", "modbus", "enip", "iec104", "dnp3", "s7", "fox", "sunspec", "mms",
 ];
@@ -78,7 +70,6 @@ pub fn ot_enabled(ot: &OtOptions, probe: &str) -> bool {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Identified {
-    /// Catalogue service name; empty when the service stays unknown.
     pub name: String,
     pub detail: String,
     pub fields: Vec<(ObservationKey, String)>,
@@ -204,7 +195,6 @@ fn http(x: &mut dyn Exchange, t: &Target) -> Option<(Found, &'static Entry)> {
     Some((found, entry))
 }
 
-/// Identify the service on one open TCP port. `None` after a stop.
 pub fn identify(
     api: &dyn NetApi,
     slot: &Slot<'_>,
@@ -335,7 +325,6 @@ fn unknown(last: &[u8], port: u16, ot: &OtOptions) -> Identified {
     }
 }
 
-/// One UDP probe: book the datagram, send it, read one answer.
 pub fn udp(
     api: &dyn NetApi,
     slot: &Slot<'_>,

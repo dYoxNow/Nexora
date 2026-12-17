@@ -1,4 +1,3 @@
-//! The only scanner implementation in the offline edition. Never access a NIC.
 use super::plan::{OtOptions, Profile, ScanPlan};
 use crate::model::*;
 use anyhow::{Result, ensure};
@@ -25,7 +24,7 @@ pub trait NetApi {
 impl Fixture {
     pub fn plan(self) -> ScanPlan {
         ScanPlan {
-            iface_guid: "DEMO".into(),
+            iface_guid: "TEST".into(),
             ranges: vec!["192.0.2.0/24".into()],
             profile: Profile::PassiveOnly,
             ..Default::default()
@@ -50,15 +49,14 @@ impl NetApi for Fixture {
                 && plan.profile == Profile::PassiveOnly
                 && plan.ot == OtOptions::default()
                 && !plan.egress,
-            "Dane DEMO wymagają planu demonstracyjnego."
+            "Dane testowe wymagają planu testowego."
         );
         let second = matches!(self, Self::Second);
         let at = 1_767_254_400_000 + i64::from(second) * 86_400_000;
         let mut scan = Scan::new(at, ScanStatus::Complete);
         scan.iface_guid = plan.iface_guid.clone();
-        scan.iface_name = "DEMO · dane przykładowe".into();
-        scan.profile = "DEMO".into();
-        scan.flags.insert("demo".into(), true);
+        scan.iface_name = "Dane testowe".into();
+        scan.profile = "Test".into();
         scan.ranges.clone_from(&plan.ranges);
 
         for n in 1..=28u8 {
@@ -84,7 +82,7 @@ impl NetApi for Fixture {
                 (Mac, format!("00:00:5E:00:53:{device:02X}")),
                 (Name, format!("{name}-{device:02}")),
                 (Model, model.into()),
-                (Vendor, "DEMO".into()),
+                (Vendor, "Testowy".into()),
                 (
                     Firmware,
                     if second && n == 10 { "1.1" } else { "1.0" }.into(),
@@ -147,16 +145,9 @@ impl NetApi for Fixture {
 }
 
 pub fn replay(fixture: Fixture, stop: &AtomicBool) -> Result<Receiver<ScanEvent>> {
-    // At most 56 events per fixture, so the producer can finish before the reader starts.
     let (out, events) = bounded(1024);
     fixture.run(&fixture.plan(), stop, out)?;
     Ok(events)
-}
-
-impl Scan {
-    pub fn is_demo(&self) -> bool {
-        self.flags.get("demo") == Some(&true)
-    }
 }
 
 #[cfg(test)]
@@ -167,7 +158,7 @@ mod tests {
     #[test]
     fn both_reviews_round_trip_without_real_adapter() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut db = Store::create(&dir.path().join("demo.nexora"), "DEMO")?;
+        let mut db = Store::create(&dir.path().join("test.nexora"), "Test")?;
         for fixture in [Fixture::First, Fixture::Second] {
             let events = replay(fixture, &AtomicBool::new(false))?;
             assert_eq!(events.capacity(), Some(1024));
@@ -181,7 +172,7 @@ mod tests {
                     }
                     ScanEvent::Link(link) => links.push(link),
                     ScanEvent::Finished(mut scan) => {
-                        assert!(scan.is_demo());
+                        assert_eq!(scan.iface_guid, "TEST");
                         assert_eq!((hosts.len(), links.len()), (28, 27));
                         scan.observations = std::mem::take(&mut rows);
                         scan.services = std::mem::take(&mut services);

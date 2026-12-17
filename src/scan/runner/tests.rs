@@ -110,8 +110,6 @@ fn warnings(events: &[ScanEvent]) -> Vec<Warning> {
         .collect()
 }
 
-/// Largest number of packets in any one-second window, allowing 5 ms of
-/// thread wake-up jitter on the logged send times.
 fn peak(packets: &[Packet]) -> usize {
     let times: Vec<Instant> = packets.iter().map(|p| p.at).collect();
     (0..times.len())
@@ -161,7 +159,6 @@ fn finds_lab_hosts_on_link_and_behind_the_gateway() {
         );
     }
     assert_eq!(open.len(), 9);
-    // TCP only to live hosts.
     let live: Vec<IpAddr> = up(&r.events).into_iter().map(|(a, _)| a).collect();
     assert!(
         r.net
@@ -170,7 +167,6 @@ fn finds_lab_hosts_on_link_and_behind_the_gateway() {
             .filter(|p| p.kind == Kind::Syn)
             .all(|p| live.contains(&p.target))
     );
-    // ICMP only off-link; the gateway was resolved first.
     let icmp: Vec<_> = r
         .net
         .packets()
@@ -214,7 +210,6 @@ fn ot_safe_stays_within_20_packets_per_second_and_one_connection_per_host() {
         "{:?}",
         r.net.max_active()
     );
-    // Without OT probes nothing but connect and abort reaches 102 or 502.
     assert!(packets.iter().all(|p| p.payload.is_empty()));
     assert!(
         packets
@@ -306,7 +301,6 @@ fn silent_hosts_get_tcp_only_with_assume_up() {
     let r = run(FakeNet::default().with([192, 0, 2, 50], silent), &p);
     assert_eq!(open_ports(&r.events), [target]);
     let scan = record(&r.events);
-    // .51 stayed silent: no host invented for it.
     assert_eq!(
         scan.observations
             .iter()

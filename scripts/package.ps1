@@ -6,20 +6,19 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-. "$PSScriptRoot/Resolve-Packages.ps1"
+. "$PSScriptRoot/resolve-packages.ps1"
 $buildDir=(Resolve-Path -LiteralPath $Build).Path
 $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 if(Test-Path -LiteralPath $out){throw 'Use a new output directory for the portable package.'}
 
-# Read only the files supplied by Build.ps1. Its logs and test outputs stay local.
 $record=Get-Content -LiteralPath "$buildDir/build.json" -Raw | ConvertFrom-Json
 $legal=Join-Path $buildDir 'Legal'
 $files=[ordered]@{
     'Nexora.exe'              = Join-Path $buildDir 'Nexora.exe'
     'SBOM.cdx.json'           = Join-Path $legal 'SBOM.cdx.json'
     'THIRD_PARTY_NOTICES.txt' = Join-Path $legal 'THIRD_PARTY_NOTICES.txt'
-    'README.md'               = Join-Path $PSScriptRoot '../README.md'
-    'docs/INSTRUKCJA_PL.md'   = Join-Path $PSScriptRoot '../docs/INSTRUKCJA_PL.md'
+    'readme.md'               = Join-Path $PSScriptRoot '../readme.md'
+    'docs/instrukcja.md'   = Join-Path $PSScriptRoot '../docs/instrukcja.md'
 }
 $expected=@{
     'Nexora.exe'=$record.sha256

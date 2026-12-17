@@ -1,6 +1,4 @@
 #requires -Version 7.4
-# Returns the resolved target graph for one executable. Dev dependencies
-# and libraries specific to other operating systems stay out of the SBOM.
 Set-StrictMode -Version Latest
 function Get-Sha256Utf8([string]$Text) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text))).ToLowerInvariant()

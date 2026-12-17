@@ -1,5 +1,3 @@
-//! Streaming PCAP/NG metadata. Frame bytes, DNS questions, session contents, user
-//! names and decryption keys never appear in the data model.
 use crate::domain::*;
 use anyhow::{Context, Result, bail, ensure};
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
@@ -722,7 +720,6 @@ impl Analysis {
     ) -> Result<Self> {
         Self::read(reader, selection, cancel, false)
     }
-    /// Lists interfaces without parsing packet payloads or retaining frame bytes.
     pub fn directory(
         reader: impl Read + Send,
         cancel: impl Fn() -> bool,
@@ -907,7 +904,7 @@ impl Analysis {
                         }
                     }
                     Block::Unknown(_) => result.omitted += 1,
-                    _ => {} // do not store journal, resolution tables, comments, process or secrets
+                    _ => {}
                 },
             }
             if let Some((id, ts, original, caplen, data)) = frame {
