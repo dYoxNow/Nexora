@@ -648,3 +648,65 @@ fn egress_test_runs_only_when_asked_and_is_kept_on_the_station() {
     let packets = r.net.packets();
     assert!(peak(&packets) <= 20, "peak {}", peak(&packets));
 }
+
+#[test]
+fn vpn_tunnels_find_hosts_by_ping_without_arp_or_multicast() {
+    let host = FakeHost {
+        mac: Some([0, 0x1B, 0x1B, 0, 0, 0x20]),
+        icmp_ttl: Some(126),
+        ports: [(502, PortState::Open)].into(),
+        ..FakeHost::default()
+    };
+    let shapes = [
+        ("L2TP/PPTP/SSTP", 23, "VPN", "10.9.0.5/32", true),
+        ("IKEv2", 131, "Tunel", "10.9.0.5/32", true),
+        ("WireGuard", 53, "VPN", "10.20.30.200/24", true),
+        ("OpenVPN DCO", 53, "VPN", "10.20.30.200/24", true),
+        ("OpenVPN TAP", 6, "VPN", "10.20.30.200/24", false),
+        ("GlobalProtect", 6, "VPN", "10.9.0.5/32", false),
+    ];
+    for (name, if_type, kind, address, no_arp) in shapes {
+        let tunnel = Adapter {
+            if_type,
+            kind: kind.into(),
+            ips: vec![address.into()],
+            gateways: Vec::new(),
+            no_arp,
+            routes: vec!["10.20.30.0/24".into()],
+            ..card()
+        };
+        let p = ScanPlan {
+            profile: Profile::ItStandard,
+            ranges: vec!["10.20.30.10-10.20.30.12".into()],
+            tcp_ports: vec![502],
+            identify: false,
+            ..ScanPlan::from_adapter(&tunnel)
+        };
+        let net = FakeNet::default().with([10, 20, 30, 11], host.clone());
+        let r = run_with(net, &p, &tunnel, None);
+        assert_eq!(r.status, ScanStatus::Complete, "{name}");
+        assert_eq!(
+            up(&r.events),
+            [(ip([10, 20, 30, 11]), Source::Icmp)],
+            "{name}"
+        );
+        assert_eq!(
+            open_ports(&r.events),
+            [SocketAddr::new(ip([10, 20, 30, 11]), 502)],
+            "{name}"
+        );
+        assert!(
+            r.net
+                .packets()
+                .iter()
+                .all(|p| !matches!(p.kind, Kind::Arp | Kind::Multicast)),
+            "{name}"
+        );
+        assert!(
+            warnings(&r.events)
+                .iter()
+                .all(|w| !matches!(w, Warning::NoRoute | Warning::GatewayUnreachable(_))),
+            "{name}"
+        );
+    }
+}
