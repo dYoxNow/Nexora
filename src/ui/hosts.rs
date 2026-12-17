@@ -865,6 +865,20 @@ impl App {
                         }
                     });
                 }
+                ui.collapsing("Historia", |ui| {
+                    for entry in
+                        crate::diff::timeline_cached(&self.project.reviews, &self.history, id)
+                    {
+                        ui.horizontal_top(|ui| {
+                            ui.label(Text::new(local(entry.at)).size(12.).color(p.muted));
+                            ui.vertical(|ui| {
+                                for event in entry.events {
+                                    ui.label(event);
+                                }
+                            });
+                        });
+                    }
+                });
                 ui.collapsing("Skąd to wiemy", |ui| {
                     for key in [Vendor, Model, Firmware] {
                         if h.manual(key).is_some() {
