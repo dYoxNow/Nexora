@@ -13,44 +13,8 @@ pub use layout::{Layout, SpatialIndex, positions};
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default, PartialOrd, Ord)]
 pub enum View {
     #[default]
-    Overview,
-    Physical,
-    L2,
     L3,
-    Vlan,
-    Zones,
-    Wan,
-    Traffic,
-    Serial,
-    Design,
-}
-impl View {
-    pub const ALL: [View; 10] = [
-        Self::Overview,
-        Self::Physical,
-        Self::L2,
-        Self::L3,
-        Self::Vlan,
-        Self::Zones,
-        Self::Wan,
-        Self::Traffic,
-        Self::Serial,
-        Self::Design,
-    ];
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Overview => "Przegląd",
-            Self::Physical => "Fizyczna",
-            Self::L2 => "L2",
-            Self::L3 => "L3",
-            Self::Vlan => "VLAN",
-            Self::Zones => "Strefy",
-            Self::Wan => "WAN / VPN",
-            Self::Traffic => "Komunikacja",
-            Self::Serial => "RS485 / 232",
-            Self::Design => "Projekt",
-        }
-    }
+    L2,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct Node {
@@ -103,44 +67,13 @@ pub struct Topology {
 }
 impl Topology {
     pub fn projection(&self, v: View, domain: &str) -> Self {
-        let mut out = Self {
-            warnings: self.warnings.clone(),
-            ..Self::default()
-        };
-        for (id, n) in &self.nodes {
-            if (domain.is_empty() || n.domain == domain)
-                && (v == View::Overview
-                    && (n.asset
-                        || n.views.is_empty()
-                        || n.views
-                            .iter()
-                            .any(|v| !matches!(v, View::Vlan | View::Zones | View::Design)))
-                    || n.views.contains(&v)
-                    || (n.asset
-                        && matches!(
-                            v,
-                            View::Physical | View::L2 | View::L3 | View::Design | View::Zones
-                        )))
-            {
-                out.nodes.insert(*id, n.clone());
-            }
-        }
-        for l in &self.links {
-            if (domain.is_empty() || l.domain == domain)
-                && (l.layer == v
-                    || v == View::Overview
-                        && l.layer != View::Design
-                        && l.layer != View::Zones
-                        && l.layer != View::Vlan)
-            {
-                for id in [l.a, l.b] {
-                    if let Some(n) = self.nodes.get(&id) {
-                        out.nodes.entry(id).or_insert_with(|| n.clone());
-                    }
-                }
-                out.links.push(l.clone())
-            }
-        }
+        let mut out = self.clone();
+        out.nodes.retain(|_, n| {
+            (domain.is_empty() || n.domain == domain) && (n.asset || n.views.contains(&v))
+        });
+        out.links.retain(|l| {
+            l.layer == v && out.nodes.contains_key(&l.a) && out.nodes.contains_key(&l.b)
+        });
         out
     }
     pub fn graph(&self) -> (StableGraph<Id, usize, Undirected>, BTreeMap<Id, NodeIndex>) {
@@ -278,12 +211,6 @@ impl<'a> Builder<'a> {
                     self.aliases.insert(pair, a.id);
                 }
             }
-            for (f, v, k) in [("zone", View::Zones, "zone"), ("vlan", View::Vlan, "VLAN")] {
-                for val in split(a.value(f)) {
-                    let b = self.node(&a.domain, k, val, &format!("{k} {val}"), v);
-                    self.link(Link{a:a.id,b,kind:k.into(),domain:a.domain.clone(),layer:v,at:a.updated,confidence:Strength::Probable,explanation:format!("Przypisanie z rejestru • {f} = {val}. Nie stanowi potwierdzenia połączenia fizycznego."),sources:[a.id].into(),..Default::default()});
-                }
-            }
         }
     }
     fn local(&mut self, s: &Local) {
@@ -292,10 +219,6 @@ impl<'a> Builder<'a> {
             let id = self.node(&d, "Windows", "local", &a.name, View::L3);
             if let Some(n) = self.out.nodes.get_mut(&id) {
                 n.detail = a.ips.join(" · ");
-                if let Some(label) = a.vpn_label(false) {
-                    n.name = format!("{} • VPN", a.name);
-                    n.detail = format!("{label} • {}", n.detail);
-                }
             }
             for p in &a.ips {
                 if let Some(net) = a.prefix(p.split('/').next().unwrap_or_default()) {
@@ -333,15 +256,11 @@ impl<'a> Builder<'a> {
                 } else {
                     a.metric4
                 };
-                let mut info = format!(
+                let info = format!(
                     "GetIpForwardTable2 • {} → {} • metryka trasy {} + karty {}. Trasa skonfigurowana, bez potwierdzenia dostępu do Internetu.",
                     r.prefix, next, r.metric, metric
                 );
-                if let Some(label) = a.vpn_label(false) {
-                    info.push_str(&format!(
-                        " VPN • {label}. Wpis routingu nie potwierdza sesji z obiektem ani kabla."
-                    ));
-                }
+
                 self.link(Link {
                     a: id,
                     b,
@@ -356,17 +275,6 @@ impl<'a> Builder<'a> {
                     sources: [stable(id, "GetIpForwardTable2")].into(),
                     ..Default::default()
                 });
-            }
-            for s in s
-                .sockets
-                .iter()
-                .filter(|s| s.guid == a.guid && s.state == "Established")
-            {
-                if let Some(peer) = &s.remote {
-                    let b = self.node(&d, "peer", peer, peer, View::Traffic);
-                    self.link(Link{a:id,b,kind:"TCP".into(),layer:View::Traffic,domain:d.clone(),at:s.at,port_a:s.port.to_string(),port_b:s.remote_port.map(|p|p.to_string()).unwrap_or_default(),confidence:Strength::Strong,
-                    explanation:"Para końców sesji TCP • GetExtendedTcpTable. Nie ustalono strony inicjującej ani trasy. Nie potwierdza telemetrii.".into(),sources:[stable(id,"GetExtendedTcpTable")].into(),..Default::default()})
-                }
             }
         }
     }
@@ -394,48 +302,6 @@ impl<'a> Builder<'a> {
             layer,
         )
     }
-    fn observations(&mut self) {
-        let cutoff = self.at;
-        for r in
-            self.reg.records.values().filter(|r| {
-                r.at <= cutoff && matches!(r.section.as_str(), "arp" | "dhcp" | "capture")
-            })
-        {
-            let d = &r.domain;
-            let sources: Ids = std::iter::once(r.id).chain(r.source).collect();
-            if r.section == "capture" {
-                for vlan in split(r.get("vlan")) {
-                    let a = self.observer(r, View::Vlan);
-                    let b = self.node(d, "VLAN", vlan, &format!("VLAN {vlan}"), View::Vlan);
-                    self.link(Link{a,b,domain:d.clone(),kind:"VLAN".into(),at:r.at,confidence:Strength::Probable,explanation:format!("Widoczny tag {vlan}. Brak informacji o nietagowanych sieciach i konfiguracji całego portu."),layer:View::Vlan,sources:sources.clone(),..Default::default()})
-                }
-                continue;
-            }
-            let Some(mac) = canon_mac(r.get("mac")) else {
-                continue;
-            };
-            if r.get("ip").is_empty() {
-                continue;
-            }
-            let a = self.observer(r, View::L2);
-            let b = self.node(
-                d,
-                "binding",
-                &format!("{}/{}/{}/{}", r.get("vrf"), r.get("vlan"), r.get("ip"), mac),
-                r.get("ip"),
-                View::L2,
-            );
-            if let Some(n) = self.out.nodes.get_mut(&b) {
-                n.detail = mac.clone()
-            }
-            let kind = if r.section == "arp" {
-                "ARP/NDP"
-            } else {
-                "DHCP"
-            };
-            self.link(Link{a,b,domain:d.clone(),kind:kind.into(),layer:View::L2,at:r.at,sources,confidence:Strength::Unknown,directed:true,explanation:format!("{} • {} • {}. Widoczność w źródle. Sprawdź dzierżawę, HA i proxy. Brak dowodu połączenia fizycznego.",kind,r.get("type"),mac),details:r.data.clone(),..Default::default()})
-        }
-    }
     fn documents(&mut self) {
         for r in self.reg.records.values() {
             if r.at > self.at {
@@ -448,34 +314,9 @@ impl<'a> Builder<'a> {
             }
             let (layer, directed, explanation) = match r.section.as_str() {
                 "cable" => (
-                    View::Physical,
+                    View::L2,
                     false,
                     "Wpis terenowy wymaga daty, końców, oznaczeń portów i zatwierdzenia przez operatora.",
-                ),
-                "design" => (
-                    View::Design,
-                    false,
-                    "Wymaganie projektu nie potwierdza wykonania.",
-                ),
-                "serial" => (
-                    View::Serial,
-                    false,
-                    "Połączenie szeregowe według ewidencji.",
-                ),
-                "route" => (
-                    View::L3,
-                    true,
-                    "Udokumentowana trasa. Brak podstaw do dodawania niewidocznych skoków.",
-                ),
-                "wan" | "vpn" => (
-                    View::Wan,
-                    true,
-                    "Udokumentowana ścieżka dostępu. Sprawdź okres i właściciela.",
-                ),
-                "flow" => (
-                    View::Traffic,
-                    true,
-                    "Obserwowany kierunek. Port nie określa jednoznacznie usługi.",
                 ),
                 "lag" | "stack" | "mlag" => (
                     View::L2,
@@ -505,11 +346,11 @@ impl<'a> Builder<'a> {
                 && r.at > 0
                 && r.at <= self.at
                 && !r.get("checked_by").trim().is_empty()
-                && crate::catalog::date(r.get("checked_on")).is_some_and(|t| t <= self.at)
+                && date(r.get("checked_on")).is_some_and(|t| t <= self.at)
                 && !r.get("port_a").is_empty()
                 && !r.get("port_b").is_empty()
                 && !r.author.is_empty()
-                && crate::catalog::evidence_reference(self.reg, r);
+                && evidence_reference(self.reg, r);
             let confidence = if ambiguous {
                 Strength::Conflict
             } else if field {
@@ -557,11 +398,8 @@ impl<'a> Builder<'a> {
     }
     fn flag_conflicts(&mut self) {
         let mut ports: HashMap<(Id, String), BTreeSet<(Id, String)>> = HashMap::new();
-        let mut design: HashMap<(Id, String), BTreeSet<(Id, String)>> = HashMap::new();
         for l in &self.out.links {
-            let m = if l.layer == View::Design {
-                &mut design
-            } else if l.is_cable()
+            let m = if l.is_cable()
                 || matches!(l.kind.as_str(), "LLDP" | "CDP") && l.confidence == Strength::Strong
             {
                 &mut ports
@@ -580,13 +418,10 @@ impl<'a> Builder<'a> {
             }
         }
         for l in &mut self.out.links {
-            if !(l.layer == View::Physical || matches!(l.kind.as_str(), "LLDP" | "CDP")) {
+            if !(l.layer == View::L2 || matches!(l.kind.as_str(), "LLDP" | "CDP")) {
                 continue;
             }
-            for (id, port, other, op) in [
-                (l.a, &l.port_a, l.b, &l.port_b),
-                (l.b, &l.port_b, l.a, &l.port_a),
-            ] {
+            for (id, port) in [(l.a, &l.port_a), (l.b, &l.port_b)] {
                 if port.is_empty() {
                     continue;
                 }
@@ -595,13 +430,6 @@ impl<'a> Builder<'a> {
                     l.conflicts
                         .push(format!("Sprzeczne przypisania portu {port}."));
                     l.confidence = Strength::Conflict
-                }
-                if design
-                    .get(&key)
-                    .is_some_and(|ps| !ps.contains(&(other, op.clone())))
-                {
-                    l.conflicts
-                        .push(format!("Port {port} • niezgodność z projektem."))
                 }
             }
         }
@@ -618,10 +446,31 @@ pub fn derive(base: Id, reg: &Register, local: &Local, at: Time) -> Topology {
     };
     b.assets();
     b.local(local);
-    b.observations();
     b.documents();
     b.switching();
     b.out.links.sort_by_key(|l| l.id);
     b.out.links.dedup_by_key(|l| l.id);
     b.out
+}
+pub fn date(s: &str) -> Option<Time> {
+    let d = time::Date::parse(s, time::macros::format_description!("[year]-[month]-[day]")).ok()?;
+    Some(d.midnight().assume_utc().unix_timestamp() * 1000)
+}
+pub fn evidence_reference(reg: &Register, r: &Record) -> bool {
+    let present = |s: &str| !s.trim().is_empty();
+    if present(r.get("evidence")) || present(r.get("reference")) {
+        return true;
+    }
+    r.refs.iter().any(|id| {
+        *id != r.id
+            && (reg.files.get(id).is_some_and(|f| {
+                present(&f.description)
+                    && ((f.bytes > 0 && f.digest.len() == 64) || present(&f.external))
+            }) || reg.records.get(id).is_some_and(|d| {
+                d.section == "document"
+                    && d.approved
+                    && d.get("withdrawn").trim().is_empty()
+                    && present(d.get("reference"))
+            }))
+    })
 }

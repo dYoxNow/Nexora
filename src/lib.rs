@@ -5,19 +5,13 @@ pub mod sources;
 #[allow(unsafe_code)]
 pub mod system;
 
-pub mod audit;
 pub mod baseline;
-pub mod batch;
-pub mod catalog;
 pub mod classify;
 pub mod correlate;
-pub mod demo;
 pub mod model;
 pub mod notices;
 pub mod reports;
 pub mod scan;
-pub mod storage;
 pub mod store;
 pub mod topology;
 pub mod ui;
-pub mod vpn;

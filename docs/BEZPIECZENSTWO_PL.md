@@ -1,5 +1,7 @@
 # Ochrona danych i granice zaufania
 
+> Dokument dotyczy archiwalnej wersji 1.x. Bieżące działanie opisuje [instrukcja 2.0](INSTRUKCJA_PL.md).
+
 Przegląd techniczny z 16 grudnia 2026 r. obejmuje aplikację Windows 1.0.0-rc.1 i format projektu 2. Kontrole programu pomagają ograniczyć ryzyko w pracach O&M. Zakres dostępu do dokumentacji, zarządzanie stanowiskiem, retencja i przekazywanie haseł leżą po stronie organizacji.
 
 ## Przed zebraniem danych

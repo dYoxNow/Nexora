@@ -33,7 +33,7 @@ impl GroupBy {
             Self::Site => ("Obiekt", "Site"),
             Self::Station => ("Stacja", "Station"),
             Self::Cabinet => ("Szafa", "Cabinet"),
-            Self::Domain => ("Domena", "Domain"),
+            Self::Domain => ("Segment", "Segment"),
             Self::Zone => ("Strefa", "Zone"),
         };
         if en { eng } else { pl }
@@ -47,15 +47,8 @@ pub struct Groups {
     pub bundles: IdMap<Vec<usize>>,
     pub inside: IdMap<Vec<usize>>,
 }
-fn group_name(
-    node: &Node,
-    reg: &Register,
-    by: GroupBy,
-    en: bool,
-    large: bool,
-) -> Option<(String, String)> {
+fn group_name(node: &Node, reg: &Register, by: GroupBy, large: bool) -> Option<(String, String)> {
     let v = |key| reg.asset(node.id).map_or("", |a| a.value(key)).trim();
-    let role = crate::catalog::role_label(&node.role, en);
     let grouping = match by {
         GroupBy::Auto if !large || node.role == "Windows" => return None,
         GroupBy::Auto if !v("station").is_empty() => GroupBy::Station,
@@ -68,7 +61,7 @@ fn group_name(
         GroupBy::Cabinet => (vec![v("site"), v("station"), v("cabinet")], v("cabinet")),
         GroupBy::Domain => (vec![node.domain.as_str()], node.domain.as_str()),
         GroupBy::Zone => (vec![node.zone.as_str()], node.zone.as_str()),
-        GroupBy::Role => (vec![node.role.as_str()], role),
+        GroupBy::Role => (vec![node.role.as_str()], node.role.as_str()),
         _ => return None,
     };
     if caption.is_empty() {
@@ -88,7 +81,7 @@ pub fn aggregate(
     let mut groups = Groups::default();
     let mut keys: IdMap<(String, Vec<Id>)> = IdMap::new();
     for (&id, node) in &source.nodes {
-        if let Some((key, title)) = group_name(node, reg, by, en, source.nodes.len() >= 24) {
+        if let Some((key, title)) = group_name(node, reg, by, source.nodes.len() >= 24) {
             let bucket = stable(scope, &format!("group/{key}"));
             keys.entry(bucket).or_insert((title, vec![])).1.push(id)
         }
