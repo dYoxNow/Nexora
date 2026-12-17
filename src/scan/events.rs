@@ -76,6 +76,11 @@ pub enum ScanEvent {
         source: Source,
         at: i64,
     },
+    Egress {
+        station: IpAddr,
+        report: super::egress::Report,
+        at: i64,
+    },
     Switch {
         ip: IpAddr,
         records: Vec<crate::domain::Record>,
@@ -219,6 +224,30 @@ impl Recorder {
                 }
             }
             ScanEvent::Warning { ip, warning } => self.warnings.push((*ip, warning.clone())),
+            ScanEvent::Egress {
+                station,
+                report,
+                at,
+            } => {
+                let known = self.hosts.contains_key(station);
+                let host_id = self.host(*station, *at);
+                if !known {
+                    self.scan.observations.push(Observation {
+                        host_id,
+                        source: Source::Windows,
+                        key: ObservationKey::Ip,
+                        value: station.to_string(),
+                        at: *at,
+                    });
+                }
+                self.scan.observations.push(Observation {
+                    host_id,
+                    source: Source::Tcp,
+                    key: ObservationKey::Egress,
+                    value: report.value(),
+                    at: *at,
+                });
+            }
             ScanEvent::Switch { ip, records, at } => {
                 self.host(*ip, *at);
                 for r in records {

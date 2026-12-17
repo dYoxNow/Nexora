@@ -613,3 +613,44 @@ fn no_switch_walk_without_the_bridge_bit() {
             .any(|e| matches!(e, ScanEvent::Switch { .. }))
     );
 }
+
+#[test]
+fn egress_test_runs_only_when_asked_and_is_kept_on_the_station() {
+    let quiet = run(
+        FakeNet::lab(),
+        &plan(Profile::OtSafe, &["192.0.2.0/27"], &[80]),
+    );
+    assert!(
+        !quiet
+            .net
+            .packets()
+            .iter()
+            .any(|p| p.target == ip([1, 1, 1, 1]) || p.target == ip([9, 9, 9, 9]))
+    );
+    let mut net = FakeNet::lab();
+    let mut web = crate::scan::fake::FakeHost::default();
+    web.ports.insert(443, PortState::Open);
+    net.hosts.insert(ip([1, 1, 1, 1]), web);
+    let p = ScanPlan {
+        egress: true,
+        ..plan(Profile::OtSafe, &["192.0.2.0/27"], &[80])
+    };
+    let r = run(net, &p);
+    let report = r
+        .events
+        .iter()
+        .find_map(|e| match e {
+            ScanEvent::Egress { report, .. } => Some(report.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(report.line(), "Wyjście: jest");
+    let scan = record(&r.events);
+    assert!(
+        scan.observations.iter().any(|o| {
+            o.key == crate::model::ObservationKey::Egress && o.value.starts_with("jest")
+        })
+    );
+    let packets = r.net.packets();
+    assert!(peak(&packets) <= 20, "peak {}", peak(&packets));
+}

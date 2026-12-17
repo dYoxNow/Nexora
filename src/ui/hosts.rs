@@ -784,5 +784,6 @@ fn key_label(key: ObservationKey) -> &'static str {
         RoutedVia => "Za bramą",
         Segment => "Segment",
         Protocol => "Protokół",
+        Egress => "Wyjście",
     }
 }

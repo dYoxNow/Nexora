@@ -108,6 +108,7 @@ pub enum ObservationKey {
     Prefix,
     Gateway,
     Protocol,
+    Egress,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
