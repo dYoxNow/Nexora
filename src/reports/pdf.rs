@@ -1,6 +1,7 @@
-use super::{BOLD, Op, Page, REGULAR, UNIFONT_ZLIB, typeface::font};
-use anyhow::{Result, ensure};
+use super::{BOLD, Op, Page, REGULAR, UNIFONT_ZLIB, image::Image, typeface::font};
+use anyhow::{Context, Result, ensure};
 use flate2::{Compression, write::ZlibEncoder};
+use std::sync::Arc;
 use std::{collections::BTreeMap, fmt::Write as _, io::Write as _, sync::OnceLock};
 
 fn zip(b: &[u8]) -> Result<Vec<u8>> {
@@ -33,6 +34,12 @@ impl Writer {
             bytes.len()
         )
         .unwrap();
+        self.out.extend_from_slice(bytes);
+        self.out.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+    fn raw_stream(&mut self, id: usize, fields: &str, bytes: &[u8]) {
+        self.start(id);
+        writeln!(self.out, "<< /Length {} {fields} >>\nstream", bytes.len()).unwrap();
         self.out.extend_from_slice(bytes);
         self.out.extend_from_slice(b"\nendstream\nendobj\n");
     }
@@ -116,7 +123,7 @@ fn color(rgb: [u8; 3]) -> String {
     let [r, g, b] = rgb.map(|n| n as f32 / 255.);
     format!("{r:.4} {g:.4} {b:.4}")
 }
-fn content(page: &Page, fonts: &mut [Cids; 3]) -> Result<Vec<u8>> {
+fn content(page: &Page, fonts: &mut [Cids; 3], images: &[*const Image]) -> Result<Vec<u8>> {
     let mut out = String::new();
     let h = page.height;
     for op in &page.ops {
@@ -177,9 +184,61 @@ fn content(page: &Page, fonts: &mut [Cids; 3]) -> Result<Vec<u8>> {
                 h - y,
                 h - v
             )?,
+            Op::Image {
+                xy: [x, y],
+                wh: [w, z],
+                image,
+            } => {
+                let k = images
+                    .iter()
+                    .position(|p| std::ptr::eq(*p, Arc::as_ptr(image)))
+                    .context("Brak obrazu PDF")?;
+                writeln!(
+                    out,
+                    "q {w:.2} 0 0 {z:.2} {x:.2} {:.2} cm /Im{k} Do Q",
+                    h - y - z
+                )?
+            }
         }
     }
     zip(out.as_bytes())
+}
+fn write_image(w: &mut Writer, n: usize, image: &Image) -> Result<()> {
+    match image {
+        Image::Jpeg {
+            w: x,
+            h: y,
+            components,
+            bytes,
+        } => {
+            let space = match components {
+                1 => "/DeviceGray",
+                4 => "/DeviceCMYK /Decode [1 0 1 0 1 0 1 0]",
+                _ => "/DeviceRGB",
+            };
+            w.raw_stream(n, &format!("/Type /XObject /Subtype /Image /Width {x} /Height {y} /ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode"), bytes);
+            // Obiekt maski nie jest potrzebny, ale numer musi istnieć.
+            w.object(n + 1, "null");
+        }
+        Image::Raw {
+            w: x,
+            h: y,
+            rgb,
+            alpha,
+        } => {
+            let mask = if alpha.is_some() {
+                format!(" /SMask {} 0 R", n + 1)
+            } else {
+                String::new()
+            };
+            w.stream(n, &format!("/Type /XObject /Subtype /Image /Width {x} /Height {y} /ColorSpace /DeviceRGB /BitsPerComponent 8{mask}"), &zip(rgb)?);
+            match alpha {
+                Some(a) => w.stream(n + 1, &format!("/Type /XObject /Subtype /Image /Width {x} /Height {y} /ColorSpace /DeviceGray /BitsPerComponent 8"), &zip(a)?),
+                None => w.object(n + 1, "null"),
+            }
+        }
+    }
+    Ok(())
 }
 pub fn pdf(pages: &[Page]) -> Result<Vec<u8>> {
     ensure!(
@@ -203,6 +262,23 @@ pub fn pdf(pages: &[Page]) -> Result<Vec<u8>> {
     );
     let mut fonts = [Cids::new(), Cids::new(), Cids::new()];
     let alternate = base + pages.len() * 2;
+    let uses_fallback = pages
+        .iter()
+        .flat_map(|p| &p.ops)
+        .any(|op| matches!(op, Op::Text { fallback: true, s, .. } if !s.is_empty()));
+    // Obrazy (logo) po czcionkach; każdy obraz zapisany raz, nawet gdy jest na wielu stronach.
+    let mut images: Vec<*const Image> = Vec::new();
+    let mut owned: Vec<Arc<Image>> = Vec::new();
+    for op in pages.iter().flat_map(|p| &p.ops) {
+        if let Op::Image { image, .. } = op
+            && !images.contains(&Arc::as_ptr(image))
+        {
+            images.push(Arc::as_ptr(image));
+            owned.push(Arc::clone(image));
+        }
+    }
+    let first_image = alternate + if uses_fallback { 6 } else { 0 };
+    let image_id = |k: usize| first_image + k * 2;
     for (i, p) in pages.iter().enumerate() {
         let n = base + i * 2;
         let extra = if p
@@ -214,8 +290,17 @@ pub fn pdf(pages: &[Page]) -> Result<Vec<u8>> {
         } else {
             String::new()
         };
-        w.object(n,&format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << /Font << /F0 3 0 R /F1 9 0 R{extra} >> >> /Contents {} 0 R >>",p.width,p.height,n+1));
-        w.stream(n + 1, "", &content(p, &mut fonts)?);
+        let xobjects = if images.is_empty() {
+            String::new()
+        } else {
+            let list = (0..images.len())
+                .map(|k| format!("/Im{k} {} 0 R", image_id(k)))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!(" /XObject << {list} >>")
+        };
+        w.object(n,&format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << /Font << /F0 3 0 R /F1 9 0 R{extra} >>{xobjects} >> /Contents {} 0 R >>",p.width,p.height,n+1));
+        w.stream(n + 1, "", &content(p, &mut fonts, &images)?);
         ensure!(
             w.out.len() < 256 * 1024 * 1024,
             "Przekroczono limit dokumentu PDF."
@@ -223,8 +308,11 @@ pub fn pdf(pages: &[Page]) -> Result<Vec<u8>> {
     }
     encode_font(&mut w, 3, 0, &fonts[0])?;
     encode_font(&mut w, 9, 1, &fonts[1])?;
-    if !fonts[2].is_empty() {
+    if uses_fallback {
         encode_font(&mut w, alternate, 2, &fonts[2])?;
+    }
+    for (k, image) in owned.iter().enumerate() {
+        write_image(&mut w, image_id(k), image)?;
     }
     ensure!(
         w.out.len() < 256 * 1024 * 1024,

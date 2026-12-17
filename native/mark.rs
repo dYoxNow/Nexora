@@ -1,24 +1,24 @@
+// Znak Nexora Scan: biały sześciokąt z ciemnym plusem na czarnym, zaokrąglonym kwadracie.
+// Współrzędne w siatce 32×32; ten sam plik rysuje ikonę .exe (build.rs) i ikonę okna.
+const BACK: [u32; 3] = [12, 12, 14];
+const FACE: [u32; 3] = [245, 245, 247];
+
 fn color(x: f32, y: f32) -> Option<[u32; 3]> {
     if (x - x.clamp(9., 23.)).hypot(y - y.clamp(9., 23.)) > 9. {
         return None;
     }
-    let mut c = [35, 91, 224];
-    if (6.0..11.).contains(&x) && y >= 9. - 0.6 * (x - 6.) && y < 26. - 0.6 * (x - 6.) {
-        c = [192, 225, 255]
+    let (dx, dy) = ((x - 16.).abs(), (y - 16.).abs());
+    // Sześciokąt z wierzchołkami po lewej i prawej stronie, promień 11.
+    let r = 11.;
+    let s3 = 3f32.sqrt();
+    let hexagon = dy <= r * s3 / 2. && s3 * dx + dy <= s3 * r;
+    if !hexagon {
+        return Some(BACK);
     }
-    if (21.0..26.).contains(&x) && y >= 9. - 0.6 * (x - 21.) && y < 26. - 0.6 * (x - 21.) {
-        c = [128, 217, 253]
-    }
-    if (6.0..26.).contains(&x)
-        && y >= 9. - 0.6 * (x - 6.)
-        && y < 26. - 0.6 * (x - 21.)
-        && y >= 6. + (x - 11.) * 17. / 15.
-        && y < 9. + (x - 6.) * 17. / 15.
-    {
-        c = [255, 255, 255]
-    }
-    Some(c)
+    let plus = (dx <= 1.6 && dy <= 6.) || (dy <= 1.6 && dx <= 6.);
+    Some(if plus { BACK } else { FACE })
 }
+
 pub fn rgba(w: usize) -> Vec<u8> {
     let mut data = Vec::with_capacity(w * w * 4);
     let at = |n: usize, d: usize| ((n * 4 + d) as f32 + 0.5) * 8. / w as f32;

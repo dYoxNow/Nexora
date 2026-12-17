@@ -165,9 +165,27 @@ pub struct Host {
     pub role: String,
     pub location: String,
     pub note: String,
+    /// Wartości wpisane ręcznie po skanie; mają pierwszeństwo przed wykrytymi.
+    #[serde(default)]
+    pub vendor: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub firmware: String,
 }
 
 impl Host {
+    /// Ręczna wartość producenta, modelu lub firmware, jeśli ją wpisano.
+    pub fn manual(&self, key: ObservationKey) -> Option<&str> {
+        let v = match key {
+            ObservationKey::Vendor => &self.vendor,
+            ObservationKey::Model => &self.model,
+            ObservationKey::Firmware => &self.firmware,
+            _ => return None,
+        };
+        (!v.trim().is_empty()).then_some(v.trim())
+    }
+
     pub fn new(id: Uuid, seen: i64) -> Self {
         Self {
             id,
@@ -179,6 +197,9 @@ impl Host {
             role: String::new(),
             location: String::new(),
             note: String::new(),
+            vendor: String::new(),
+            model: String::new(),
+            firmware: String::new(),
         }
     }
 }

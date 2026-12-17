@@ -40,6 +40,11 @@ pub enum Op {
         wh: [f32; 2],
         rgb: [u8; 3],
     },
+    Image {
+        xy: [f32; 2],
+        wh: [f32; 2],
+        image: std::sync::Arc<super::image::Image>,
+    },
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Page {
@@ -102,7 +107,13 @@ pub fn wrap(s: &str, max: f32, pt: f32, bold: bool) -> Vec<String> {
         let mut line = String::new();
         let mut size = 0.;
         let blank = advance(' ', bold);
-        for word in paragraph.split_whitespace() {
+        // Twarda spacja (U+00A0) łączy słowa, których nie wolno rozdzielić, np. „Model: X”.
+        for word in paragraph.split(|c: char| c.is_whitespace() && c != '\u{a0}') {
+            if word.is_empty() {
+                continue;
+            }
+            let word = &word.replace('\u{a0}', " ");
+            let word = word.as_str();
             let w = width(word, 1., bold);
             if !line.is_empty() && size + blank + w > max {
                 out.push(std::mem::take(&mut line));
@@ -173,6 +184,20 @@ impl Page {
     }
     pub fn rect(&mut self, xy: [f32; 2], wh: [f32; 2], rgb: [u8; 3]) {
         self.ops.push(Op::Box { xy, wh, rgb })
+    }
+    pub fn image(
+        &mut self,
+        xy: [f32; 2],
+        wh: [f32; 2],
+        image: std::sync::Arc<super::image::Image>,
+    ) {
+        self.ops.push(Op::Image { xy, wh, image })
+    }
+    /// Tekst wyśrodkowany poziomo na stronie.
+    pub fn center(&mut self, y: f32, pt: f32, bold: bool, rgb: [u8; 3], s: impl Into<String>) {
+        let s = s.into();
+        let x = (self.width - width(&s, pt, bold)) / 2.;
+        self.text([x, y], pt, bold, rgb, s)
     }
     pub fn contains(&self, search: &str) -> bool {
         let query = search

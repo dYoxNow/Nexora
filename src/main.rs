@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use anyhow::{Context, Result, ensure};
-use nexora::system;
+use nexora_scan::system;
 use std::path::{Path, PathBuf};
 fn main() -> Result<()> {
-    nexora::domain::offset();
+    nexora_scan::domain::offset();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args
         .first()
@@ -29,7 +29,7 @@ fn main() -> Result<()> {
         if args[0] == "--verify-runtime" {
             return runtime_check(path);
         }
-        return nexora::notices::Notices::read()?.write_to(path);
+        return nexora_scan::notices::Notices::read()?.write_to(path);
     }
     let file = match &args[..] {
         [] => None,
@@ -43,7 +43,7 @@ fn main() -> Result<()> {
         [open, path] if open == "--open" => Some(PathBuf::from(path)),
         _ => anyhow::bail!("Nieznany parametr."),
     };
-    let result = nexora::ui::run(file);
+    let result = nexora_scan::ui::run(file);
     if result.is_err() {
         system::startup_message();
     }

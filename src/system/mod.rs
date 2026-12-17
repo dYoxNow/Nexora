@@ -57,6 +57,42 @@ pub(crate) fn check_local_input(path: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+/// Folder „Dokumenty” bieżącego użytkownika, z uwzględnieniem przekierowania (np. OneDrive)
+/// i nazwy wyświetlanej w języku systemu.
+pub fn documents_dir() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+    };
+    let mut raw: windows_sys::core::PWSTR = ptr::null_mut();
+    let hr = unsafe {
+        SHGetKnownFolderPath(
+            &FOLDERID_Documents,
+            KF_FLAG_DEFAULT as u32,
+            ptr::null_mut(),
+            &mut raw,
+        )
+    };
+    if raw.is_null() {
+        return None;
+    }
+    let path = if hr >= 0 {
+        let mut len = 0;
+        while unsafe { *raw.add(len) } != 0 {
+            len += 1;
+        }
+        let wide = unsafe { std::slice::from_raw_parts(raw, len) };
+        Some(std::path::PathBuf::from(std::ffi::OsString::from_wide(
+            wide,
+        )))
+    } else {
+        None
+    };
+    unsafe { CoTaskMemFree(raw.cast_const().cast::<core::ffi::c_void>()) };
+    path.filter(|p| p.is_absolute())
+}
+
 pub fn utc_offset_seconds() -> i32 {
     use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
     let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
@@ -73,9 +109,9 @@ pub fn startup_message() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     let body = wide(concat!(
         "Nie udało się otworzyć okna Nexory. Sprawdź dostęp do profilu Windows, sterownik grafiki oraz sumę SHA-256 aplikacji. Projekt nie został otwarty.\r\n\r\n",
-        "Nexora could not open a window. Check access to your Windows profile, the graphics driver and the application SHA-256 digest. The project was not opened."
+        "Nexora Scan could not open a window. Check access to your Windows profile, the graphics driver and the application SHA-256 digest. The project was not opened."
     ));
-    let title = wide("Nexora");
+    let title = wide("Nexora Scan");
     unsafe {
         MessageBoxW(
             ptr::null_mut(),

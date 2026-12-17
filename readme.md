@@ -1,6 +1,6 @@
-# Nexora 2.0
+# Nexora Scan 2.1
 
-Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami, a kolejne przeglądy porównuje ze sobą i ze wzorcem obiektu. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
+Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami i porównuje kolejne przeglądy ze sobą. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
 
 ## Wymagania
 
@@ -10,9 +10,9 @@ Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiekta
 
 ## Uruchomienie
 
-1. Rozpakuj `Nexora-Portable.zip` do lokalnego folderu i porównaj sumę `Nexora.exe` z plikiem `SHA256SUMS.txt`.
-2. Uruchom `Nexora.exe`. W widoku **Skan** wybierz kartę sieciową, sprawdź zakres i profil, a potem naciśnij **Skanuj** (F5).
-3. Wyniki zobaczysz w widokach **Hosty**, **Mapa** i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
+1. Rozpakuj `nexora-scan-portable.zip` do lokalnego folderu i porównaj sumę `nexora-scan.exe` z plikiem `SHA256SUMS.txt`.
+2. Uruchom `nexora-scan.exe`. Wpisz nazwę obiektu w górnym pasku, w widoku **Skan** wybierz kartę sieciową, zakres i profil (OT, IT albo Własny), a potem naciśnij **Skanuj** (F5). Terminal w widoku Skan pokazuje na żywo każdą wykonywaną komendę.
+3. Wyniki zobaczysz w widokach **Sieć** (hosty i połączenia L2) i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
 
 Pełny opis pracy z programem znajduje się w [instrukcji](docs/instrukcja.md).
 
@@ -31,11 +31,11 @@ Każdy pakiet przechodzi przez ogranicznik tempa:
 
 | Profil | Pakiety na sekundę | Hosty naraz | Połączenia na host |
 |---|---|---|---|
-| OT bezpieczny (domyślny) | 20 | 4 | 1 |
-| IT standard | 200 | 32 | 4 |
-| Tylko pasywnie | 0 | 0 | 0 |
+| OT (domyślny) | 20 | 4 | 1 |
+| IT | 200 | 32 | 4 |
+| Własny | 20, 200 albo 0 (pasywnie) | 4, 32 albo 0 | 1, 4 albo 0 |
 
-Esc zatrzymuje skan w ciągu sekundy. Odłączenie kabla przerywa skan bez przełączania na inną kartę. Zakres jest ograniczony do 65 536 adresów.
+Esc zatrzymuje skan w ciągu sekundy. Odłączenie kabla przerywa skan bez przełączania na inną kartę. Zakres ponad 1024 adresy wyświetla ostrzeżenie, a górny limit to 65 536 adresów.
 
 ## Bezpieczeństwo danych
 
@@ -61,6 +61,6 @@ cargo build --release --locked
 
 ## Licencja
 
-Copyright 2026 dYoxNow. Nexora jest udostępniana na licencji [Apache License 2.0](LICENSE). Program jest dostarczany „tak jak jest”, bez żadnych gwarancji, a odpowiedzialność za skanowanie sieci spoczywa na osobie, która je uruchamia.
+Copyright 2026 dYoxNow. Nexora Scan jest udostępniana na licencji [Apache License 2.0](LICENSE). Program jest dostarczany „tak jak jest”, bez żadnych gwarancji, a odpowiedzialność za skanowanie sieci spoczywa na osobie, która je uruchamia.
 
 Archiwum przenośne zawiera wykaz składników `SBOM.cdx.json`, informacje o pochodzeniu `THIRD_PARTY_NOTICES.txt` oraz teksty licencji w folderze `LICENSES/`. Te same teksty można zapisać z **Ustawień** programu.

@@ -1,4 +1,4 @@
-use nexora::sources::capture::*;
+use nexora_scan::sources::capture::*;
 use std::collections::BTreeSet;
 fn ethernet(kind: u16, body: &[u8]) -> Vec<u8> {
     let mut f = vec![255; 6];
@@ -214,7 +214,7 @@ fn ng() -> Vec<u8> {
 }
 #[test]
 fn offline_capture_keeps_neighbors_but_never_payloads() {
-    use nexora::{model::LinkKind, sources::offline::parse};
+    use nexora_scan::{model::LinkKind, sources::offline::parse};
     let stop = Default::default();
     let mut cdp = vec![0xaa, 0xaa, 3, 0, 0, 12, 32, 0, 2, 120, 0, 0];
     cdp.extend([0, 1, 0, 6, b'S', b'1', 0, 3, 0, 6, b'P', b'9']);
@@ -284,8 +284,8 @@ fn metadata_only() {
         .remove(0);
     assert_eq!((s.requests, s.replies, s.ns, s.na), (1, 1, 0, 1));
     assert_eq!(s.vlan, BTreeSet::from([25]));
-    let scan =
-        nexora::sources::offline::parse("lab.pcap", &bytes, "arp", &Default::default()).unwrap();
+    let scan = nexora_scan::sources::offline::parse("lab.pcap", &bytes, "arp", &Default::default())
+        .unwrap();
     let txt = serde_json::to_string(&scan).unwrap();
     assert!(!txt.contains("canary-dns") && !txt.contains("canary-payload"));
     assert!(txt.contains("IEC 61850 GOOSE") && txt.contains("192.0.2.7"));

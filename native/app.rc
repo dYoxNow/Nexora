@@ -13,11 +13,11 @@ BEGIN
  BEGIN
   BLOCK "041504B0"
   BEGIN
-   VALUE "FileDescription", "Nexora Portable\0"
+   VALUE "FileDescription", "Nexora Scan Portable\0"
    VALUE "FileVersion", "@VERSION@\0"
-   VALUE "InternalName", "Nexora\0"
-   VALUE "OriginalFilename", "Nexora.exe\0"
-   VALUE "ProductName", "Nexora\0"
+   VALUE "InternalName", "nexora-scan\0"
+   VALUE "OriginalFilename", "nexora-scan.exe\0"
+   VALUE "ProductName", "Nexora Scan\0"
    VALUE "ProductVersion", "@VERSION@\0"
   END
  END

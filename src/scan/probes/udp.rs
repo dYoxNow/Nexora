@@ -486,7 +486,7 @@ pub fn wsd_parse(r: &[u8]) -> Option<Found> {
 }
 
 pub fn ssdp_search() -> Vec<u8> {
-    b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\nUSER-AGENT: Nexora\r\n\r\n".to_vec()
+    b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\nUSER-AGENT: NexoraScan\r\n\r\n".to_vec()
 }
 
 pub fn ssdp_parse(r: &[u8]) -> Option<Found> {

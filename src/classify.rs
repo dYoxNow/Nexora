@@ -241,6 +241,9 @@ impl Review {
                 h.role.clone_from(&old.role);
                 h.note.clone_from(&old.note);
                 h.location.clone_from(&old.location);
+                h.vendor.clone_from(&old.vendor);
+                h.model.clone_from(&old.model);
+                h.firmware.clone_from(&old.firmware);
                 h.first_seen = old.first_seen.min(h.first_seen);
             }
             h.last_seen = e

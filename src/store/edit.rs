@@ -20,6 +20,27 @@ impl Store {
             )? == 1,
             "Host nie istnieje."
         );
+        super::save_manual(&self.db, std::slice::from_ref(host))
+    }
+
+    pub fn set_site(&mut self, site: &str) -> Result<()> {
+        self.set_meta("site", site.trim())
+    }
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .db
+            .query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_meta(&mut self, key: &str, value: &str) -> Result<()> {
+        self.ensure_writable()?;
+        self.db.execute(
+            "INSERT INTO meta(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value],
+        )?;
         Ok(())
     }
 

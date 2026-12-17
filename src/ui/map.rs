@@ -1,198 +1,116 @@
 use super::*;
 use crate::{
     model::Confidence,
-    topology::offline::{NO_L2, NO_SNMP_L2, confidence, relation},
+    topology::offline::{confidence, relation},
 };
 
 impl App {
-    pub(super) fn map_panel(&mut self, ui: &mut Ui) {
+    pub(super) fn relations(&mut self, ui: &mut Ui, width: f32, height: f32) {
         let p = self.p;
-        ui.horizontal(|ui| {
-            ui.label(Text::new("Mapa").font(bold(24.)));
-            ui.add_space(12.);
-            let mut view = self.view;
-            let l2 = !self.map.links.is_empty();
-            if l2 {
-                theme::segmented(
-                    &p,
-                    ui,
-                    &mut view,
-                    &[(View::L3, "L3  Podsieci"), (View::L2, "L2  Połączenia")],
-                    280.,
-                );
-            } else {
-                theme::segmented(&p, ui, &mut view, &[(View::L3, "L3  Podsieci")], 140.);
-            }
-            self.view = view;
-            if self.view == View::L2 {
-                ui.add_space(8.);
-                let mut layout = self.layout;
-                theme::segmented(
-                    &p,
-                    ui,
-                    &mut layout,
-                    &[(Layout::Layered, "Warstwowy"), (Layout::Manual, "Ręczny")],
-                    220.,
-                );
-                self.layout = layout;
-                if ui.add(ghost(&p, "Przywróć układ")).clicked() {
-                    self.pins.clear();
-                }
-            }
-        });
-        ui.add_space(6.);
-        if self.map.links.is_empty() {
-            let scanned = self
-                .project
-                .reviews
-                .get(self.current)
-                .is_some_and(|r| r.scan.status != crate::model::ScanStatus::Import);
-            let note = if scanned { NO_SNMP_L2 } else { NO_L2 };
-            ui.label(Text::new(note).color(p.muted));
-            self.view = View::L3;
-        }
         let by_id = self
             .rows
             .iter()
             .map(|r| (r.h.id, r))
             .collect::<BTreeMap<_, _>>();
-        if self.view == View::L3 {
-            ui.horizontal_wrapped(|ui| {
-                for c in HostClass::ALL {
-                    let (r, _) = ui.allocate_exact_size(vec2(10., 16.), egui::Sense::hover());
-                    ui.painter().circle_filled(r.center(), 4.5, p.class(c));
-                    ui.label(Text::new(c.label_pl()).size(12.5).color(p.muted));
-                    ui.add_space(6.);
-                }
-                ui.label(
-                    Text::new("·  Grupowanie według podsieci, bez rysowania kabli")
-                        .size(12.5)
-                        .color(p.muted),
-                );
-            });
-            ui.add_space(8.);
-            ScrollArea::vertical().id_salt("l3").show(ui, |ui| {
-                let width = ui.available_width();
-                for group in &self.map.groups {
-                    let gateway = group
-                        .gateways
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    card(&p).inner_margin(Margin::same(16)).show(ui, |ui| {
-                        ui.set_width(width - 34.);
+        let mut pick = None;
+        card(&p).inner_margin(Margin::same(12)).show(ui, |ui| {
+            ui.set_width(width - 26.);
+            ui.set_min_height(height - 26.);
+            theme::heading(&p, ui, "Połączenia");
+            ui.label(
+                Text::new("FDB pokazuje widoczność przez port, nie kabel.")
+                    .size(12.)
+                    .color(p.muted),
+            );
+            ui.add_space(6.);
+            ScrollArea::vertical()
+                .id_salt("relations")
+                .auto_shrink([false, false])
+                .show_rows(ui, 46., self.map.links.len(), |ui, range| {
+                    for n in range {
+                        let link = &self.map.links[n];
+                        let color = match link.confidence {
+                            Confidence::Confirmed => p.good,
+                            Confidence::Probable => p.warn,
+                            Confidence::Undetermined => p.muted,
+                        };
                         ui.horizontal(|ui| {
-                            ui.label(
-                                Text::new(&group.subnet)
-                                    .monospace()
-                                    .font(bold(15.))
-                                    .color(p.text),
-                            );
-                            theme::pill(
-                                ui,
-                                &format!("{} hostów", group.hosts.len()),
-                                p.accent,
-                                p.accent.gamma_multiply(0.15),
-                            );
-                            if !gateway.is_empty() {
-                                ui.label(
-                                    Text::new(format!("◇  brama {gateway}"))
-                                        .monospace()
-                                        .size(12.5)
-                                        .color(p.muted),
-                                );
-                            }
-                        });
-                        ui.add_space(6.);
-                        let mut ids = group
-                            .hosts
-                            .iter()
-                            .filter(|id| by_id.contains_key(id))
-                            .collect::<Vec<_>>();
-                        ids.sort_by_key(|id| by_id[id].address);
-                        let inner = ui.available_width();
-                        let per = ((inner + 8.) / 208.).floor().max(1.) as usize;
-                        let tile = ((inner - 8. * (per as f32 - 1.)) / per as f32).floor();
-                        for chunk in ids.chunks(per) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.;
-                                for id in chunk {
-                                    let row = by_id[id];
-                                    let (rect, resp) = ui
-                                        .allocate_exact_size(vec2(tile, 52.), egui::Sense::click());
-                                    let color = p.class(row.h.class);
-                                    let selected =
-                                        self.draft.as_ref().is_some_and(|h| h.id == row.h.id);
-                                    ui.painter().rect(
-                                        rect,
-                                        10.,
-                                        if resp.hovered() || selected {
-                                            p.raised
-                                        } else {
-                                            p.surface
-                                        },
-                                        Stroke::new(1., if selected { p.accent } else { p.border }),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    ui.painter().rect_filled(
-                                        egui::Rect::from_min_size(
-                                            rect.left_top() + vec2(0., 8.),
-                                            vec2(3., 36.),
-                                        ),
-                                        2.,
-                                        color,
-                                    );
-                                    ui.painter().text(
-                                        rect.left_top() + vec2(14., 16.),
-                                        egui::Align2::LEFT_CENTER,
-                                        table_known(&row.fields[1]),
-                                        FontId::monospace(13.),
-                                        p.text,
-                                    );
-                                    let name = if row.fields[5].is_empty() {
-                                        row.fields[3].clone()
-                                    } else {
-                                        row.fields[5].clone()
-                                    };
-                                    ui.painter().with_clip_rect(rect.shrink(4.)).text(
-                                        rect.left_top() + vec2(14., 36.),
-                                        egui::Align2::LEFT_CENTER,
-                                        name,
-                                        FontId::proportional(12.5),
-                                        p.muted,
-                                    );
-                                    ui.painter().text(
-                                        rect.right_top() + vec2(-12., 16.),
-                                        egui::Align2::RIGHT_CENTER,
-                                        row.h.class.label_pl(),
-                                        bold(11.),
-                                        color,
-                                    );
-                                    let resp = resp
-                                        .on_hover_text(&row.tooltip)
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
-                                    if resp.clicked() {
-                                        self.draft = Some(row.h.clone());
+                            let (r, _) =
+                                ui.allocate_exact_size(vec2(4., 38.), egui::Sense::hover());
+                            ui.painter().rect_filled(r, 2., color);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.;
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.;
+                                    for (k, id) in
+                                        [link.a_host, link.b_host].into_iter().enumerate()
+                                    {
+                                        if k == 1 {
+                                            ui.label(Text::new("↔").color(p.muted));
+                                        }
+                                        if let Some(row) = by_id.get(&id) {
+                                            let name = if row.fields[5].is_empty() {
+                                                table_known(&row.fields[1])
+                                            } else {
+                                                &row.fields[5]
+                                            };
+                                            if ui.link(Text::new(name).size(13.)).clicked() {
+                                                pick = Some(row.h.clone());
+                                            }
+                                        }
                                     }
-                                }
+                                });
+                                ui.add(
+                                    egui::Label::new(
+                                        Text::new(format!(
+                                            "{}  ·  {}",
+                                            relation(link),
+                                            confidence(link.confidence)
+                                        ))
+                                        .size(12.)
+                                        .color(p.muted),
+                                    )
+                                    .truncate(),
+                                );
                             });
-                        }
-                    });
-                    ui.add_space(10.);
-                }
-            });
-            return;
+                        });
+                    }
+                });
+        });
+        if let Some(h) = pick {
+            self.draft = Some(h);
         }
+    }
+
+    /// Rysunek połączeń L2 między przełącznikami i hostami.
+    pub(super) fn l2(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let by_id = self
+            .rows
+            .iter()
+            .map(|r| (r.h.id, r))
+            .collect::<BTreeMap<_, _>>();
+        ui.horizontal_wrapped(|ui| {
+            let mut layout = self.layout;
+            theme::segmented(
+                &p,
+                ui,
+                &mut layout,
+                &[(Layout::Layered, "Warstwowy"), (Layout::Manual, "Ręczny")],
+                220.,
+            );
+            self.layout = layout;
+            if ui.add(ghost(&p, "Przywróć układ")).clicked() {
+                self.pins.clear();
+            }
+            ui.add_space(8.);
+            ui.colored_label(p.good, "━ potwierdzone");
+            ui.colored_label(p.warn, "┄ prawdopodobne");
+            ui.colored_label(p.muted, "··· nieustalone");
+        });
+        ui.add_space(8.);
         let probable = p.warn;
         let strong = p.good;
-        ui.horizontal_wrapped(|ui| {
-            ui.strong("Pewność");
-            ui.colored_label(strong, "━ Potwierdzone");
-            ui.colored_label(probable, "┄ Prawdopodobne");
-            ui.label("··· Nieustalone");
-            ui.label("FDB pokazuje widoczność przez port.");
-        });
         let mut points = self.map.placement(self.layout, &self.pins);
         let mut parents = Vec::new();
         for l in &self.map.links {
@@ -232,7 +150,7 @@ impl App {
         for [x, y] in points.values() {
             size = size.max(vec2(x + 196., y + 90.));
         }
-        let height = (ui.available_height() * 0.64).max(170.);
+        let height = ui.available_height().max(200.);
         ScrollArea::both()
             .id_salt("drawing")
             .max_height(height)
@@ -286,7 +204,7 @@ impl App {
                         node,
                         10.,
                         if response.hovered() { p.raised } else { p.card },
-                        Stroke::new(1.5, p.class(row.h.class)),
+                        Stroke::new(1.5, p.accent2),
                         egui::StrokeKind::Inside,
                     );
                     let title = if row.fields[5].is_empty() {
@@ -311,32 +229,6 @@ impl App {
                     response.on_hover_text(&row.tooltip);
                 }
             });
-        ui.separator();
-        ScrollArea::vertical().id_salt("relations").show_rows(
-            ui,
-            25.,
-            self.map.links.len(),
-            |ui, range| {
-                for n in range {
-                    let link = &self.map.links[n];
-                    ui.horizontal(|ui| {
-                        for id in [link.a_host, link.b_host] {
-                            let row = by_id[&id];
-                            let name = if row.fields[5].is_empty() {
-                                &row.fields[2]
-                            } else {
-                                &row.fields[5]
-                            };
-                            if ui.link(name).clicked() {
-                                self.draft = Some(row.h.clone());
-                            }
-                        }
-                        ui.monospace(relation(link));
-                        ui.label(confidence(link.confidence));
-                    });
-                }
-            },
-        );
     }
 }
 

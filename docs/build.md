@@ -1,4 +1,4 @@
-# Building and verifying Nexora Portable on Windows
+# Building and verifying Nexora Scan Portable on Windows
 
 Run these commands in the repository root. The program itself needs no Rust environment. The checks described below use developer tools. They are separate from the files delivered to an operator.
 
@@ -74,4 +74,4 @@ Use the output directory from `build.ps1`. Its `build.json` records the EXE, SBO
 ./scripts/package.ps1 -Build .work/review-dx -Output dist/review-dx
 ```
 
-The output contains `Nexora.exe`, `Nexora-Portable.zip` and `SHA256SUMS.txt`. The script reads back the two SHA-256 entries and checks them against the files on disk. The ZIP contains the executable, `LICENSES/`, `THIRD_PARTY_NOTICES.txt`, `SBOM.cdx.json`, `readme.md` and `docs/instrukcja.md`.
+The output contains `nexora-scan.exe`, `nexora-scan-portable.zip` and `SHA256SUMS.txt`. The script reads back the two SHA-256 entries and checks them against the files on disk. The ZIP contains the executable, `LICENSES/`, `THIRD_PARTY_NOTICES.txt`, `SBOM.cdx.json`, `readme.md` and `docs/instrukcja.md`.

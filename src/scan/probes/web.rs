@@ -12,7 +12,7 @@ fn host(t: &Target) -> String {
 
 pub fn get(t: &Target) -> Vec<u8> {
     format!(
-        "GET / HTTP/1.1\r\nHost: {}:{}\r\nUser-Agent: Nexora\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: {}:{}\r\nUser-Agent: NexoraScan\r\nAccept: */*\r\nConnection: close\r\n\r\n",
         host(t),
         t.port
     )
@@ -80,7 +80,7 @@ fn head_done(b: &[u8]) -> bool {
 
 pub fn rtsp(x: &mut dyn Exchange, t: &Target) -> Option<Found> {
     let request = format!(
-        "OPTIONS rtsp://{}:{}/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: Nexora\r\n\r\n",
+        "OPTIONS rtsp://{}:{}/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: NexoraScan\r\n\r\n",
         host(t),
         t.port
     );

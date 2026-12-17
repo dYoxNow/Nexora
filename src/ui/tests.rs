@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::HostClass;
 
 fn frame(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> usize {
     let mut output = ctx.run_ui(
@@ -28,15 +29,19 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     );
     for mode in [Mode::Dark, Mode::Light, Mode::Contrast] {
         app.set_mode(&ctx, mode);
-        for page in [0, 1, 2, 3, 2, 1] {
+        for page in [0, 1, 2, 1, 0] {
             app.page = page;
             for size in [vec2(1366., 768.), vec2(1040., 640.), vec2(1920., 1080.)] {
                 assert!(frame(&mut app, &ctx, size) > 0);
             }
-            if page == 2 {
-                app.view = View::L2;
+            if page == 1 {
+                app.view = if app.view == View::L3 {
+                    View::L2
+                } else {
+                    View::L3
+                };
             }
-            if page == 3 {
+            if page == 2 {
                 app.draft = Some(app.rows[0].h.clone());
             }
         }
@@ -83,4 +88,225 @@ fn port_lists_parse_ranges_and_reject_zero() {
     assert!(scan::parse_ports("90-80").is_err());
     assert!(scan::parse_ports("1-65535").is_err());
     assert!(scan::parse_ports("").unwrap().is_empty());
+}
+
+fn lab_card() -> Adapter {
+    Adapter {
+        guid: "LAB-GUID".into(),
+        luid: 7,
+        status: 1,
+        addresses_ok: true,
+        name: "Ethernet".into(),
+        ips: vec!["10.20.0.9/16".into()],
+        gateways: vec!["10.20.0.1".into()],
+        ..Adapter::default()
+    }
+}
+
+#[test]
+fn large_range_only_warns_and_keeps_hard_limits() {
+    let mut app = App {
+        cards: vec![lab_card()],
+        ..App::default()
+    };
+    app.range = "10.20.0.0/21".into();
+    assert!(app.can_scan().is_ok(), "{:?}", app.can_scan());
+    app.range = "10.20.0.0/16".into();
+    assert!(app.can_scan().is_ok());
+    app.range = "10.0.0.0/15".into();
+    assert!(app.can_scan().unwrap_err().contains("65 536"));
+    app.preset = scan::Preset::Custom;
+    app.profile = Profile::PassiveOnly;
+    app.range = "10.20.0.0/24".into();
+    assert!(app.can_scan().is_err());
+}
+
+#[test]
+fn presets_map_to_engine_profiles_and_settings_round_trip() {
+    let mut app = App {
+        cards: vec![lab_card()],
+        ..App::default()
+    };
+    app.range = "10.20.1.0/24".into();
+    app.preset = scan::Preset::Custom;
+    app.profile = Profile::ItStandard;
+    app.ports = "22, 502".into();
+    app.ot.modbus = true;
+    app.snmp = false;
+    let json = app.settings_json();
+    assert!(!json.contains("public"), "community must not be stored");
+    let mut other = App::default();
+    other.restore_settings(&json);
+    assert_eq!(other.range, "10.20.1.0/24");
+    assert_eq!(other.preset, scan::Preset::Custom);
+    assert_eq!(other.profile, Profile::ItStandard);
+    assert_eq!(other.ports, "22, 502");
+    assert!(!other.snmp);
+    assert!(
+        !json.contains("modbus") && !other.ot.modbus,
+        "OT probes are never persisted"
+    );
+    other.restore_settings(r#"{"preset":"ot","tempo":"it"}"#);
+    assert_eq!(
+        other.profile,
+        Profile::OtSafe,
+        "OT preset always uses the OT limits"
+    );
+}
+
+#[test]
+fn export_names_get_extension_and_safe_characters() {
+    use std::path::PathBuf;
+    assert_eq!(state::file_name("Zakład: hala 2/3?"), "Zakład hala 2 3");
+    assert_eq!(state::file_name("  ..  "), "nexora-scan");
+    assert_eq!(state::file_name("com1"), "nexora-scan");
+    assert_eq!(
+        state::export_file_name("Review", "Hala: A/1", "2026-12-17 16:27"),
+        "Review_Hala A 1_2026-12-17_1627"
+    );
+    assert_eq!(
+        state::export_file_name("Hosts", "Obiekt", "—"),
+        "Hosts_Obiekt"
+    );
+    let (path, changed) = state::with_extension(PathBuf::from("raport"), "pdf");
+    assert_eq!(path, PathBuf::from("raport.pdf"));
+    assert!(changed);
+    let (path, changed) = state::with_extension(PathBuf::from("raport.PDF"), "pdf");
+    assert_eq!(path, PathBuf::from("raport.PDF"));
+    assert!(!changed);
+    let (path, _) = state::with_extension(PathBuf::from("wersja.1.2"), "csv");
+    assert_eq!(path, PathBuf::from("wersja.1.2.csv"));
+}
+
+#[test]
+fn atomic_write_refuses_to_replace_unconfirmed_files() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("a.csv");
+    state::write_file(&path, b"1", false)?;
+    assert!(state::write_file(&path, b"2", false).is_err());
+    state::write_file(&path, b"3", true)?;
+    assert_eq!(std::fs::read(&path)?, b"3");
+    assert_eq!(std::fs::read_dir(d.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn terminal_progress_bar_is_fixed_width_and_clamped() {
+    use super::scan::progress_bar;
+    assert_eq!(progress_bar(0.5, 3, 6, 10), "[#####.....]  50%  3/6");
+    assert_eq!(progress_bar(0., 0, 0, 4), "[....]   0%");
+    assert_eq!(progress_bar(2., 9, 9, 4), "[####] 100%  9/9");
+}
+
+#[test]
+fn terminal_wraps_long_commands_and_keeps_a_bounded_log() {
+    let mut t = scan::Terminal::default();
+    t.command("nexora-scan --iface Ethernet --range 10.20.0.0/24 --profile ot --rate 20/s --hosts 4 --snmp-get");
+    assert!(t.contains("\\"));
+    assert!(t.contains("--snmp-get"));
+    for n in 0..7000 {
+        t.push(scan::Tone::Quiet, n.to_string());
+    }
+    assert!(!t.contains("nexora-scan --iface"));
+    assert!(t.contains("6999"));
+}
+
+#[test]
+fn autosave_writes_site_and_settings_after_first_save() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("obiekt.nexora");
+    drop(Store::create(&path, "Stara nazwa")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    assert!(app.autosave);
+    app.project.site = "Nowa nazwa".into();
+    app.range = "10.1.2.0/24".into();
+    app.touch(|d| {
+        d.site = true;
+        d.settings = true;
+    });
+    app.flush()?;
+    assert!(!app.dirty.any());
+    let mut again = App::default();
+    again.open(path)?;
+    assert_eq!(again.project.site, "Nowa nazwa");
+    assert_eq!(again.range, "10.1.2.0/24");
+    Ok(())
+}
+
+#[test]
+fn provenance_lists_each_field_once_with_all_sources() {
+    use crate::model::{Observation, ObservationKey, Scan, ScanStatus, Source};
+    let id = Uuid::new_v4();
+    let mut scan = Scan::new(1, ScanStatus::Complete);
+    for (key, source, at) in [
+        (ObservationKey::Ip, Source::Table, 5),
+        (ObservationKey::Mac, Source::Table, 5),
+        (ObservationKey::Ip, Source::Arp, 7),
+        (ObservationKey::Mac, Source::Arp, 6),
+        (ObservationKey::Ip, Source::Arp, 4),
+    ] {
+        scan.observations.push(Observation {
+            host_id: id,
+            key,
+            value: "x".into(),
+            at,
+            source,
+        });
+    }
+    let lines = super::hosts::provenance(&scan, id);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].1.len(), 2);
+    assert_eq!(lines[0].2, 7);
+    assert_eq!(lines[1].2, 6);
+}
+
+#[test]
+fn app_prefs_round_trip_without_ot_probes_or_egress() {
+    let mut app = App {
+        cards: vec![lab_card()],
+        ..App::default()
+    };
+    app.mode = Mode::Light;
+    app.operator = "Serwis OT".into();
+    app.wide = false;
+    app.range = "10.20.1.0/24".into();
+    app.preset = scan::Preset::It;
+    app.profile = Profile::ItStandard;
+    app.ot.s7 = true;
+    app.egress = true;
+    let json = app.prefs_json();
+    assert!(!json.contains("s7") && !json.contains("egress"));
+    let mut other = App::default();
+    other.restore_prefs(&json);
+    assert_eq!(other.mode, Mode::Light);
+    assert_eq!(other.operator, "Serwis OT");
+    assert!(!other.wide);
+    assert_eq!(other.range, "10.20.1.0/24");
+    assert_eq!(other.preset, scan::Preset::It);
+    assert_eq!(
+        other.preferred_card.as_deref(),
+        Some(lab_card().guid.as_str())
+    );
+    assert!(!other.ot.s7 && !other.egress);
+    assert_eq!(
+        other.saved_prefs,
+        other.prefs_json(),
+        "no write right after load"
+    );
+    other.restore_prefs("nie json");
+    assert_eq!(other.operator, "Serwis OT", "a broken file changes nothing");
+}
+
+#[test]
+fn old_nexora_folder_moves_to_nexora_scan() {
+    let d = tempfile::tempdir().unwrap();
+    let (old, new) = (d.path().join("Nexora"), d.path().join("nexora-scan"));
+    std::fs::create_dir(&old).unwrap();
+    std::fs::write(old.join("logo-raportu.png"), b"x").unwrap();
+    assert_eq!(state::migrate(&old, &new), new);
+    assert!(new.join("logo-raportu.png").is_file() && !old.exists());
+    std::fs::create_dir(&old).unwrap();
+    assert_eq!(state::migrate(&old, &new), new, "existing new folder wins");
+    assert!(old.exists(), "the old folder is left alone then");
 }

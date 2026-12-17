@@ -111,13 +111,7 @@ fn ports<'a>(e: &Evidence<'a>) -> BTreeMap<(String, u16), &'a Service> {
     list
 }
 
-fn compare(
-    a: &Evidence<'_>,
-    b: &Evidence<'_>,
-    probed: &BTreeMap<String, bool>,
-    first: HostClass,
-    last: HostClass,
-) -> Vec<Delta> {
+fn compare(a: &Evidence<'_>, b: &Evidence<'_>, probed: &BTreeMap<String, bool>) -> Vec<Delta> {
     use ObservationKey::*;
     let mut changes = Vec::new();
     for (field, key) in [
@@ -136,13 +130,6 @@ fn compare(
                 after,
             });
         }
-    }
-    if first != last {
-        changes.push(Delta {
-            field: "Klasa".into(),
-            before: first.label_pl().into(),
-            after: last.label_pl().into(),
-        })
     }
     let old = ports(a);
     for ((proto, port), new) in ports(b) {
@@ -203,25 +190,9 @@ pub fn diff(prev: &Review, curr: &Review) -> Changes {
     } else {
         BTreeMap::new()
     };
-    let first = prev
-        .hosts
-        .iter()
-        .map(|h| (h.id, h.class))
-        .collect::<BTreeMap<_, _>>();
-    let last = curr
-        .hosts
-        .iter()
-        .map(|h| (h.id, h.class))
-        .collect::<BTreeMap<_, _>>();
     for (&id, old) in &a {
         if let Some(new) = b.get(&id) {
-            let rows = compare(
-                old,
-                new,
-                &probed,
-                first.get(&id).copied().unwrap_or_default(),
-                last.get(&id).copied().unwrap_or_default(),
-            );
+            let rows = compare(old, new, &probed);
             if !rows.is_empty() {
                 out.changed.insert(id, rows);
             }

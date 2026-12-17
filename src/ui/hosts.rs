@@ -12,7 +12,7 @@ use std::net::IpAddr;
 pub(super) struct Row {
     pub h: Host,
     pub address: Option<IpAddr>,
-    pub fields: [String; 9],
+    pub fields: [String; 10],
     pub search: String,
     export: Vec<String>,
     pub scope: String,
@@ -81,12 +81,13 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             status,
             ip,
             values(e, Mac),
-            values(e, Vendor),
+            shown(h, e, Vendor),
             h.class.label_pl().to_owned(),
             name,
             services,
-            [values(e, Model), values(e, Firmware)].join(" "),
+            shown(h, e, Model),
             last,
+            shown(h, e, Firmware),
         ];
         let source = if h.label.is_empty() {
             e.observations
@@ -123,11 +124,13 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             values(e, Ip),
             fields[2].clone(),
             fields[3].clone(),
-            h.class.label_pl().into(),
             fields[5].clone(),
             ports.join(" · "),
-            values(e, Model),
-            values(e, Firmware),
+            shown(h, e, Model),
+            shown(h, e, Firmware),
+            h.role.clone(),
+            h.location.clone(),
+            h.note.replace(['\r', '\n'], " "),
             time,
         ];
         result.push(Row {
@@ -169,32 +172,108 @@ pub(super) fn source_label(s: crate::model::Source) -> &'static str {
     }
 }
 
-const COLUMNS: [(&str, f32, bool); 9] = [
-    ("Zmiana", 104., false),
-    ("IP", 138., true),
-    ("MAC", 150., true),
-    ("Producent", 150., false),
-    ("Klasa", 92., false),
-    ("Nazwa", 150., false),
-    ("Usługi", 170., true),
-    ("Model / firmware", 150., false),
-    ("Widziany", 86., false),
+const COLUMNS: [(&str, f32); 10] = [
+    ("Zmiana", 104.),
+    ("IP", 128.),
+    ("MAC", 146.),
+    ("Producent", 140.),
+    ("Klasa", 88.),
+    ("Nazwa", 130.),
+    ("Usługi", 170.),
+    ("Model", 120.),
+    ("Widziany", 84.),
+    ("Firmware", 100.),
 ];
 
-fn columns(width: f32) -> Vec<(usize, f32)> {
-    let mut cols: Vec<(usize, f32)> = (0..6).map(|i| (i, COLUMNS[i].1)).collect();
-    let mut left = width - cols.iter().map(|c| c.1).sum::<f32>();
-    for (i, column) in COLUMNS.iter().enumerate().skip(6) {
-        if left < column.1 {
-            break;
-        }
-        cols.push((i, column.1));
-        left -= column.1;
+/// Kolumny dobierane według ważności i dostępnej szerokości; nadmiar trafia do kolumny „Nazwa”.
+fn columns(width: f32, changes: bool) -> Vec<(usize, f32)> {
+    let mut order = vec![1, 5, 6, 3, 2];
+    if changes {
+        order.insert(2, 0);
     }
+    order.extend([7, 9, 8]);
+    let mut chosen = Vec::new();
+    let mut left = width;
+    for i in order {
+        if COLUMNS[i].1 <= left || chosen.len() < 3 {
+            chosen.push(i);
+            left -= COLUMNS[i].1;
+        }
+    }
+    // Kolejność na ekranie: „Model” i „Firmware” obok siebie, „Widziany” na końcu.
+    const SHOWN: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 8];
+    chosen.sort_unstable_by_key(|i| SHOWN.iter().position(|s| s == i));
+    let mut cols: Vec<(usize, f32)> = chosen.into_iter().map(|i| (i, COLUMNS[i].1)).collect();
+    let extra = left.max(0.);
     if let Some(name) = cols.iter_mut().find(|c| c.0 == 5) {
-        name.1 += left.max(0.);
+        name.1 += extra * 0.6;
+    }
+    if let Some(services) = cols.iter_mut().find(|c| c.0 == 6) {
+        services.1 += extra * 0.4;
+    } else if let Some(name) = cols.iter_mut().find(|c| c.0 == 5) {
+        name.1 += extra * 0.4;
     }
     cols
+}
+
+/// Wartość do pokazania: ręczna, jeśli ją wpisano, w przeciwnym razie wykryta.
+pub(super) fn shown(h: &Host, e: &crate::classify::Evidence<'_>, key: ObservationKey) -> String {
+    h.manual(key)
+        .map(str::to_owned)
+        .unwrap_or_else(|| values(e, key))
+}
+
+/// Jedna linia na rodzaj danych: wszystkie źródła razem i najnowszy czas.
+pub(super) fn provenance(
+    scan: &crate::model::Scan,
+    id: Uuid,
+) -> Vec<(crate::model::ObservationKey, Vec<&'static str>, i64)> {
+    let mut out: Vec<(crate::model::ObservationKey, Vec<&'static str>, i64)> = Vec::new();
+    for o in scan.observations.iter().filter(|o| o.host_id == id) {
+        let label = source_label(o.source);
+        match out.iter_mut().find(|(k, _, _)| *k == o.key) {
+            Some((_, sources, at)) => {
+                if !sources.contains(&label) {
+                    sources.push(label);
+                }
+                *at = (*at).max(o.at);
+            }
+            None => out.push((o.key, vec![label], o.at)),
+        }
+    }
+    out
+}
+
+/// Podsieci hosta znane z pewnego źródła, z opisem pochodzenia.
+pub(super) fn located(
+    e: &crate::classify::Evidence<'_>,
+    r: &Review,
+    cards: &[crate::domain::Adapter],
+) -> Vec<(ipnet::IpNet, &'static str)> {
+    let ips = e
+        .values(crate::model::ObservationKey::Ip)
+        .filter_map(|s| s.parse::<IpAddr>().ok())
+        .collect::<BTreeSet<_>>();
+    let mut out = Vec::new();
+    for net in e
+        .values(crate::model::ObservationKey::Prefix)
+        .filter_map(|s| s.parse::<ipnet::IpNet>().ok())
+    {
+        if ips.iter().any(|ip| net.contains(ip)) && !out.iter().any(|(n, _)| *n == net) {
+            out.push((net, "maska z urządzenia lub tablic"));
+        }
+    }
+    if out.is_empty()
+        && let Some(card) = cards.iter().find(|c| c.guid == r.scan.iface_guid)
+    {
+        for net in crate::scan::plan::card_prefixes(card) {
+            let net = ipnet::IpNet::V4(net.trunc());
+            if ips.iter().any(|ip| net.contains(ip)) {
+                out.push((net, "podsieć karty skanującej"));
+            }
+        }
+    }
+    out
 }
 
 fn cell(ui: &Ui, rect: egui::Rect, text: &str, font: FontId, color: C) {
@@ -213,19 +292,12 @@ fn cell(ui: &Ui, rect: egui::Rect, text: &str, font: FontId, color: C) {
 impl App {
     fn visible(&self) -> Vec<usize> {
         let q = self.query.to_lowercase();
-        let mut visible = self
-            .rows
+        self.rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| {
-                self.class.is_none_or(|c| c == r.h.class) && r.search.contains(q.trim())
-            })
+            .filter(|(_, r)| r.search.contains(q.trim()))
             .map(|(i, _)| i)
-            .collect::<Vec<_>>();
-        if self.group {
-            visible.sort_by_key(|i| &self.rows[*i].scope);
-        }
-        visible
+            .collect::<Vec<_>>()
     }
 
     pub(super) fn csv(&mut self) -> Result<()> {
@@ -235,11 +307,13 @@ impl App {
             "IP",
             "MAC",
             "Producent",
-            "Klasa",
             "Nazwa",
             "Usługi",
             "Model",
             "Firmware",
+            "Rola",
+            "Lokalizacja",
+            "Notatka",
             "Ostatnio widziany",
         ]
         .map(str::to_string)
@@ -251,46 +325,98 @@ impl App {
                     .map(|i| self.rows[i].export.clone()),
             ),
         )?;
-        self.message = state::save_file("Hosty.csv", &bytes)?;
-        Ok(())
+        let name = self.export_name("Hosts");
+        self.export(&name, "csv", &bytes)
     }
 
-    pub(super) fn hosts(&mut self, ui: &mut Ui) {
+    /// Widok „Sieć”: lista hostów połączona z podsieciami (L3) i połączeniami przełączników (L2).
+    pub(super) fn network(&mut self, ui: &mut Ui) {
         let p = self.p;
+        let width = ui.available_width();
+        let side = width >= 1060. && self.view == View::L2;
+        let l2 = !self.map.links.is_empty();
+        if !l2 {
+            self.view = View::L3;
+        }
         ui.horizontal(|ui| {
-            ui.label(Text::new("Hosty").font(bold(24.)));
-            ui.add_space(8.);
+            ui.label(Text::new("Sieć").font(bold(24.)));
+            ui.add_space(6.);
             let r = &self.project.reviews[self.current];
-            ui.label(
-                Text::new(format!("{}  ·  {}", local(r.scan.started), r.scan.profile))
+            ui.add(
+                egui::Label::new(
+                    Text::new(format!(
+                        "przegląd {}  ·  {}",
+                        local(r.scan.started),
+                        r.scan.profile
+                    ))
                     .color(p.muted),
+                )
+                .truncate(),
             );
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add(ghost(&p, "Eksport CSV"))
-                    .on_hover_text("Ctrl+E · tylko widoczne wiersze")
-                    .clicked()
+                let saved = self.can_export();
+                if self.view == View::L3
+                    && ui
+                        .add_enabled(saved, ghost(&p, "Eksport CSV"))
+                        .on_hover_text("Ctrl+E · tylko widoczne wiersze")
+                        .on_disabled_hover_text("Najpierw zapisz projekt na dysku (Ctrl+S).")
+                        .clicked()
                 {
                     self.action(Self::csv);
                 }
-                ui.horizontal(|ui| {
-                    theme::toggle(&p, ui, &mut self.group);
-                    ui.label("Grupuj po podsieci");
-                });
+                if l2 {
+                    let mut view = self.view;
+                    theme::segmented(
+                        &p,
+                        ui,
+                        &mut view,
+                        &[(View::L3, "Lista hostów"), (View::L2, "Połączenia L2")],
+                        280.,
+                    );
+                    self.view = view;
+                }
             });
         });
         ui.add_space(10.);
+        if self.view == View::L3 {
+            self.filters(ui);
+            ui.add_space(10.);
+        }
+        let area = ui.available_rect_before_wrap();
+        if side {
+            let sidebar = (width * 0.24).clamp(240., 320.);
+            let left = egui::Rect::from_min_size(area.min, vec2(sidebar, area.height()));
+            let right = egui::Rect::from_min_max(
+                egui::pos2(area.left() + sidebar + 12., area.top()),
+                area.max,
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+                self.relations(ui, sidebar, area.height());
+            });
+            ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+                self.l2(ui);
+            });
+            ui.allocate_rect(area, egui::Sense::hover());
+        } else if self.view == View::L3 {
+            self.table(ui);
+        } else {
+            self.l2(ui);
+        }
+    }
+
+    fn filters(&mut self, ui: &mut Ui) {
+        let p = self.p;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.y = 8.;
+            ui.spacing_mut().item_spacing = vec2(8., 8.);
             let search = Frame::new()
                 .fill(p.card)
                 .stroke(Stroke::new(1., p.border))
-                .corner_radius(18)
-                .inner_margin(Margin::symmetric(14, 4))
+                .corner_radius(17)
+                .inner_margin(Margin::symmetric(14, 3))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let (rect, _) =
-                            ui.allocate_exact_size(vec2(18., 28.), egui::Sense::hover());
+                            ui.allocate_exact_size(vec2(16., 26.), egui::Sense::hover());
                         theme::paint_icon(
                             ui.painter(),
                             theme::Icon::Search,
@@ -300,8 +426,11 @@ impl App {
                         );
                         ui.add(
                             egui::TextEdit::singleline(&mut self.query)
+                                .min_size(egui::vec2(0., theme::FIELD_H))
                                 .frame(Frame::NONE)
-                                .desired_width(300.)
+                                .margin(Margin::ZERO)
+                                .align(egui::Align2::LEFT_CENTER)
+                                .desired_width(260.)
                                 .hint_text("Szukaj: IP, MAC, nazwa, producent, port"),
                         )
                     })
@@ -312,48 +441,16 @@ impl App {
                 search.request_focus();
                 self.focus_search = false;
             }
-            ui.add_space(8.);
-            let count = |c: HostClass| self.rows.iter().filter(|r| r.h.class == c).count();
-            if theme::chip(
-                &p,
-                ui,
-                &format!("Wszystkie  {}", self.rows.len()),
-                self.class.is_none(),
-                None,
-            )
-            .clicked()
-            {
-                self.class = None;
-            }
-            for c in HostClass::ALL {
-                let n = count(c);
-                if theme::chip(
-                    &p,
-                    ui,
-                    &format!("{}  {n}", c.label_pl()),
-                    self.class == Some(c),
-                    Some(p.class(c)),
-                )
-                .clicked()
-                {
-                    self.class = if self.class == Some(c) { None } else { Some(c) };
-                }
-            }
         });
-        ui.add_space(12.);
+    }
+
+    fn table(&mut self, ui: &mut Ui) {
+        let p = self.p;
         let visible = self.visible();
         let avail = ui.available_width();
-        let width = avail.max(900.);
-        let cols = columns(width);
-        let mut entries = Vec::new();
-        let mut prior = "";
-        for i in visible {
-            if self.group && prior != self.rows[i].scope {
-                entries.push((i, true));
-                prior = &self.rows[i].scope;
-            }
-            entries.push((i, false));
-        }
+        let width = avail.max(420.);
+        let cols = columns(width - 16., self.previous.is_some());
+        let entries: Vec<(usize, bool)> = visible.into_iter().map(|i| (i, false)).collect();
         card(&p).inner_margin(Margin::same(0)).show(ui, |ui| {
             ui.set_width(avail - 2.);
             ScrollArea::horizontal().id_salt("hscroll").show(ui, |ui| {
@@ -460,27 +557,12 @@ impl App {
                                             color,
                                         );
                                     }
-                                    4 => {
-                                        let color = p.class(row.h.class);
-                                        ui.painter().circle_filled(
-                                            egui::pos2(c.left() + 14., c.center().y),
-                                            4.5,
-                                            color,
-                                        );
-                                        cell(
-                                            ui,
-                                            c.translate(vec2(12., 0.)),
-                                            text,
-                                            bold(13.),
-                                            color,
-                                        );
-                                    }
                                     1 | 2 | 6 => cell(
                                         ui,
                                         c,
                                         text,
                                         FontId::monospace(12.5),
-                                        if k == 6 { p.accent } else { p.text },
+                                        if k == 6 { p.accent2 } else { p.text },
                                     ),
                                     3 => {
                                         let mut t = text.clone();
@@ -523,6 +605,7 @@ impl App {
         let id = h.id;
         let mut close = false;
         let mut save = false;
+        let mut edited = false;
         let current = &self.project.reviews[self.current];
         let (r, old) = if current.hosts.iter().any(|h| h.id == id) {
             (current, false)
@@ -542,34 +625,16 @@ impl App {
             if n.is_empty() { values(ev, Ip) } else { n }
         };
         ui.horizontal(|ui| {
-            let color = p.class(h.class);
-            let (rect, _) = ui.allocate_exact_size(vec2(44., 44.), egui::Sense::hover());
-            ui.painter()
-                .circle_filled(rect.center(), 22., color.gamma_multiply(0.2));
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                if h.class.label_pl().chars().count() <= 4 {
-                    h.class.label_pl()
-                } else {
-                    "?"
-                },
-                bold(12.5),
-                color,
-            );
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.add(egui::Label::new(Text::new(&title).font(bold(17.))).truncate());
+                let vendor = shown(&h, ev, Vendor);
                 ui.label(
-                    Text::new(format!(
-                        "{}  ·  {}",
-                        h.class.label_pl(),
-                        if h.class_reason.is_empty() {
-                            "brak dowodu klasy"
-                        } else {
-                            &h.class_reason
-                        }
-                    ))
+                    Text::new(if vendor.is_empty() {
+                        values(ev, Ip)
+                    } else {
+                        format!("{}  ·  {vendor}", values(ev, Ip))
+                    })
                     .size(12.5)
                     .color(p.muted),
                 );
@@ -603,11 +668,16 @@ impl App {
                 .spacing([14., 6.])
                 .show(ui, |ui| {
                     for key in [Ip, Mac, Vendor, Name, Model, Firmware, Serial, Os, Vlan] {
-                        let v = values(ev, key);
+                        let v = shown(&h, ev, key);
                         if v.is_empty() {
                             continue;
                         }
-                        ui.label(Text::new(key_label(key)).color(p.muted));
+                        let title = if h.manual(key).is_some() {
+                            format!("{} (ręcznie)", key_label(key))
+                        } else {
+                            key_label(key).to_owned()
+                        };
+                        ui.label(Text::new(title).color(p.muted));
                         if matches!(key, Ip | Mac | Serial) {
                             ui.label(Text::new(v).monospace());
                         } else {
@@ -616,10 +686,171 @@ impl App {
                         ui.end_row();
                     }
                 });
+            // Podsieć tylko z wiarygodnego źródła: maska zgłoszona przez urządzenie lub
+            // tablice (SNMP, import), albo podsieć karty, przez którą skanowano.
+            // Sam zakres skanu (np. /16) nie mówi nic o konfiguracji hosta.
+            let r = &self.project.reviews[self.current];
+            let nets = located(ev, r, &self.cards);
+            let links = self
+                .map
+                .links
+                .iter()
+                .filter(|l| l.a_host == id || l.b_host == id)
+                .collect::<Vec<_>>();
+            if !nets.is_empty() || !links.is_empty() {
+                section(ui, "Położenie w sieci");
+            }
+            for (net, how) in &nets {
+                ui.horizontal(|ui| {
+                    ui.label(Text::new(net.to_string()).monospace());
+                    ui.label(Text::new(*how).size(12.5).color(p.muted));
+                });
+                for g in &self.map.groups {
+                    if g.subnet == net.to_string() && g.hosts.contains(&id) {
+                        for gateway in &g.gateways {
+                            ui.label(
+                                Text::new(format!("Brama {gateway}"))
+                                    .monospace()
+                                    .color(p.muted),
+                            );
+                        }
+                    }
+                }
+            }
+            for l in links {
+                ui.label(format!("{}  ·  {}", relation(l), confidence(l.confidence)));
+            }
+            section(ui, "Opis");
+            ui.add_enabled_ui(!self.project.locked(), |ui| {
+                let found = |key| values(ev, key);
+                for (title, v, hint) in [
+                    ("Nazwa własna", &mut h.label, String::new()),
+                    ("Rola", &mut h.role, String::new()),
+                    ("Lokalizacja", &mut h.location, String::new()),
+                    ("Producent", &mut h.vendor, found(Vendor)),
+                    ("Model", &mut h.model, found(Model)),
+                    ("Firmware", &mut h.firmware, found(Firmware)),
+                ] {
+                    ui.label(Text::new(title).size(12.5).color(p.muted));
+                    edited |= ui
+                        .add(
+                            egui::TextEdit::singleline(v)
+                                .min_size(egui::vec2(0., theme::FIELD_H))
+                                .desired_width(f32::INFINITY)
+                                .margin(Margin::symmetric(8, 6))
+                                .hint_text(if hint.is_empty() {
+                                    "—".to_owned()
+                                } else {
+                                    format!("wykryto: {hint}")
+                                }),
+                        )
+                        .changed();
+                }
+                ui.label(Text::new("Notatka").size(12.5).color(p.muted));
+                edited |= ui
+                    .add(
+                        egui::TextEdit::multiline(&mut h.note)
+                            .desired_rows(3)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed();
+                ui.add_space(6.);
+                if !(self.autosave && self.project.db.is_some()) || self.dirty.host {
+                    let label = if self.autosave && self.project.db.is_some() {
+                        "Zapisz teraz"
+                    } else {
+                        "Zapisz opis"
+                    };
+                    save = ui
+                        .add_enabled(self.dirty.host || self.project.db.is_none(), primary(&p, label))
+                        .clicked();
+                }
+            });
+            let mut history = false;
+            for (pair, d) in self.project.reviews.windows(2).zip(&self.history) {
+                if d.status(id).is_empty() {
+                    continue;
+                }
+                if !history {
+                    section(ui, "Historia");
+                    history = true;
+                }
+                ui.label(
+                    Text::new(format!(
+                        "{}  ·  {}",
+                        local(pair[1].scan.started),
+                        d.status(id)
+                    ))
+                    .font(bold(13.)),
+                );
+                if let Some(fields) = d.changed.get(&id) {
+                    for v in fields {
+                        ui.label(
+                            Text::new(format!("{}   {} → {}", v.field, v.before, v.after))
+                                .size(12.5)
+                                .color(p.muted),
+                        );
+                    }
+                }
+            }
+            ui.add_space(8.);
+            egui::CollapsingHeader::new(Text::new("SKĄD TO WIEMY").font(bold(11.5)).color(p.muted))
+                .id_salt(("source", id))
+                .default_open(false)
+                .show_unindented(ui, |ui| {
+            for key in [Vendor, Model, Firmware] {
+                if h.manual(key).is_some() {
+                    ui.label(
+                        Text::new(format!("{}  ·  wpisano ręcznie", key_label(key)))
+                            .size(12.5)
+                            .color(p.muted),
+                    );
+                }
+            }
+            for (key, sources, at) in provenance(&r.scan, id) {
+                ui.label(
+                    Text::new(format!(
+                        "{}  ·  {}  ·  {}",
+                        key_label(key),
+                        sources.join(", "),
+                        local(at)
+                    ))
+                    .size(12.5)
+                    .color(p.muted),
+                );
+            }
+                });
             section(ui, "Usługi");
-            let services: Vec<_> = r.scan.services.iter().filter(|s| s.host_id == id).collect();
+            let all: Vec<_> = r.scan.services.iter().filter(|s| s.host_id == id).collect();
+            let closed = all
+                .iter()
+                .filter(|s| s.state == crate::model::PortState::Closed)
+                .count();
+            let mut services: Vec<_> = all
+                .into_iter()
+                .filter(|s| s.state != crate::model::PortState::Closed)
+                .collect();
+            services.sort_by_key(|s| {
+                (
+                    s.name.is_empty(),
+                    s.state != crate::model::PortState::Open,
+                    s.proto.clone(),
+                    s.port,
+                )
+            });
+            let known = services.iter().filter(|s| !s.name.is_empty()).count();
+            if !services.is_empty() || closed > 0 {
+                ui.label(
+                    Text::new(format!(
+                        "{known} rozpoznanych  ·  {} nierozpoznanych  ·  {closed} zamkniętych pominięto",
+                        services.len() - known
+                    ))
+                    .size(12.5)
+                    .color(p.muted),
+                );
+            }
             if services.is_empty() {
-                ui.label(Text::new("Brak danych o portach.").color(p.muted));
+                ui.label(Text::new("Brak otwartych portów.").color(p.muted));
             }
             for s in services {
                 Frame::new()
@@ -632,7 +863,7 @@ impl App {
                             ui.label(
                                 Text::new(format!("{}/{}", s.port, s.proto))
                                     .monospace()
-                                    .color(p.accent),
+                                    .color(p.accent2),
                             );
                             let color = match s.state {
                                 crate::model::PortState::Open => p.good,
@@ -672,87 +903,14 @@ impl App {
                     full = Some(ip);
                 }
             }
-            section(ui, "Położenie w sieci");
-            for g in &self.map.groups {
-                if g.hosts.contains(&id) {
-                    ui.label(Text::new(&g.subnet).monospace());
-                    for gateway in &g.gateways {
-                        ui.label(
-                            Text::new(format!("Brama {gateway}"))
-                                .monospace()
-                                .color(p.muted),
-                        );
-                    }
-                }
-            }
-            for l in &self.map.links {
-                if l.a_host == id || l.b_host == id {
-                    ui.label(format!("{}  ·  {}", relation(l), confidence(l.confidence)));
-                }
-            }
-            section(ui, "Skąd to wiemy");
-            for o in r.scan.observations.iter().filter(|o| o.host_id == id) {
-                ui.label(
-                    Text::new(format!(
-                        "{}  ·  {}  ·  {}",
-                        key_label(o.key),
-                        source_label(o.source),
-                        local(o.at)
-                    ))
-                    .size(12.5)
-                    .color(p.muted),
-                );
-            }
-            let mut history = false;
-            for (pair, d) in self.project.reviews.windows(2).zip(&self.history) {
-                if d.status(id).is_empty() {
-                    continue;
-                }
-                if !history {
-                    section(ui, "Historia");
-                    history = true;
-                }
-                ui.label(
-                    Text::new(format!(
-                        "{}  ·  {}",
-                        local(pair[1].scan.started),
-                        d.status(id)
-                    ))
-                    .font(bold(13.)),
-                );
-                if let Some(fields) = d.changed.get(&id) {
-                    for v in fields {
-                        ui.label(
-                            Text::new(format!("{}   {} → {}", v.field, v.before, v.after))
-                                .size(12.5)
-                                .color(p.muted),
-                        );
-                    }
-                }
-            }
-            section(ui, "Opis");
-            ui.add_enabled_ui(!self.project.locked(), |ui| {
-                for (title, v) in [
-                    ("Nazwa własna", &mut h.label),
-                    ("Rola", &mut h.role),
-                    ("Lokalizacja", &mut h.location),
-                ] {
-                    ui.label(Text::new(title).size(12.5).color(p.muted));
-                    ui.add(egui::TextEdit::singleline(v).desired_width(f32::INFINITY));
-                }
-                ui.label(Text::new("Notatka").size(12.5).color(p.muted));
-                ui.add(
-                    egui::TextEdit::multiline(&mut h.note)
-                        .desired_rows(3)
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(6.);
-                save = ui.add(primary(&p, "Zapisz opis")).clicked();
-            });
             ui.add_space(12.);
         });
+        if edited {
+            self.host_edits.insert(h.id, h.clone());
+            self.touch(|d| d.host = true);
+        }
         if save {
-            self.action(|s| s.edit(h.clone()));
+            self.action(Self::save_host_edits);
         }
         if !close {
             self.draft = Some(h);
