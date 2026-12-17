@@ -76,6 +76,11 @@ pub enum ScanEvent {
         source: Source,
         at: i64,
     },
+    Switch {
+        ip: IpAddr,
+        records: Vec<crate::domain::Record>,
+        at: i64,
+    },
     Warning {
         ip: Option<IpAddr>,
         warning: Warning,
@@ -90,6 +95,7 @@ pub enum ScanEvent {
 pub struct Recorder {
     scan: Scan,
     hosts: BTreeMap<IpAddr, Host>,
+    switches: crate::domain::Register,
     pub warnings: Vec<(Option<IpAddr>, Warning)>,
 }
 
@@ -98,6 +104,7 @@ impl Recorder {
         Self {
             scan,
             hosts: BTreeMap::new(),
+            switches: crate::domain::Register::default(),
             warnings: Vec::new(),
         }
     }
@@ -212,9 +219,18 @@ impl Recorder {
                 }
             }
             ScanEvent::Warning { ip, warning } => self.warnings.push((*ip, warning.clone())),
+            ScanEvent::Switch { ip, records, at } => {
+                self.host(*ip, *at);
+                for r in records {
+                    self.switches.records.insert(r.id, r.clone());
+                }
+            }
             ScanEvent::Finished { status, at } => {
                 self.scan.status = *status;
                 self.scan.finished = Some(*at);
+                if let Some(time) = self.switches.records.values().map(|r| r.at).max() {
+                    crate::topology::offline::from_switches(&mut self.scan, &self.switches, time);
+                }
             }
             ScanEvent::Progress { .. } => {}
         }

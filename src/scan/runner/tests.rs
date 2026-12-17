@@ -520,3 +520,96 @@ fn enabled_controller_queries_are_read_only_and_find_moved_services() {
     }
     assert!(peak(&r.net.packets()) <= 20);
 }
+
+#[test]
+fn switches_answering_snmp_give_layer_two_links() {
+    use crate::model::{Confidence, LinkKind};
+    use crate::scan::fake::Responder;
+    use crate::scan::snmp_walk::agent::{Port, answer, int_value, put, switch};
+    let a_mac = [0x02, 0, 0, 0, 0, 0x0a];
+    let b_mac = [0x02, 0, 0, 0, 0, 0x0b];
+    let pc = [0x00, 0x11, 0x22, 0x33, 0x44, 0x55];
+    let mut a = switch(
+        a_mac,
+        &[
+            Port {
+                index: 1,
+                name: "Gi1/0/1",
+                peer: Some((b_mac, "port 24")),
+            },
+            Port {
+                index: 2,
+                name: "Gi1/0/2",
+                peer: None,
+            },
+        ],
+        &[(1, pc)],
+    );
+    let mut b = switch(
+        b_mac,
+        &[
+            Port {
+                index: 24,
+                name: "port 24",
+                peer: Some((a_mac, "Gi1/0/1")),
+            },
+            Port {
+                index: 5,
+                name: "port 5",
+                peer: None,
+            },
+        ],
+        &[(5, pc)],
+    );
+    for (mib, name) in [(&mut a, "sw-a"), (&mut b, "sw-b")] {
+        put(mib, &[1, 3, 6, 1, 2, 1, 1, 1, 0], &[], 0x04, b"switch");
+        put(
+            mib,
+            &[1, 3, 6, 1, 2, 1, 1, 5, 0],
+            &[],
+            0x04,
+            name.as_bytes(),
+        );
+        put(mib, &[1, 3, 6, 1, 2, 1, 1, 7, 0], &[], 0x02, &int_value(6));
+    }
+    let mut net = FakeNet::lab();
+    net.hosts
+        .get_mut(&ip([192, 0, 2, 1]))
+        .unwrap()
+        .udp
+        .insert(161, Responder::new(move |req| answer(&a, b"public", req)));
+    net.hosts
+        .get_mut(&ip([192, 0, 2, 10]))
+        .unwrap()
+        .udp
+        .insert(161, Responder::new(move |req| answer(&b, b"public", req)));
+    let r = run(net, &identifying(OtOptions::default()));
+    assert_eq!(r.status, ScanStatus::Complete);
+    assert_eq!(
+        r.events
+            .iter()
+            .filter(|e| matches!(e, ScanEvent::Switch { .. }))
+            .count(),
+        2
+    );
+    let scan = record(&r.events);
+    assert!(
+        scan.links
+            .iter()
+            .any(|l| l.kind == LinkKind::Lldp && l.confidence == Confidence::Confirmed),
+        "{:?}",
+        scan.links
+    );
+    let packets = r.net.packets();
+    assert!(peak(&packets) <= 20, "peak {}", peak(&packets));
+}
+
+#[test]
+fn no_switch_walk_without_the_bridge_bit() {
+    let r = run(site(), &identifying(OtOptions::default()));
+    assert!(
+        !r.events
+            .iter()
+            .any(|e| matches!(e, ScanEvent::Switch { .. }))
+    );
+}

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     model::Confidence,
-    topology::offline::{NO_L2, confidence, relation},
+    topology::offline::{NO_L2, NO_SNMP_L2, confidence, relation},
 };
 
 impl App {
@@ -42,7 +42,13 @@ impl App {
         });
         ui.add_space(6.);
         if self.map.links.is_empty() {
-            ui.label(Text::new(NO_L2).color(p.muted));
+            let scanned = self
+                .project
+                .reviews
+                .get(self.current)
+                .is_some_and(|r| r.scan.status != crate::model::ScanStatus::Import);
+            let note = if scanned { NO_SNMP_L2 } else { NO_L2 };
+            ui.label(Text::new(note).color(p.muted));
             self.view = View::L3;
         }
         let by_id = self
