@@ -198,7 +198,7 @@ fn netbios_parse(r: &[u8]) -> Option<Found> {
     let count = usize::from(*rec.data.first()?);
     let mut name = None;
     let mut group = None;
-    for entry in rec.data.get(1..1 + count * 18)?.chunks_exact(18) {
+    for entry in rec.data.get(1..1 + count * 18)?.as_chunks::<18>().0 {
         let label = field(&entry[..15]).trim().to_string();
         let flags = u16_be(entry, 16)?;
         if entry[15] == 0 && flags & 0x8000 == 0 {
