@@ -1,0 +1,269 @@
+//! Scripted network for tests and for building the UI without a network.
+//! It records every packet the real stack could send for each call, using
+//! the same worst-case schedules the runner books, so tests can measure the
+//! packet rate, per-host concurrency and payloads.
+use super::api::{EchoReply, Mac, NetApi, TcpOutcome, TcpSession};
+use super::{arp, tcp};
+use crate::model::PortState;
+use std::{
+    collections::BTreeMap,
+    io,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, Default)]
+pub struct FakeHost {
+    pub mac: Option<Mac>,
+    /// Answers ICMP echo with this TTL.
+    pub icmp_ttl: Option<u8>,
+    /// Port states; unlisted ports are closed (RST).
+    pub ports: BTreeMap<u16, PortState>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Arp,
+    Icmp,
+    Syn,
+    Ack,
+    Rst,
+}
+
+#[derive(Clone, Debug)]
+pub struct Packet {
+    pub at: Instant,
+    pub kind: Kind,
+    pub target: IpAddr,
+    pub port: u16,
+    /// Application payload. Step 4 never sends any.
+    pub payload: Vec<u8>,
+}
+
+#[derive(Default)]
+struct Log {
+    packets: Vec<Packet>,
+    active: BTreeMap<IpAddr, usize>,
+    max_active: BTreeMap<IpAddr, usize>,
+    calls: usize,
+}
+
+pub struct FakeNet {
+    pub hosts: BTreeMap<IpAddr, FakeHost>,
+    pub retransmit: Duration,
+    /// Simulated duration of each call.
+    pub latency: Duration,
+    pub link: AtomicBool,
+    /// Pull the cable after this many calls.
+    pub unplug_after: Option<usize>,
+    log: Arc<Mutex<Log>>,
+}
+
+impl Default for FakeNet {
+    fn default() -> Self {
+        Self {
+            hosts: BTreeMap::new(),
+            retransmit: Duration::from_millis(100),
+            latency: Duration::from_millis(2),
+            link: AtomicBool::new(true),
+            unplug_after: None,
+            log: Arc::default(),
+        }
+    }
+}
+
+impl FakeNet {
+    pub fn with(mut self, ip: [u8; 4], host: FakeHost) -> Self {
+        self.hosts.insert(IpAddr::from(ip), host);
+        self
+    }
+
+    /// A small generic site on 192.0.2.0/24: gateway, switch, PLC, camera,
+    /// workstation, plus one routed PLC at 198.51.100.20.
+    pub fn lab() -> Self {
+        let host = |mac: u8, ports: &[u16]| FakeHost {
+            mac: Some([0x00, 0x1B, 0x1B, 0, 0, mac]),
+            icmp_ttl: None,
+            ports: ports.iter().map(|p| (*p, PortState::Open)).collect(),
+        };
+        Self::default()
+            .with([192, 0, 2, 1], host(1, &[22, 80, 443]))
+            .with([192, 0, 2, 2], host(2, &[80]))
+            .with([192, 0, 2, 10], host(10, &[102, 502, 80]))
+            .with([192, 0, 2, 20], host(20, &[80, 554, 8000]))
+            .with([192, 0, 2, 30], host(30, &[3389]))
+            .with(
+                [198, 51, 100, 20],
+                FakeHost {
+                    mac: None,
+                    icmp_ttl: Some(63),
+                    ports: [(502, PortState::Open)].into(),
+                },
+            )
+    }
+
+    pub fn packets(&self) -> Vec<Packet> {
+        let mut out = self.log.lock().unwrap().packets.clone();
+        out.sort_by_key(|p| p.at);
+        out
+    }
+
+    pub fn max_active(&self) -> BTreeMap<IpAddr, usize> {
+        self.log.lock().unwrap().max_active.clone()
+    }
+
+    fn call(&self) {
+        let mut log = self.log.lock().unwrap();
+        log.calls += 1;
+        if self.unplug_after.is_some_and(|n| log.calls >= n) {
+            self.link.store(false, Ordering::Release);
+        }
+    }
+
+    fn send(&self, offsets: &[Duration], kind: Kind, target: IpAddr, port: u16) {
+        let now = Instant::now();
+        let mut log = self.log.lock().unwrap();
+        for offset in offsets {
+            log.packets.push(Packet {
+                at: now + *offset,
+                kind,
+                target,
+                port,
+                payload: Vec::new(),
+            });
+        }
+    }
+}
+
+struct FakeSession {
+    log: Arc<Mutex<Log>>,
+    target: SocketAddr,
+}
+
+impl TcpSession for FakeSession {
+    fn close(self: Box<Self>) {
+        let mut log = self.log.lock().unwrap();
+        let now = Instant::now();
+        log.packets.push(Packet {
+            at: now,
+            kind: Kind::Rst,
+            target: self.target.ip(),
+            port: self.target.port(),
+            payload: Vec::new(),
+        });
+        if let Some(n) = log.active.get_mut(&self.target.ip()) {
+            *n -= 1;
+        }
+    }
+}
+
+impl NetApi for FakeNet {
+    fn arp_retransmit(&self, _luid: u64) -> Duration {
+        self.retransmit
+    }
+
+    fn resolve_arp(&self, _luid: u64, _src: Ipv4Addr, target: Ipv4Addr) -> io::Result<Option<Mac>> {
+        self.call();
+        let ip = IpAddr::V4(target);
+        let mac = self.hosts.get(&ip).and_then(|h| h.mac);
+        let schedule = arp::schedule(self.retransmit);
+        let sent = if mac.is_some() {
+            &schedule[..1]
+        } else {
+            &schedule[..]
+        };
+        self.send(sent, Kind::Arp, ip, 0);
+        thread::sleep(self.latency);
+        Ok(mac)
+    }
+
+    fn icmp_echo(
+        &self,
+        _src: Ipv4Addr,
+        target: Ipv4Addr,
+        _t: Duration,
+    ) -> io::Result<Option<EchoReply>> {
+        self.call();
+        let ip = IpAddr::V4(target);
+        self.send(&[Duration::ZERO], Kind::Icmp, ip, 0);
+        thread::sleep(self.latency);
+        Ok(self
+            .hosts
+            .get(&ip)
+            .and_then(|h| h.icmp_ttl)
+            .map(|ttl| EchoReply { ttl, rtt_ms: 1 }))
+    }
+
+    fn tcp_connect(
+        &self,
+        _src: IpAddr,
+        target: SocketAddr,
+        _timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<TcpOutcome> {
+        self.call();
+        let ip = target.ip();
+        {
+            let mut log = self.log.lock().unwrap();
+            let n = log.active.entry(ip).or_default();
+            *n += 1;
+            let n = *n;
+            let max = log.max_active.entry(ip).or_default();
+            *max = (*max).max(n);
+        }
+        let state = self
+            .hosts
+            .get(&ip)
+            .map(|h| {
+                h.ports
+                    .get(&target.port())
+                    .copied()
+                    .unwrap_or(PortState::Closed)
+            })
+            .unwrap_or(PortState::Filtered);
+        // Worst case as on Windows: SYN, then two more SYNs (retransmission
+        // or retries after RST) unless the handshake completes.
+        let schedule = tcp::connect_schedule(Duration::ZERO);
+        let syns: &[Duration] = match state {
+            PortState::Open => &schedule[..1],
+            _ => &[schedule[0], schedule[2], schedule[3]],
+        };
+        self.send(syns, Kind::Syn, ip, target.port());
+        thread::sleep(self.latency);
+        let release = || {
+            if let Some(n) = self.log.lock().unwrap().active.get_mut(&ip) {
+                *n -= 1;
+            }
+        };
+        if cancelled() {
+            release();
+            return Ok(TcpOutcome::Filtered);
+        }
+        Ok(match state {
+            PortState::Open => {
+                self.send(&[Duration::ZERO], Kind::Ack, ip, target.port());
+                TcpOutcome::Open(Box::new(FakeSession {
+                    log: self.log.clone(),
+                    target,
+                }))
+            }
+            PortState::Closed => {
+                release();
+                TcpOutcome::Closed
+            }
+            _ => {
+                release();
+                TcpOutcome::Filtered
+            }
+        })
+    }
+
+    fn link_up(&self, _luid: u64) -> bool {
+        self.link.load(Ordering::Acquire)
+    }
+}
