@@ -47,6 +47,28 @@ pub struct ScanPlan {
     pub assume_up: bool,
     /// Operator's TCP port list. Empty means the profile's base list.
     pub tcp_ports: Vec<u16>,
+    /// Hosts to check on every TCP port 1-65535 ("Pełny TCP").
+    pub full_tcp: Vec<IpAddr>,
+    pub snmp: Snmp,
+    /// Recognise services on open ports and ask UDP services. Off only for
+    /// the TCP connect test of the limiter.
+    pub identify: bool,
+}
+
+/// SNMP read access. The community is never written to the project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snmp {
+    pub enabled: bool,
+    pub community: String,
+}
+
+impl Default for Snmp {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            community: "public".into(),
+        }
+    }
 }
 
 /// IPv6 evidence must be from the same observation window on the selected interface.
@@ -111,6 +133,7 @@ impl ScanPlan {
                 .map(|p| p.trunc().to_string())
                 .into_iter()
                 .collect(),
+            identify: true,
             ..Self::default()
         }
     }

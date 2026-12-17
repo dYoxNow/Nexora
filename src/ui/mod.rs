@@ -85,6 +85,9 @@ struct App {
     assume_up: bool,
     confirm_large: bool,
     ports: String,
+    snmp: bool,
+    community: String,
+    full_tcp: Option<std::net::IpAddr>,
     live: Option<scan::Live>,
     last: Option<scan::Summary>,
 }
@@ -134,6 +137,9 @@ impl Default for App {
             assume_up: false,
             confirm_large: false,
             ports: String::new(),
+            snmp: true,
+            community: "public".into(),
+            full_tcp: None,
             live: None,
             last: None,
         }

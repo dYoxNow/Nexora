@@ -7,6 +7,7 @@
 //! implement it.
 pub mod api;
 pub mod arp;
+pub mod catalog;
 pub mod events;
 #[doc(hidden)]
 pub mod fake;
@@ -15,8 +16,10 @@ pub mod icmp;
 mod live;
 pub mod oui;
 pub mod plan;
+pub mod probes;
 pub mod rate;
 pub mod runner;
+pub mod service;
 pub mod tcp;
 
 pub use events::Recorder;

@@ -2,11 +2,11 @@
 //! rights, no driver, no raw sockets: IP Helper for ARP and ICMP, Winsock
 //! (through `socket2`) for TCP connect. Every call is bound to the card
 //! selected for the scan.
-use crate::scan::api::{EchoReply, Mac, NetApi, TcpOutcome, TcpSession};
+use crate::scan::api::{EchoReply, Hop, Mac, NetApi, TcpOutcome, TcpSession, UdpReply};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::{
-    io,
-    mem::size_of,
+    io::{self, Read, Write},
+    mem::{MaybeUninit, size_of},
     net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV6},
     os::windows::io::AsRawSocket,
     ptr,
@@ -18,9 +18,10 @@ use windows_sys::Win32::{
     },
     NetworkManagement::{
         IpHelper::{
-            GetIfEntry2, GetIpInterfaceEntry, ICMP_ECHO_REPLY, IP_SUCCESS, IcmpCloseHandle,
-            IcmpCreateFile, IcmpSendEcho2Ex, InitializeIpInterfaceEntry, MIB_IF_ROW2,
-            MIB_IPINTERFACE_ROW, MIB_IPNET_ROW2, ResolveIpNetEntry2, SendARP,
+            GetIfEntry2, GetIpInterfaceEntry, ICMP_ECHO_REPLY, IP_OPTION_INFORMATION, IP_SUCCESS,
+            IP_TTL_EXPIRED_TRANSIT, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho2Ex,
+            InitializeIpInterfaceEntry, MIB_IF_ROW2, MIB_IPINTERFACE_ROW, MIB_IPNET_ROW2,
+            ResolveIpNetEntry2, SendARP,
         },
         Ndis::{IfOperStatusUp, NET_LUID_LH},
     },
@@ -35,6 +36,7 @@ use windows_sys::Win32::{
 const POLL_STEP: Duration = Duration::from_millis(50);
 const WSAECONNREFUSED: i32 = 10061;
 const WSAEWOULDBLOCK: i32 = 10035;
+const WSAECONNRESET: i32 = 10054;
 /// The same 32 bytes as Windows `ping`.
 const ECHO_DATA: &[u8; 32] = b"abcdefghijklmnopqrstuvwabcdefghi";
 
@@ -81,7 +83,141 @@ impl WindowsNet {
 
 struct Connection(Socket);
 
+impl Connection {
+    fn new(socket: Socket) -> io::Result<Self> {
+        socket.set_nonblocking(false)?;
+        socket.set_read_timeout(Some(POLL_STEP))?;
+        socket.set_write_timeout(Some(Duration::from_secs(2)))?;
+        socket.set_tcp_nodelay(true)?;
+        Ok(Self(socket))
+    }
+}
+
+fn echo(
+    source: Ipv4Addr,
+    target: Ipv4Addr,
+    ttl: Option<u8>,
+    timeout: Duration,
+) -> io::Result<Option<ICMP_ECHO_REPLY>> {
+    // SAFETY: the handle is closed below on every path.
+    let handle = unsafe { IcmpCreateFile() };
+    if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut reply = vec![0u64; (size_of::<ICMP_ECHO_REPLY>() + ECHO_DATA.len() + 64) / 8 + 1];
+    let size = (reply.len() * 8) as u32;
+    let ms = timeout.as_millis().clamp(1, 5000) as u32;
+    let options = IP_OPTION_INFORMATION {
+        Ttl: ttl.unwrap_or(128),
+        Tos: 0,
+        Flags: 0,
+        OptionsSize: 0,
+        OptionsData: ptr::null_mut(),
+    };
+    // SAFETY: synchronous call (no event, no APC); buffers outlive it.
+    let count = unsafe {
+        IcmpSendEcho2Ex(
+            handle,
+            ptr::null_mut(),
+            None,
+            ptr::null(),
+            v4(source),
+            v4(target),
+            ECHO_DATA.as_ptr().cast(),
+            ECHO_DATA.len() as u16,
+            if ttl.is_some() { &options } else { ptr::null() },
+            reply.as_mut_ptr().cast(),
+            size,
+            ms,
+        )
+    };
+    let error = io::Error::last_os_error();
+    // SAFETY: handle came from IcmpCreateFile.
+    unsafe { IcmpCloseHandle(handle) };
+    if count == 0 {
+        return match error.raw_os_error() {
+            Some(code) if code == IP_TTL_EXPIRED_TRANSIT as i32 => {
+                // SAFETY: the buffer holds the router's reply header.
+                Ok(Some(unsafe {
+                    ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>())
+                }))
+            }
+            Some(0 | 11000..=11050) | None => Ok(None),
+            Some(_) => Err(error),
+        };
+    }
+    // SAFETY: on success the buffer starts with an ICMP_ECHO_REPLY.
+    Ok(Some(unsafe {
+        ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>())
+    }))
+}
+
+fn local(source: IpAddr, target: SocketAddr) -> SocketAddr {
+    match (source, target) {
+        (IpAddr::V6(src), SocketAddr::V6(dst)) if src.is_unicast_link_local() => {
+            SocketAddr::V6(SocketAddrV6::new(src, 0, 0, dst.scope_id()))
+        }
+        (src, _) => SocketAddr::new(src, 0),
+    }
+}
+
+fn quiet(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
+fn udp_socket(source: SocketAddr) -> io::Result<Socket> {
+    let socket = Socket::new(
+        Domain::for_address(source),
+        Type::DGRAM,
+        Some(Protocol::UDP),
+    )?;
+    socket.bind(&SockAddr::from(source))?;
+    socket.set_read_timeout(Some(POLL_STEP))?;
+    Ok(socket)
+}
+
+fn receive(socket: &Socket) -> io::Result<Option<(SocketAddr, Vec<u8>)>> {
+    let mut buf = [MaybeUninit::<u8>::uninit(); 8192];
+    match socket.recv_from(&mut buf) {
+        Ok((n, from)) => {
+            // SAFETY: recv_from initialised the first n bytes.
+            let data = buf[..n]
+                .iter()
+                .map(|b| unsafe { b.assume_init() })
+                .collect();
+            Ok(from.as_socket().map(|from| (from, data)))
+        }
+        Err(e) if quiet(&e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 impl TcpSession for Connection {
+    fn send(&mut self, data: &[u8]) -> io::Result<()> {
+        (&self.0).write_all(data)
+    }
+
+    fn recv(
+        &mut self,
+        buf: &mut [u8],
+        timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Option<usize>> {
+        let deadline = Instant::now() + timeout;
+        while !cancelled() && Instant::now() < deadline {
+            match (&self.0).read(buf) {
+                Ok(n) => return Ok(Some(n)),
+                Err(e) if quiet(&e) => {}
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return Ok(Some(0)),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(None)
+    }
+
     fn close(self: Box<Self>) {
         // SO_LINGER 0: one RST, the device's connection slot is freed now.
         let _ = self.0.set_linger(Some(Duration::ZERO));
@@ -141,53 +277,30 @@ impl NetApi for WindowsNet {
         target: Ipv4Addr,
         timeout: Duration,
     ) -> io::Result<Option<EchoReply>> {
-        // SAFETY: the handle is closed below on every path.
-        let handle = unsafe { IcmpCreateFile() };
-        if handle == INVALID_HANDLE_VALUE || handle.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // Reply, request copy, 8 bytes of ICMP error data and an
-        // IO_STATUS_BLOCK, rounded up generously and 8-byte aligned.
-        let mut reply = vec![0u64; (size_of::<ICMP_ECHO_REPLY>() + ECHO_DATA.len() + 64) / 8 + 1];
-        let size = (reply.len() * 8) as u32;
-        let ms = timeout.as_millis().clamp(1, 5000) as u32;
-        // SAFETY: synchronous call (no event, no APC); buffers outlive it.
-        let count = unsafe {
-            IcmpSendEcho2Ex(
-                handle,
-                ptr::null_mut(),
-                None,
-                ptr::null(),
-                v4(source),
-                v4(target),
-                ECHO_DATA.as_ptr().cast(),
-                ECHO_DATA.len() as u16,
-                ptr::null(),
-                reply.as_mut_ptr().cast(),
-                size,
-                ms,
-            )
-        };
-        let error = io::Error::last_os_error();
-        // SAFETY: handle came from IcmpCreateFile.
-        unsafe { IcmpCloseHandle(handle) };
-        if count == 0 {
-            // Timeouts and ICMP errors are "no reply"; only API failures
-            // are reported.
-            return match error.raw_os_error() {
-                Some(0 | 11000..=11050) | None => Ok(None),
-                Some(_) => Err(error),
-            };
-        }
-        // SAFETY: on success the buffer starts with an ICMP_ECHO_REPLY.
-        let echo = unsafe { ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>()) };
-        if echo.Status != IP_SUCCESS || echo.Address != v4(target) {
-            return Ok(None);
-        }
-        Ok(Some(EchoReply {
-            ttl: echo.Options.Ttl,
-            rtt_ms: echo.RoundTripTime,
+        Ok(echo(source, target, None, timeout)?.and_then(|reply| {
+            (reply.Status == IP_SUCCESS && reply.Address == v4(target)).then_some(EchoReply {
+                ttl: reply.Options.Ttl,
+                rtt_ms: reply.RoundTripTime,
+            })
         }))
+    }
+
+    fn icmp_hop(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        timeout: Duration,
+    ) -> io::Result<Hop> {
+        Ok(match echo(source, target, Some(ttl), timeout)? {
+            Some(reply) if reply.Status == IP_SUCCESS && reply.Address == v4(target) => {
+                Hop::Reached
+            }
+            Some(reply) if reply.Status == IP_TTL_EXPIRED_TRANSIT => {
+                Hop::Router(Ipv4Addr::from(reply.Address.to_ne_bytes()))
+            }
+            _ => Hop::Silent,
+        })
     }
 
     fn tcp_connect(
@@ -203,16 +316,10 @@ impl NetApi for WindowsNet {
             Some(Protocol::TCP),
         )?;
         socket.set_nonblocking(true)?;
-        let local = match (source, target) {
-            (IpAddr::V6(src), SocketAddr::V6(dst)) if src.is_unicast_link_local() => {
-                SocketAddr::V6(SocketAddrV6::new(src, 0, 0, dst.scope_id()))
-            }
-            (src, _) => SocketAddr::new(src, 0),
-        };
         // Bound to the card's address: no traffic through another card.
-        socket.bind(&SockAddr::from(local))?;
+        socket.bind(&SockAddr::from(local(source, target)))?;
         match socket.connect(&SockAddr::from(target)) {
-            Ok(()) => return Ok(TcpOutcome::Open(Box::new(Connection(socket)))),
+            Ok(()) => return Ok(TcpOutcome::Open(Box::new(Connection::new(socket)?))),
             Err(e) if e.raw_os_error() == Some(WSAEWOULDBLOCK) => {}
             Err(e) if e.raw_os_error() == Some(WSAECONNREFUSED) => return Ok(TcpOutcome::Closed),
             Err(e) => return Err(e),
@@ -250,12 +357,64 @@ impl NetApi for WindowsNet {
             }
             if fd.revents & POLLWRNORM != 0 {
                 return Ok(match socket.take_error()? {
-                    None => TcpOutcome::Open(Box::new(Connection(socket))),
+                    None => TcpOutcome::Open(Box::new(Connection::new(socket)?)),
                     Some(e) if e.raw_os_error() == Some(WSAECONNREFUSED) => TcpOutcome::Closed,
                     Some(_) => TcpOutcome::Filtered,
                 });
             }
         }
+    }
+
+    fn udp_exchange(
+        &self,
+        source: IpAddr,
+        target: SocketAddr,
+        payload: &[u8],
+        timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<UdpReply> {
+        let socket = udp_socket(local(source, target))?;
+        socket.send_to(payload, &SockAddr::from(target))?;
+        let deadline = Instant::now() + timeout;
+        while !cancelled() && Instant::now() < deadline {
+            match receive(&socket) {
+                Ok(Some((from, data))) if from.ip() == target.ip() => {
+                    return Ok(UdpReply::Data(data));
+                }
+                Ok(_) => {}
+                Err(e) if e.raw_os_error() == Some(WSAECONNRESET) => {
+                    return Ok(UdpReply::Unreachable);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(UdpReply::Silent)
+    }
+
+    fn udp_discover(
+        &self,
+        source: Ipv4Addr,
+        group: SocketAddr,
+        payload: &[u8],
+        window: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Vec<(SocketAddr, Vec<u8>)>> {
+        let socket = udp_socket(SocketAddr::new(IpAddr::V4(source), 0))?;
+        socket.set_multicast_if_v4(&source)?;
+        socket.set_multicast_ttl_v4(1)?;
+        socket.set_multicast_loop_v4(false)?;
+        socket.send_to(payload, &SockAddr::from(group))?;
+        let deadline = Instant::now() + window;
+        let mut replies = Vec::new();
+        while !cancelled() && Instant::now() < deadline && replies.len() < 4096 {
+            match receive(&socket) {
+                Ok(Some(reply)) => replies.push(reply),
+                Ok(None) => {}
+                Err(e) if e.raw_os_error() == Some(WSAECONNRESET) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(replies)
     }
 
     fn link_up(&self, luid: u64) -> bool {

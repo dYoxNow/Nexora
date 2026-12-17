@@ -1,0 +1,79 @@
+id	area	service	transport	ports	probe	level	class	vendor	pattern
+ssh	IT	SSH	tcp	22	banner	passive	-	-	^SSH-\d\.\d+-(?P<v>[^\r\n]{1,80})
+ftp	IT	FTP	tcp	21	banner	passive	-	-	^220[ -][^\r\n]{0,120}(?i:ftp)
+smtp	IT	SMTP	tcp	25,587	banner	passive	-	-	^220[ -][^\r\n]{0,120}(?i:smtp|mail)
+ftp-plain	IT	FTP	tcp	21	banner	passive	-	-	^220[ -]
+smtp-plain	IT	SMTP	tcp	25,587	banner	passive	-	-	^220[ -]
+pop3	IT	POP3	tcp	110	banner	passive	-	-	^\+OK
+imap	IT	IMAP	tcp	143	banner	passive	-	-	^\* OK
+telnet	IT	Telnet	tcp	23	banner	passive	-	-	^\xff[\xfb-\xfe]
+vnc	IT	VNC	tcp	5900-5903	banner	passive	-	-	^RFB (?P<v>\d{3}\.\d{3})\n
+mysql	IT	MySQL	tcp	3306	banner	passive	-	-	^.{3}\x00\x0a(?P<v>[0-9][^\x00]{0,40})\x00
+https	IT	HTTPS	tcp	443,4443,8443,9443	tls	safe	-	-	-
+tls	IT	TLS	tcp	-	tls	safe	-	-	-
+panel-hikvision	CCTV	HTTP	tcp	80,8080	http	safe	-	Hikvision	(?i)hikvision|App-webs/|DNVRS-Webs|doc/page/login\.asp
+panel-dahua	CCTV	HTTP	tcp	80,8080	http	safe	-	Dahua	(?i)dahua|/RPC2_Login
+panel-axis	CCTV	HTTP	tcp	80,8080	http	safe	-	Axis Communications	(?i)Server:\s*AXIS|Axis Communications|/axis-cgi/
+panel-mikrotik	Sieć	HTTP	tcp	80,8080	http	safe	-	MikroTik	(?i)RouterOS|mikrotik
+panel-siemens	OT	HTTP	tcp	80,8080	http	safe	-	Siemens	(?i)SIMATIC|Portal0000|/Portal/Portal\.mwsl
+panel-wago	OT	HTTP	tcp	80,8080	http	safe	-	WAGO	(?i)WAGO
+panel-moxa	OT	HTTP	tcp	80,8080	http	safe	-	Moxa	(?i)moxa|MGate|NPort Web
+panel-teltonika	Sieć	HTTP	tcp	80,8080	http	safe	-	Teltonika	(?i)teltonika|RutOS
+panel-fortinet	Sieć	HTTP	tcp	80,443,8080	http	safe	-	Fortinet	(?i)fortigate|fortinet
+http	IT	HTTP	tcp	80,8000,8008,8080,8081,8088,8888,9000,9090	http	safe	-	-	^HTTP/1\.[01] \d{3}
+ipp	IT	IPP	tcp	631	http	safe	it	-	(?i)\r\nServer:[^\r\n]*(CUPS|IPP)
+winrm	IT	WinRM	tcp	5985,5986	http	safe	it	-	(?i)\r\nServer:\s*Microsoft-HTTPAPI
+rdp	IT	RDP	tcp	3389	rdp	safe	it	-	-
+smb	IT	SMB	tcp	445	smb	safe	it	-	-
+mssql	IT	MS-SQL	tcp	1433	mssql	safe	it	-	-
+postgres	IT	PostgreSQL	tcp	5432	postgres	safe	it	-	-
+ldap	IT	LDAP	tcp	389	ldap	safe	it	-	-
+redis	IT	Redis	tcp	6379	redis	safe	it	-	-
+mqtt	IT	MQTT	tcp	1883	mqtt	safe	-	-	-
+amqp	IT	AMQP	tcp	5672	amqp	safe	-	-	-
+sip	IT	SIP	tcp	5060	sip	safe	-	-	-
+dns	IT	DNS	udp	53	dns	safe	-	-	-
+ntp	IT	NTP	udp	123	ntp	safe	-	-	-
+snmp	IT	SNMP	udp	161	snmp	safe	-	-	-
+netbios	IT	NetBIOS	udp	137	netbios	safe	it	-	-
+ssdp	IT	SSDP	udp	1900	ssdp	safe	-	-	-
+mdns	IT	mDNS	udp	5353	mdns	safe	-	-	-
+kerberos	IT	Kerberos	tcp	88	port	port	it	-	-
+ldaps	IT	LDAPS	tcp	636	port	port	it	-	-
+msrpc	IT	RPC Windows	tcp	135	port	port	it	-	-
+lpd	IT	LPD	tcp	515	port	port	-	-	-
+jetdirect	IT	JetDirect	tcp	9100	port	port	-	-	-
+mqtts	IT	MQTT TLS	tcp	8883	port	port	-	-	-
+winbox	Sieć	MikroTik Winbox	tcp	8291	port	port	network	MikroTik	-
+mikrotik-api	Sieć	MikroTik API	tcp	8728,8729	port	port	network	MikroTik	-
+smart-install	Sieć	Cisco Smart Install	tcp	4786	port	port	network	Cisco	-
+rtsp	CCTV	RTSP	tcp	554,8554	rtsp	safe	cctv	-	-
+onvif	CCTV	ONVIF	udp	3702	onvif	safe	cctv	-	-
+rtmp	CCTV	RTMP	tcp	1935	rtmp	safe	cctv	-	-
+hik-sdk	CCTV	Hikvision SDK	tcp	8000	port	port	cctv	Hikvision	-
+dahua-sdk	CCTV	Dahua SDK	tcp	37777	port	port	cctv	Dahua	-
+xmeye	CCTV	XMEye	tcp	34567	port	port	cctv	-	-
+modbus	OT	Modbus TCP	tcp	502,503,1502	modbus	ot	ot	-	-
+sunspec	OT	SunSpec	tcp	502	sunspec	ot	ot	-	-
+s7	OT	S7comm	tcp	102	s7	ot	ot	Siemens	-
+mms	OT	ISO-TSAP	tcp	102	mms	ot	ot	-	-
+opcua	OT	OPC UA	tcp	4840-4843,48010	opcua	ot	ot	-	-
+iec104	OT	IEC 104	tcp	2404	iec104	ot	ot	-	-
+dnp3	OT	DNP3	tcp	20000	dnp3	ot	ot	-	-
+dnp3-udp	OT	DNP3	udp	20000	dnp3	ot	ot	-	-
+enip	OT	EtherNet/IP	tcp	44818,2222	enip	ot	ot	-	-
+bacnet	OT	BACnet	udp	47808	bacnet	ot	ot	-	-
+fins	OT	FINS	udp	9600	fins	ot	ot	OMRON	-
+fox	OT	Niagara Fox	tcp	1911,4911	fox	ot	ot	-	-
+knx	OT	KNX/IP	udp	3671	knx	ot	ot	-	-
+coap	OT	CoAP	udp	5683	coap	ot	ot	-	-
+profinet	OT	PROFINET	l2	-	capture	passive	ot	-	-
+profinet-rt	OT	PROFINET	tcp	34962-34964	port	port	ot	-	-
+codesys	OT	CODESYS	tcp	2455,1217	port	port	ot	-	-
+ge-srtp	OT	GE SRTP	tcp	18245	port	port	ot	-	-
+pcworx	OT	PCWorx	tcp	1962	port	port	ot	Phoenix Contact	-
+proconos	OT	ProConOS	tcp	20547	port	port	ot	-	-
+crimson	OT	Red Lion Crimson	tcp	789	port	port	ot	Red Lion	-
+hart-ip	OT	HART-IP	tcp	5094	port	port	ot	-	-
+dlms	OT	DLMS/COSEM	tcp	4059	port	port	ot	-	-
+melsec	OT	MELSEC	tcp	5006,5007	port	port	ot	Mitsubishi Electric	-

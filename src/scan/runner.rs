@@ -1,10 +1,19 @@
 //! Scan engine: card context, ARP for on-link targets, ICMP for off-link
 //! targets, then TCP connect to live hosts only (all targets with
 //! `assume_up`). Every packet is booked with the shared limiter first.
+use super::api::UdpReply;
 use super::api::{Mac, NetApi};
+use super::catalog::CATALOG;
 use super::events::{CHANNEL, Phase, ScanEvent, Warning};
 use super::plan::{Ipv6Evidence, Profile, ScanPlan, card_prefixes, source_prefix};
+use super::plan::{OtOptions, Snmp};
+use super::probes::udp::{
+    MDNS_GROUP, SNMP_SYSTEM, SSDP_GROUP, UNICAST, UdpProbe, WSD_GROUP, mdns_parse, mdns_query,
+    snmp_get, ssdp_parse, ssdp_search, wsd_parse, wsd_probe,
+};
+use super::probes::{self, Found, Target};
 use super::rate::{STEP, SafetyLimits};
+use super::service::{self, Identified};
 use super::{arp, icmp, tcp};
 use crate::domain::{Adapter, now};
 use crate::model::{PortState, ScanStatus, Source};
@@ -12,7 +21,7 @@ use anyhow::{Context, Result};
 use crossbeam_channel::{Receiver, SendTimeoutError, Sender, bounded};
 use ipnet::Ipv4Net;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
     sync::{
         Arc, Mutex,
@@ -78,7 +87,12 @@ struct Ctx {
     on_link: Vec<Ipv4Net>,
     gateway: Option<Ipv4Addr>,
     ports: Vec<u16>,
+    full_tcp: Vec<IpAddr>,
     assume_up: bool,
+    identify: bool,
+    ot: OtOptions,
+    snmp: Snmp,
+    targets: BTreeSet<IpAddr>,
     cancel: Arc<AtomicBool>,
     lost: AtomicBool,
     tx: Sender<ScanEvent>,
@@ -126,7 +140,12 @@ pub fn start(
             .find(|g| on_link.iter().any(|n| n.contains(g))),
         on_link,
         ports,
+        full_tcp: plan.full_tcp.clone(),
         assume_up: plan.assume_up,
+        identify: plan.identify,
+        ot: plan.ot.clone(),
+        snmp: plan.snmp.clone(),
+        targets: targets.iter().copied().collect(),
         cancel: cancel.clone(),
         lost: AtomicBool::new(false),
         tx,
@@ -188,14 +207,25 @@ impl Ctx {
         if self.profile != Profile::PassiveOnly && !targets.is_empty() {
             thread::scope(|scope| {
                 scope.spawn(|| self.watch_link(&done));
-                let live = self.discover(&limits, &targets);
+                let mut live = self.discover(&limits, &targets);
+                if self.identify && !self.cancelled() {
+                    for ip in self.multicast(&limits) {
+                        if !live.contains(&ip) {
+                            live.push(ip);
+                        }
+                    }
+                    live.sort_unstable();
+                }
                 let hosts = if self.assume_up {
                     targets.clone()
                 } else {
-                    live
+                    live.clone()
                 };
                 if !self.cancelled() {
                     self.ports(&limits, &hosts);
+                }
+                if self.identify && !self.cancelled() {
+                    self.udp(&limits, &live);
                 }
                 done.store(true, Ordering::Release);
             });
@@ -370,16 +400,23 @@ impl Ctx {
             let open = AtomicUsize::new(0);
             let tarpit = AtomicBool::new(false);
             let key = host_key(ip);
+            let full: Vec<u16>;
+            let ports = if self.full_tcp.contains(&ip) {
+                full = (1..=u16::MAX).collect();
+                &full
+            } else {
+                &self.ports
+            };
+            let found = Mutex::new(Vec::new());
             thread::scope(|scope| {
-                for _ in 0..per_host.min(self.ports.len()) {
+                for _ in 0..per_host.min(ports.len()) {
                     scope.spawn(|| {
                         let Some(slot) = limits.try_acquire(key) else {
                             return;
                         };
                         let mut target = target;
                         while !self.cancelled() && !tarpit.load(Ordering::Acquire) {
-                            let Some(&port) = self.ports.get(next.fetch_add(1, Ordering::AcqRel))
-                            else {
+                            let Some(&port) = ports.get(next.fetch_add(1, Ordering::AcqRel)) else {
                                 return;
                             };
                             target.set_port(port);
@@ -397,6 +434,9 @@ impl Ctx {
                                         state,
                                         at: now(),
                                     });
+                                    if state == PortState::Open {
+                                        found.lock().unwrap().push(target);
+                                    }
                                     if state == PortState::Open
                                         && open.fetch_add(1, Ordering::AcqRel) + 1 >= TARPIT
                                         && !tarpit.swap(true, Ordering::AcqRel)
@@ -409,6 +449,192 @@ impl Ctx {
                     });
                 }
             });
+            if self.identify && !tarpit.load(Ordering::Acquire) {
+                let mut open = found.into_inner().unwrap();
+                open.sort_unstable();
+                self.services(limits, src, &open);
+            }
         });
+    }
+
+    /// Recognise services port by port, one connection at a time.
+    fn services(&self, limits: &SafetyLimits, src: IpAddr, open: &[SocketAddr]) {
+        let Some(first) = open.first() else { return };
+        let Some(slot) = limits.try_acquire(host_key(first.ip())) else {
+            return;
+        };
+        let cancelled = || self.cancelled();
+        for &target in open {
+            if self.cancelled() {
+                return;
+            }
+            let Some(id) = service::identify(&*self.api, &slot, src, target, &self.ot, &cancelled)
+            else {
+                return;
+            };
+            self.emit(ScanEvent::Service {
+                target,
+                proto: "tcp",
+                state: PortState::Open,
+                source: source_of(id.probe),
+                name: id.name,
+                detail: id.detail,
+                fields: id.fields,
+                at: now(),
+            });
+        }
+    }
+
+    /// UDP questions to live hosts: SNMP and NetBIOS by default, DNS and NTP
+    /// in the IT profile, controller protocols only when enabled.
+    fn udp(&self, limits: &SafetyLimits, hosts: &[IpAddr]) {
+        let probes: Vec<&UdpProbe> = UNICAST
+            .iter()
+            .filter(|p| match p.id {
+                "snmp" => self.snmp.enabled,
+                "netbios" => true,
+                "dns" | "ntp" => self.profile == Profile::ItStandard,
+                id => service::ot_enabled(&self.ot, id),
+            })
+            .collect();
+        if probes.is_empty() {
+            return;
+        }
+        self.pool(limits, hosts, Phase::Services, |&ip| {
+            let Some((src, _)) = self.source_for(ip) else {
+                return;
+            };
+            let Some(slot) = limits.try_acquire(host_key(ip)) else {
+                return;
+            };
+            let cancelled = || self.cancelled();
+            for probe in &probes {
+                let t = Target {
+                    ip,
+                    port: probe.port,
+                    source: src,
+                };
+                let request = if probe.id == "snmp" {
+                    snmp_get(self.snmp.community.as_bytes(), 0x4e58, &SNMP_SYSTEM)
+                } else {
+                    (probe.request)(&t)
+                };
+                let Some((reply, id)) =
+                    service::udp(&*self.api, &slot, src, ip, probe, &request, &cancelled)
+                else {
+                    return;
+                };
+                let target = SocketAddr::new(ip, probe.port);
+                let (state, id) = match (reply, id) {
+                    (_, Some(id)) => (PortState::Open, id),
+                    (UdpReply::Unreachable, None) => (PortState::Closed, Identified::default()),
+                    (UdpReply::Data(data), None) => (
+                        PortState::Open,
+                        Identified {
+                            detail: format!("Odpowiedź nieczytelna · {}", probes::sample(&data)),
+                            ..Identified::default()
+                        },
+                    ),
+                    (UdpReply::Silent, None) => continue,
+                };
+                self.emit(ScanEvent::Service {
+                    target,
+                    proto: "udp",
+                    state,
+                    source: source_of(id.probe),
+                    name: id.name,
+                    detail: id.detail,
+                    fields: id.fields,
+                    at: now(),
+                });
+            }
+        });
+    }
+
+    /// WS-Discovery, SSDP and mDNS once per scan on the selected card, only
+    /// when the approved range includes the card's own subnet. Replies from
+    /// addresses outside the range are ignored.
+    fn multicast(&self, limits: &SafetyLimits) -> Vec<IpAddr> {
+        let Some(src) = self.source4 else {
+            return Vec::new();
+        };
+        let local = self
+            .targets
+            .iter()
+            .any(|ip| matches!(ip, IpAddr::V4(v4) if self.on_link(*v4)));
+        if !local {
+            return Vec::new();
+        }
+        let mut seen = BTreeSet::new();
+        let groups: [Discovery; 3] = [
+            (WSD_GROUP, wsd_probe(), wsd_parse),
+            (SSDP_GROUP, ssdp_search(), ssdp_parse),
+            (MDNS_GROUP, mdns_query(), mdns_parse),
+        ];
+        let Some(slot) = limits.try_acquire(Uuid::new_v5(&Uuid::NAMESPACE_OID, b"multicast"))
+        else {
+            return Vec::new();
+        };
+        let cancelled = || self.cancelled();
+        for ((group, port), payload, parse) in groups {
+            if !slot.wait(&[Duration::ZERO]) {
+                break;
+            }
+            let to = SocketAddr::new(IpAddr::from(group), port);
+            let replies =
+                match self
+                    .api
+                    .udp_discover(src, to, &payload, MULTICAST_WINDOW, &cancelled)
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.warn(None, Warning::Io(e.to_string()));
+                        continue;
+                    }
+                };
+            let mut answered = BTreeSet::new();
+            for (from, data) in replies {
+                let ip = from.ip();
+                if !self.targets.contains(&ip) || !answered.insert(ip) {
+                    continue;
+                }
+                let Some(found) = parse(&data) else { continue };
+                let entry = CATALOG.named(found.probe, port);
+                let id = Identified {
+                    name: entry.map(|e| e.service.clone()).unwrap_or_default(),
+                    detail: found.detail,
+                    fields: found.fields,
+                    probe: found.probe,
+                };
+                seen.insert(ip);
+                self.emit(ScanEvent::Service {
+                    target: SocketAddr::new(ip, port),
+                    proto: "udp",
+                    state: PortState::Open,
+                    source: source_of(id.probe),
+                    name: id.name,
+                    detail: id.detail,
+                    fields: id.fields,
+                    at: now(),
+                });
+            }
+        }
+        seen.into_iter().collect()
+    }
+}
+
+type Discovery = (([u8; 4], u16), Vec<u8>, fn(&[u8]) -> Option<Found>);
+
+const MULTICAST_WINDOW: Duration = Duration::from_secs(2);
+
+fn source_of(probe: &str) -> Source {
+    match probe {
+        "snmp" => Source::Snmp,
+        "onvif" => Source::Onvif,
+        "ssdp" => Source::Ssdp,
+        "mdns" => Source::Mdns,
+        "netbios" => Source::Netbios,
+        "http" => Source::Http,
+        _ => Source::Tcp,
     }
 }
