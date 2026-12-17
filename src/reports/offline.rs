@@ -444,7 +444,10 @@ impl Report {
             if table.rows.is_empty() {
                 page.text([37., 135.], 11., false, INK, "Brak pozycji.");
             }
-            let mut y = 108.;
+            const TOP: f32 = 108.;
+            const BOTTOM: f32 = 550.;
+            const LINE: f32 = 17.;
+            let mut y = TOP;
             for (n, row) in table.rows.iter().enumerate() {
                 ensure!(row.len() == table.columns.len(), "Niespójna liczba kolumn.");
                 let lines = row
@@ -452,23 +455,30 @@ impl Report {
                     .map(|v| wrap(&v.replace(['\r', '\t'], " "), col - 11., 8.5, false))
                     .collect::<Vec<_>>();
                 let count = lines.iter().map(Vec::len).max().unwrap_or_default().max(1);
+                let height = count as f32 * LINE;
                 for line in 0..count {
-                    if y + 18. > 550. || (line == 0 && count <= 24 && y + count as f32 * 17. > 550.)
-                    {
+                    // Keep a row together if it fits on a fresh page. Only
+                    // taller rows can continue underneath a repeated header.
+                    let needed = if line == 0 && height <= BOTTOM - TOP {
+                        height
+                    } else {
+                        LINE
+                    };
+                    if y + needed > BOTTOM {
                         pages.push(page);
                         ensure!(pages.len() < 10000, "Zbyt wiele stron. Zawęź zakres.");
                         page = make();
-                        y = 108.;
+                        y = TOP;
                     }
                     if n % 2 == 0 {
-                        page.rect([32., y], [777., 17.], TINT);
+                        page.rect([32., y], [777., LINE], TINT);
                     }
                     for (i, cell) in lines.iter().enumerate() {
                         if let Some(value) = cell.get(line) {
                             page.text([37. + col * i as f32, y + 12.], 8.5, false, INK, value);
                         }
                     }
-                    y += 17.;
+                    y += LINE;
                 }
             }
             pages.push(page);
@@ -516,6 +526,24 @@ mod tests {
         }
         anyhow::bail!("Brak wyników DEMO.")
     }
+    #[test]
+    fn wrapped_host_stays_together_at_the_last_line_of_a_page() -> Result<()> {
+        let mut report = Report::network("Łódź", "", &demo(Fixture::First)?);
+        for (before, expected) in [(24, 1), (25, 2)] {
+            let mut table = Section::new("Usługi", &["Host"]);
+            for i in 0..before {
+                table.push([format!("Panel {i}")]);
+            }
+            table.push(["Sterownik\n00:00:5E:00:53:0C".into()]);
+            report.sections = vec![table];
+            let pages = report.pages()?;
+            assert_eq!(pages.len(), expected + 1);
+            assert!(pages[expected].contains("Sterownik"));
+            assert!(pages[expected].contains("00:00:5E:00:53:0C"));
+        }
+        Ok(())
+    }
+
     #[test]
     fn both_demo_reviews_and_their_changes_share_exports() -> Result<()> {
         let mut a = demo(Fixture::First)?;
