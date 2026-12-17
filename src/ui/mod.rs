@@ -518,8 +518,8 @@ impl App {
         ui.add_space(4.);
         ui.horizontal(|ui| {
             let (r, resp) = ui.allocate_exact_size(vec2(48., 40.), egui::Sense::click());
-            let mark = egui::Rect::from_center_size(r.center(), vec2(34., 34.));
-            theme::paint_mark(ui.painter(), mark, p.border);
+            let mark = egui::Rect::from_center_size(r.center(), vec2(30., 30.));
+            theme::paint_mark(ui.painter(), mark, p.text, p.rail);
             if resp
                 .on_hover_text(if wide { "Zwiń menu" } else { "Rozwiń menu" })
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -528,6 +528,7 @@ impl App {
                 self.wide = !self.wide;
             }
             if wide {
+                ui.add_space(-6.);
                 ui.spacing_mut().item_spacing.x = 5.;
                 ui.label(Text::new("NEXORA").font(bold(17.)).color(p.text));
                 ui.label(Text::new("SCAN").font(bold(17.)).color(p.accent));

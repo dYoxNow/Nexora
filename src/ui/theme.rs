@@ -518,40 +518,30 @@ pub fn icon_button(
 }
 
 /// Znak Nexora Scan (jak ikona .exe): biały sześciokąt z plusem na czarnym kwadracie.
-pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, border: C) {
-    let back = C::from_rgb(12, 12, 14);
-    let u = rect.width() / 32.;
-    painter.rect(
-        rect,
-        9. * u,
-        back,
-        Stroke::new(1., border),
-        egui::StrokeKind::Inside,
-    );
+pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, face: C, cut: C) {
+    // W interfejsie bez czarnego kafelka ikony: sam sześciokąt w kolorze tekstu z plusem
+    // wyciętym w kolorze tła. Wektorowo, więc ostry przy każdym skalowaniu.
     let c = rect.center();
-    let r = 11. * u;
+    let r = rect.width().min(rect.height()) / 2.;
     let h = r * 3f32.sqrt() / 2.;
-    let hexagon = vec![
-        c + vec2(-r, 0.),
-        c + vec2(-r / 2., -h),
-        c + vec2(r / 2., -h),
-        c + vec2(r, 0.),
-        c + vec2(r / 2., h),
-        c + vec2(-r / 2., h),
+    // Lekko zaokrąglone narożniki: wierzchołki skrócone o 6% promienia.
+    let corners = [
+        vec2(-r, 0.),
+        vec2(-r / 2., -h),
+        vec2(r / 2., -h),
+        vec2(r, 0.),
+        vec2(r / 2., h),
+        vec2(-r / 2., h),
     ];
-    painter.add(egui::Shape::convex_polygon(
-        hexagon,
-        C::from_rgb(245, 245, 247),
-        Stroke::NONE,
-    ));
-    painter.rect_filled(
-        egui::Rect::from_center_size(c, vec2(3.2 * u, 12. * u)),
-        0.,
-        back,
-    );
-    painter.rect_filled(
-        egui::Rect::from_center_size(c, vec2(12. * u, 3.2 * u)),
-        0.,
-        back,
-    );
+    let mut points = Vec::with_capacity(12);
+    for i in 0..6 {
+        let (a, prev, next) = (corners[i], corners[(i + 5) % 6], corners[(i + 1) % 6]);
+        points.push(c + a + (prev - a) * 0.06);
+        points.push(c + a + (next - a) * 0.06);
+    }
+    painter.add(egui::Shape::convex_polygon(points, face, Stroke::NONE));
+    let (arm, bar) = (r * 1.04, r * 0.3);
+    let round = bar * 0.25;
+    painter.rect_filled(egui::Rect::from_center_size(c, vec2(bar, arm)), round, cut);
+    painter.rect_filled(egui::Rect::from_center_size(c, vec2(arm, bar)), round, cut);
 }
