@@ -13,6 +13,7 @@ pub mod fake;
 mod fixture;
 pub mod icmp;
 mod live;
+pub mod oui;
 pub mod plan;
 pub mod rate;
 pub mod runner;
