@@ -8,6 +8,7 @@
 pub mod api;
 pub mod arp;
 pub mod catalog;
+pub mod egress;
 pub mod events;
 #[doc(hidden)]
 pub mod fake;

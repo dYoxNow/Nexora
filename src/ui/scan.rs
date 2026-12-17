@@ -144,6 +144,7 @@ impl App {
                 self.community.trim().into()
             },
         };
+        plan.egress = self.egress && self.profile != Profile::PassiveOnly;
         if let Some(ip) = self.full_tcp {
             plan.ranges = vec![ip.to_string()];
             plan.full_tcp = vec![ip];
@@ -169,6 +170,7 @@ impl App {
         ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
         let planned = self.plan();
         self.full_tcp = None;
+        self.egress = false;
         let (plan, card, evidence) = planned?;
         let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet);
         let handle = crate::scan::start(api, &plan, &card, &evidence)?;
@@ -313,6 +315,10 @@ impl App {
                     }
                 }
                 ScanEvent::Service { .. } => {}
+                ScanEvent::Egress { report, .. } => {
+                    live.notes
+                        .push(format!("{} · {}", report.line(), report.checks.join(" · ")))
+                }
                 ScanEvent::Switch { ip, records, .. } => live.notes.push(format!(
                     "{ip}: odczyt SNMP przełącznika, {} wierszy tablic",
                     records.len()
@@ -715,6 +721,31 @@ impl App {
                             .on_hover_text("Community nie jest zapisywane w projekcie.");
                         }
                     });
+                    ui.add_space(4.);
+                    ui.horizontal(|ui| {
+                        theme::toggle(&p, ui, &mut self.egress);
+                        ui.label("Test wyjścia z tego portu (tylko w najbliższym skanie)");
+                    });
+                    if self.egress {
+                        Frame::new()
+                            .fill(p.warn.gamma_multiply(0.12))
+                            .corner_radius(10)
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(inner - 20.);
+                                ui.label(
+                                    Text::new(format!(
+                                        "Wysyła poza sieć zakładu: zapytanie DNS o {} przez serwer DNS karty, połączenia TCP 443 do {} i {} oraz do {} pakietów ICMP z rosnącym TTL. Systemy IDS mogą to zgłosić jako ruch podejrzany. Uruchamiaj w uzgodnieniu z właścicielem sieci.",
+                                        crate::scan::egress::DNS_NAME,
+                                        crate::scan::egress::TCP_TARGETS[0],
+                                        crate::scan::egress::TCP_TARGETS[1],
+                                        crate::scan::egress::HOPS
+                                    ))
+                                    .size(12.5)
+                                    .color(p.warn),
+                                );
+                            });
+                    }
                     ui.add_space(6.);
                     let enabled = self.ot_count();
                     egui::CollapsingHeader::new(
