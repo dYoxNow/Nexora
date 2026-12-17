@@ -480,10 +480,24 @@ fn services_are_recognised_by_their_answers_within_the_limits() {
 }
 
 #[test]
-fn enabled_controller_queries_are_read_only_and_find_moved_services() {
+fn controller_queries_stay_on_configured_ports() {
+    check_controller_ports(false);
+}
+
+#[test]
+fn controller_queries_find_service_on_listed_port() {
+    check_controller_ports(true);
+}
+
+fn check_controller_ports(listed: bool) {
     let ot = OtOptions {
         modbus: true,
         opc_ua: true,
+        ports: if listed {
+            [("opc_ua", vec![4840, 5000])].into()
+        } else {
+            Default::default()
+        },
         ..OtOptions::default()
     };
     let r = run(site(), &identifying(ot));
@@ -492,12 +506,29 @@ fn enabled_controller_queries_are_read_only_and_find_moved_services() {
     assert_eq!(modbus.name, "Modbus TCP");
     assert!(scan.observations.iter().any(|o| o.value == "BMX P34 2020"));
     let moved = service(&scan, [192, 0, 2, 10], "tcp", 5000);
-    assert_eq!(moved.name, "OPC UA");
-    assert!(
-        moved.banner.ends_with("port niestandardowy"),
-        "{}",
-        moved.banner
-    );
+    let packets = r.net.packets();
+    if listed {
+        assert_eq!(moved.name, "OPC UA");
+        assert!(
+            moved.banner.ends_with("port niestandardowy"),
+            "{}",
+            moved.banner
+        );
+        assert!(
+            packets
+                .iter()
+                .filter(|p| p.port == 5000 && p.kind == Kind::Data)
+                .all(|p| p.payload.starts_with(b"HELF"))
+        );
+    } else {
+        assert!(moved.name.is_empty());
+        assert!(
+            packets
+                .iter()
+                .all(|p| p.port != 5000 || !p.payload.starts_with(b"HEL"))
+        );
+    }
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
     let to_502: Vec<_> = r
         .net
         .packets()
@@ -513,6 +544,36 @@ fn enabled_controller_queries_are_read_only_and_find_moved_services() {
         );
     }
     assert!(peak(&r.net.packets()) <= 20);
+}
+
+#[test]
+fn closed_modbus_port_receives_no_application_data() {
+    let mut net = site();
+    let host = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    host.ports.insert(502, PortState::Closed);
+    host.ports.insert(10502, PortState::Open);
+    let response = host.replies.remove(&502).unwrap();
+    host.replies.insert(10502, response);
+    let mut p = identifying(OtOptions {
+        modbus: true,
+        ports: [("modbus", vec![502, 10502])].into(),
+        ..Default::default()
+    });
+    p.ranges = vec!["192.0.2.10/32".into()];
+    p.tcp_ports = vec![502, 10502];
+    let r = run(net, &p);
+    let scan = record(&r.events);
+    assert_eq!(
+        service(&scan, [192, 0, 2, 10], "tcp", 10502).name,
+        "Modbus TCP"
+    );
+    let packets = r.net.packets();
+    let data: Vec<_> = packets.iter().filter(|p| p.kind == Kind::Data).collect();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0].port, 10502);
+    assert_eq!(&data[0].payload[6..], &[0xff, 0x2b, 0x0e, 0x01, 0x00]);
+    assert!(peak(&packets) <= 20);
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
 }
 
 #[test]

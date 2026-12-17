@@ -502,6 +502,57 @@ const OT_PROBES: [(&str, &str); 13] = [
     ("CoAP", "GET /.well-known/core"),
 ];
 
+fn ot_char(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c, ',' | ' ')
+}
+
+fn parse_ot_ports(text: &str) -> Result<Vec<u16>> {
+    ensure!(
+        text.chars().all(ot_char),
+        "Dozwolone są cyfry, przecinki i spacje."
+    );
+    let mut ports = BTreeSet::new();
+    for token in text.replace(' ', "").split(',').filter(|s| !s.is_empty()) {
+        let port = token
+            .parse::<u16>()
+            .ok()
+            .filter(|n| *n > 0)
+            .context("Port musi być w zakresie 1–65535.")?;
+        ports.insert(port);
+    }
+    ensure!(
+        text.trim().is_empty() || !ports.is_empty(),
+        "Wpisz numer portu."
+    );
+    Ok(ports.into_iter().collect())
+}
+
+fn ot_field(ui: &mut Ui, p: &Palette, key: &'static str, text: &mut String, enabled: bool) {
+    let default = OtOptions::default_port(key).expect("znany protokół OT");
+    let response = ui.add_enabled(
+        enabled,
+        egui::TextEdit::singleline(text)
+            .id_salt(("ot-port", key))
+            .desired_width(ui.available_width())
+            .min_size(vec2(0., theme::FIELD_H))
+            .margin(Margin::ZERO)
+            .align(egui::Align2::LEFT_CENTER)
+            .hint_text(Text::new(default.to_string()).color(p.muted)),
+    );
+    if response.changed() {
+        text.retain(ot_char);
+    }
+    if enabled && let Err(e) = parse_ot_ports(text) {
+        ui.painter().rect_stroke(
+            response.rect,
+            4.,
+            Stroke::new(1., p.bad),
+            egui::StrokeKind::Inside,
+        );
+        ui.colored_label(p.bad, e.to_string());
+    }
+}
+
 fn ot_flags(o: &mut OtOptions) -> [&mut bool; 13] {
     [
         &mut o.modbus,
@@ -630,6 +681,7 @@ impl App {
             "preset": self.preset.key(),
             "tempo": tempo,
             "ports": self.ports,
+            "ot_ports": self.ot_ports.iter().filter(|(_,v)| !v.is_empty()).collect::<BTreeMap<_,_>>(),
             "assume_up": self.assume_up,
             "snmp": self.snmp,
         })
@@ -637,6 +689,8 @@ impl App {
     }
 
     pub(super) fn restore_settings(&mut self, json: &str) {
+        self.ot = OtOptions::default();
+        self.ot_ports.clear();
         let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
             return;
         };
@@ -667,7 +721,11 @@ impl App {
         }
         self.assume_up = v["assume_up"].as_bool().unwrap_or(false);
         self.snmp = v["snmp"].as_bool().unwrap_or(true);
-        self.ot = OtOptions::default();
+        for key in OT_KEYS {
+            if let Some(text) = v["ot_ports"][key].as_str() {
+                self.ot_ports.insert(key.into(), text.to_owned());
+            }
+        }
         self.egress = false;
     }
 
@@ -699,7 +757,22 @@ impl App {
         plan.ot = if self.profile == Profile::PassiveOnly {
             OtOptions::default()
         } else {
-            self.ot.clone()
+            let mut options = self.ot.clone();
+            let mut ports = BTreeMap::new();
+            for ((key, (name, _)), enabled) in OT_KEYS
+                .into_iter()
+                .zip(OT_PROBES)
+                .zip(ot_flags(&mut options))
+            {
+                if *enabled && let Some(text) = self.ot_ports.get(key) {
+                    let values = parse_ot_ports(text).with_context(|| name.to_owned())?;
+                    if !values.is_empty() {
+                        ports.insert(key, values);
+                    }
+                }
+            }
+            options.ports = ports;
+            options
         };
         plan.assume_up = self.assume_up;
         plan.confirmed_large = true;
@@ -1721,6 +1794,7 @@ impl App {
                         .on_hover_text("Każde zapytanie jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch.");
                     });
                     ui.add_space(4.);
+                    ui.label(Text::new("Pola ograniczają zapytania do portów skanu. Dla UDP dostępne są tylko porty domyślne.").size(12.).color(p.muted));
                     let columns = if inner >= 420. { 2 } else { 1 };
                     let col = (inner - 12.) / columns as f32;
                     let mut ot = self.ot.clone();
@@ -1733,7 +1807,13 @@ impl App {
                             for (n, ((name, what), flag)) in
                                 OT_PROBES.iter().zip(ot_flags(&mut ot)).enumerate()
                             {
-                                theme::switch_row(&p, ui, flag, name).on_hover_text(*what);
+                                ui.vertical(|ui| {
+                                    ui.set_width(col);
+                                    theme::switch_row(&p, ui, flag, name).on_hover_text(*what);
+                                    let key = OT_KEYS[n];
+                                    let text = self.ot_ports.entry(key.into()).or_default();
+                                    ot_field(ui, &p, key, text, *flag);
+                                });
                                 if (n + 1) % columns == 0 {
                                     ui.end_row();
                                 }
@@ -1826,6 +1906,37 @@ pub(super) fn profile_label(p: Profile) -> &'static str {
 mod tests {
     use super::*;
     use crate::scan::{Fixture, replay};
+    #[test]
+    fn ot_lists_and_settings_are_restrictive() -> Result<()> {
+        assert!(parse_ot_ports("")?.is_empty());
+        assert_eq!(parse_ot_ports("502, 10502 ,")?, vec![502, 10502]);
+        for bad in ["0", "65536", "502-503", "a", ",,"] {
+            assert!(parse_ot_ports(bad).is_err());
+        }
+        assert_eq!(
+            "x5;02".chars().filter(|c| ot_char(*c)).collect::<String>(),
+            "502"
+        );
+        let mut a = App::default();
+        a.ot.modbus = true;
+        a.ot_ports.insert("modbus".into(), "502, 10502".into());
+        let mut b = App::default();
+        b.restore_prefs(&a.prefs_json());
+        assert_eq!(b.ot_ports, a.ot_ports);
+        assert_eq!(b.ot, OtOptions::default());
+        b.ot.s7 = true;
+        b.restore_settings(&a.settings_json());
+        assert_eq!(b.ot_ports, a.ot_ports);
+        assert_eq!(b.ot, OtOptions::default());
+        b.ot.fins = true;
+        b.restore_settings("{");
+        assert_eq!(b.ot, OtOptions::default());
+        b.ot.knx = true;
+        b.replace(Project::default());
+        assert_eq!(b.ot, OtOptions::default());
+        Ok(())
+    }
+
     #[test]
     fn fixture_commands_have_results_and_summaries() -> Result<()> {
         let mut app = App::default();
