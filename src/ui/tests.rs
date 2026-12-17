@@ -379,3 +379,40 @@ fn old_nexora_folder_moves_to_nexora_scan() {
     assert_eq!(state::migrate(&old, &new), new, "existing new folder wins");
     assert!(old.exists(), "the old folder is left alone then");
 }
+
+#[test]
+fn reversed_pair_uses_chronology_and_survives_reopen() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("para.nexora");
+    let reviews = state::sample(&AtomicBool::new(false))?;
+    let mut db = Store::create(&path, "Test")?;
+    let mut middle = Scan::new(
+        reviews[0].scan.started + 3600000,
+        crate::model::ScanStatus::Complete,
+    );
+    middle.profile = "Drugi".into();
+    db.save_scan(&reviews[0].scan, &reviews[0].hosts)?;
+    db.save_scan(&middle, &[])?;
+    db.save_scan(&reviews[1].scan, &reviews[1].hosts)?;
+    drop(db);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    app.select_pair(2, 0);
+    assert!(app.reversed);
+    assert_eq!((app.previous, app.current), (Some(0), 2));
+    assert_eq!(app.delta, crate::diff::diff(&reviews[0], &reviews[1]));
+    let r = &app.project.reviews;
+    let report = Report::changes("Test", "", app.previous.map(|i| &r[i]), &r[app.current])?;
+    let json = String::from_utf8(report.json()?)?;
+    for review in &reviews {
+        assert!(json.contains(&crate::domain::iso(review.scan.started)));
+    }
+    drop(app);
+    let mut restored = App::default();
+    restored.open(path)?;
+    assert!(restored.reversed);
+    assert_eq!((restored.previous, restored.current), (Some(0), 2));
+    restored.select_pair(0, 2);
+    assert!(!restored.reversed);
+    Ok(())
+}

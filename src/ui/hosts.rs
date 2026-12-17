@@ -866,6 +866,29 @@ impl App {
                     });
                 }
                 ui.collapsing("Historia", |ui| {
+                    if let Some(prev) = self.previous {
+                        ui.label(
+                            Text::new(format!(
+                                "Porównanie {} → {}",
+                                local(self.project.reviews[prev].scan.started),
+                                local(self.project.reviews[self.current].scan.started)
+                            ))
+                            .font(bold(13.)),
+                        );
+                        if let Some(fields) = self.delta.changed.get(&id) {
+                            for change in fields {
+                                ui.label(crate::diff::describe(change));
+                            }
+                        } else {
+                            let status = self.delta.status(id);
+                            ui.label(if status.is_empty() {
+                                "bez zmian"
+                            } else {
+                                status
+                            });
+                        }
+                        ui.separator();
+                    }
                     for entry in
                         crate::diff::timeline_cached(&self.project.reviews, &self.history, id)
                     {
