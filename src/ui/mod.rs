@@ -88,6 +88,7 @@ struct App {
     snmp: bool,
     community: String,
     full_tcp: Option<std::net::IpAddr>,
+    egress: bool,
     live: Option<scan::Live>,
     last: Option<scan::Summary>,
 }
@@ -140,6 +141,7 @@ impl Default for App {
             snmp: true,
             community: "public".into(),
             full_tcp: None,
+            egress: false,
             live: None,
             last: None,
         }
