@@ -545,3 +545,26 @@ pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, face: C, cut: C) {
     painter.rect_filled(egui::Rect::from_center_size(c, vec2(bar, arm)), round, cut);
     painter.rect_filled(egui::Rect::from_center_size(c, vec2(arm, bar)), round, cut);
 }
+
+/// Napis w pasku bocznym: rozstrzelone „NEXORA”, pod nim małe, szeroko rozstrzelone „SCAN”.
+pub fn wordmark(ui: &mut Ui, p: &Palette) {
+    use egui::text::{LayoutJob, TextFormat};
+    let mut job = LayoutJob::default();
+    for (text, font, color, spacing) in [
+        ("NEXORA\n", bold(17.), p.text, 2.4),
+        ("SCAN", bold(9.5), p.accent, 8.6),
+    ] {
+        job.append(
+            text,
+            0.,
+            TextFormat {
+                font_id: font,
+                color,
+                extra_letter_spacing: spacing,
+                valign: egui::Align::Center,
+                ..Default::default()
+            },
+        );
+    }
+    ui.label(job);
+}

@@ -529,9 +529,7 @@ impl App {
             }
             if wide {
                 ui.add_space(-6.);
-                ui.spacing_mut().item_spacing.x = 5.;
-                ui.label(Text::new("NEXORA").font(bold(17.)).color(p.text));
-                ui.label(Text::new("SCAN").font(bold(17.)).color(p.accent));
+                theme::wordmark(ui, &p);
             }
         });
         ui.add_space(22.);
