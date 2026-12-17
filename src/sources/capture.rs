@@ -133,6 +133,128 @@ pub struct Sample {
     tl: BTreeMap<u64, [u64; 4]>,
 }
 impl Sample {
+    pub(super) fn offline_rows(self, at: i64) -> Vec<Record> {
+        let mut rows = self.events;
+        let scope = format!("PCAP-{}-{}", self.section, self.interface);
+        for row in &mut rows {
+            row.id = Id::new_v4();
+            row.domain.clone_from(&scope);
+            if row.at == 0 {
+                row.at = at;
+            }
+        }
+        let mut by_addr = BTreeMap::new();
+        for (i, row) in rows.iter().enumerate().filter(|(_, r)| r.section == "arp") {
+            for col in ["ip", "mac"] {
+                let key = (row.get("vlan").to_string(), row.get(col).to_string());
+                by_addr
+                    .entry(key)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(i));
+            }
+        }
+        let mut protocols = BTreeMap::<usize, BTreeSet<String>>::new();
+        for (f, data) in self.flows {
+            let col = if f.src.parse::<std::net::IpAddr>().is_ok() {
+                "ip"
+            } else {
+                "mac"
+            };
+            let protocol = if col == "mac" {
+                f.transport.to_string()
+            } else {
+                data.apps.into_iter().collect::<Vec<_>>().join(", ")
+            };
+            let Some(host) = (!f.src.is_empty()).then_some(f.src) else {
+                continue;
+            };
+            if col == "ip"
+                && host
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_unspecified() || ip.is_multicast())
+            {
+                continue;
+            }
+            if col == "mac" && crate::scan::oui::mac(&host).is_none() {
+                continue;
+            }
+            let key = (f.tags.clone(), host.clone());
+            let matching = by_addr.entry(key).or_insert_with(|| {
+                let i = rows.len();
+                rows.push(Record {
+                    id: Id::new_v4(),
+                    section: "arp".into(),
+                    at,
+                    domain: scope.clone(),
+                    data: fields([(col, host.as_str()), ("vlan", f.tags.as_str())]),
+                    ..Default::default()
+                });
+                Some(i)
+            });
+            if let Some(i) = *matching
+                && !protocol.is_empty()
+            {
+                protocols.entry(i).or_default().insert(protocol);
+            }
+        }
+        for (i, p) in protocols {
+            rows[i].data.insert(
+                "protocol_name".into(),
+                p.into_iter().collect::<Vec<_>>().join(", "),
+            );
+        }
+        rows
+    }
+
+    fn cdp(&mut self, at: i64, packet: &[u8], tags: &str) -> bool {
+        if packet.len() < 12 || !matches!(packet[8], 1 | 2) {
+            return false;
+        }
+        let mut b = &packet[12..];
+        let mut device = String::new();
+        let mut port = String::new();
+        for _ in 0..96 {
+            if b.is_empty() {
+                break;
+            }
+            if b.len() < 4 {
+                return false;
+            }
+            let n = word(&b[2..]) as usize;
+            if n < 4 || n > b.len() {
+                return false;
+            }
+            match word(b) {
+                1 if device.is_empty() => device = identifier(&b[4..n]),
+                3 if port.is_empty() => port = identifier(&b[4..n]),
+                1 | 3 => return false,
+                _ => {}
+            }
+            b = &b[n..];
+        }
+        if !b.is_empty() || device.is_empty() || port.is_empty() {
+            return false;
+        }
+        let observer = format!("observer-{}-{}", self.section, self.interface);
+        let iface = format!("if-{}", self.interface);
+        let ttl = packet[9].to_string();
+        self.event(
+            "cdp",
+            at,
+            fields([
+                ("from", observer.as_str()),
+                ("to", &device),
+                ("port_a", &iface),
+                ("port_b", &port),
+                ("ttl", &ttl),
+                ("single_frame", "yes"),
+                ("vlan", tags),
+            ]),
+        );
+        true
+    }
+}
+impl Sample {
     pub fn start_ms(&self) -> i64 {
         (self.start.unwrap_or_default() / 1_000_000) as i64
     }
@@ -335,6 +457,18 @@ impl Sample {
             frame = &frame[4..];
         }
         let tags = tags.join(";");
+        if self.link == 1
+            && ethertype <= 1500
+            && frame.starts_with(&[0xAA, 0xAA, 3, 0, 0, 12, 32, 0])
+        {
+            if !frame
+                .get(..ethertype as usize)
+                .is_some_and(|p| self.cdp(at, p, &tags))
+            {
+                self.invalid += 1;
+            }
+            return Ok(());
+        }
         match ethertype {
             0x88cc => {
                 if !self.lldp(at, frame, &tags) {
