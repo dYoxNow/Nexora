@@ -235,7 +235,13 @@ impl App {
             1
         };
         self.last = None;
-        self.query.clear();
+        let filters = self
+            .project
+            .db
+            .as_ref()
+            .and_then(|db| db.meta("ui.filters").ok().flatten())
+            .unwrap_or_default();
+        self.filters.restore(&filters);
         self.pins.clear();
         self.table_state.collapse();
         self.view = View::L3;
@@ -447,6 +453,11 @@ impl App {
             .get(self.current)
             .map(|r| crate::domain::local(r.scan.started))
             .unwrap_or_default();
+        let project = if kind == "Hosts" {
+            format!("{}_{}", project, self.filters.export_label())
+        } else {
+            project
+        };
         export_file_name(kind, &project, &time)
     }
 
@@ -576,6 +587,7 @@ impl App {
             parent = Some(b.id);
         }
         db.set_meta("ui.scan", &self.settings_json())?;
+        db.set_meta("ui.filters", &self.filters.json()?)?;
         if let Some(data) = self.pair_json() {
             db.set_meta("ui.compare", &data)?;
         }
