@@ -75,8 +75,7 @@ struct App {
     history: Vec<Changes>,
     deviations: Changes,
     query: String,
-    descending: bool,
-    draft: Option<Host>,
+    table_state: hosts::TableState,
     view: View,
     layout: Layout,
     pins: BTreeMap<Uuid, [f32; 2]>,
@@ -115,7 +114,6 @@ struct App {
     preferred_card: Option<String>,
     saved_prefs: String,
     host_edits: BTreeMap<Uuid, Host>,
-    shown: Option<Uuid>,
 }
 
 impl Default for App {
@@ -139,8 +137,7 @@ impl Default for App {
             history: vec![],
             deviations: Changes::default(),
             query: String::new(),
-            descending: false,
-            draft: None,
+            table_state: hosts::TableState::default(),
             view: View::L3,
             layout: Layout::Layered,
             pins: BTreeMap::new(),
@@ -177,7 +174,6 @@ impl Default for App {
             preferred_card: None,
             saved_prefs: String::new(),
             host_edits: BTreeMap::new(),
-            shown: None,
         }
     }
 }
@@ -210,7 +206,7 @@ impl App {
             if self.busy() {
                 self.stop_all();
             } else {
-                self.draft = None;
+                self.table_state.collapse();
                 self.settings = false;
                 self.help = false;
             }
@@ -685,18 +681,11 @@ impl App {
         if self.cards.is_empty() && self.range.is_empty() {
             self.action(Self::load_cards);
         }
-        let shown = self.draft.as_ref().map(|h| h.id);
-        if shown != self.shown {
-            if let Some(h) = self.shown.and_then(|id| self.host_edits.get(&id)).cloned() {
-                self.apply_host(&h);
-            }
-            self.shown = shown;
-        }
         self.autosave_tick(&ctx);
         self.save_prefs();
         let p = self.p;
         let screen = ctx.content_rect().width();
-        let wide = self.wide && screen >= 1280. && self.draft.is_none();
+        let wide = self.wide && screen >= 1280.;
         Panel::left("rail")
             .exact_size(if wide { 200. } else { 72. })
             .resizable(false)
@@ -728,20 +717,6 @@ impl App {
                     .inner_margin(Margin::symmetric(16, 0)),
             )
             .show(root, |ui| self.status(ui));
-        if self.draft.is_some() {
-            let max = (screen * 0.42).max(360.);
-            Panel::right("host")
-                .resizable(true)
-                .default_size(400.)
-                .size_range(340.0..=max.min(640.))
-                .frame(
-                    Frame::new()
-                        .fill(p.surface)
-                        .stroke(Stroke::new(1., p.border))
-                        .inner_margin(Margin::symmetric(18, 16)),
-                )
-                .show(root, |ui| self.detail(ui));
-        }
         CentralPanel::default()
             .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(22, 18)))
             .show(root, |ui| {

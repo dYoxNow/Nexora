@@ -15,18 +15,12 @@ pub(super) struct Row {
     pub fields: [String; 10],
     pub search: String,
     export: Vec<String>,
-    pub scope: String,
+    change: usize,
     pub tooltip: String,
 }
 pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
     let lookup = index(&r.scan);
     let alerts = warnings(&r.scan);
-    let mut groups = BTreeMap::new();
-    for g in Map::from_review(r).groups {
-        for id in g.hosts {
-            groups.insert(id, g.subnet.clone());
-        }
-    }
     let mut result = Vec::new();
     for h in &r.hosts {
         let e = &lookup[&h.id];
@@ -100,7 +94,7 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
         };
         let search = format!(
             "{} {} {}",
-            fields.join(" "),
+            format_args!("{} {} {} {}", fields.join(" "), h.role, h.location, h.note),
             values(e, Ip),
             e.services
                 .iter()
@@ -138,7 +132,10 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             h: h.clone(),
             address: ips.first().copied(),
             fields,
-            scope: groups[&h.id].clone(),
+            change: ["Nowy", "Zmieniony", "Zniknął", "Nie sprawdzono"]
+                .iter()
+                .position(|v| *v == d.status(h.id))
+                .unwrap_or(4),
             search,
             tooltip: flags.trim().into(),
         });
@@ -172,51 +169,146 @@ pub(super) fn source_label(s: crate::model::Source) -> &'static str {
     }
 }
 
-const COLUMNS: [(&str, f32); 10] = [
-    ("Zmiana", 104.),
-    ("IP", 128.),
-    ("MAC", 146.),
-    ("Producent", 140.),
-    ("Klasa", 88.),
-    ("Nazwa", 130.),
-    ("Usługi", 170.),
-    ("Model", 120.),
-    ("Widziany", 84.),
-    ("Firmware", 100.),
+const COLUMNS: [(&str, usize, f32); 7] = [
+    ("Zmiana", 0, 145.),
+    ("IP", 1, 132.),
+    ("MAC", 2, 151.),
+    ("Nazwa", 5, 130.),
+    ("Producent", 3, 122.),
+    ("Model", 7, 122.),
+    ("Widziany", 8, 107.),
 ];
 
-/// Kolumny dobierane według ważności i dostępnej szerokości; nadmiar trafia do kolumny „Nazwa”.
-fn columns(width: f32, changes: bool) -> Vec<(usize, f32)> {
-    let mut order = vec![1, 5, 6, 3, 2];
-    if changes {
-        order.insert(2, 0);
-    }
-    order.extend([7, 9, 8]);
-    let mut chosen = Vec::new();
-    let mut left = width;
-    for i in order {
-        if COLUMNS[i].1 <= left || chosen.len() < 3 {
-            chosen.push(i);
-            left -= COLUMNS[i].1;
+pub(super) struct TableState {
+    pub widths: [f32; 7],
+    pub expanded: BTreeMap<Uuid, f32>,
+    focus: Option<Uuid>,
+    order: usize,
+    descending: bool,
+    pub rendered: usize,
+}
+impl Default for TableState {
+    fn default() -> Self {
+        Self {
+            widths: COLUMNS.map(|c| c.2),
+            expanded: BTreeMap::new(),
+            focus: None,
+            order: 1,
+            descending: false,
+            rendered: 0,
         }
     }
-    // Kolejność na ekranie: „Model” i „Firmware” obok siebie, „Widziany” na końcu.
-    const SHOWN: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 8];
-    chosen.sort_unstable_by_key(|i| SHOWN.iter().position(|s| s == i));
-    let mut cols: Vec<(usize, f32)> = chosen.into_iter().map(|i| (i, COLUMNS[i].1)).collect();
-    let extra = left.max(0.);
-    if let Some(name) = cols.iter_mut().find(|c| c.0 == 5) {
-        name.1 += extra * 0.6;
+}
+impl TableState {
+    pub fn collapse(&mut self) {
+        self.expanded.clear();
+        self.focus = None;
     }
-    if let Some(services) = cols.iter_mut().find(|c| c.0 == 6) {
-        services.1 += extra * 0.4;
-    } else if let Some(name) = cols.iter_mut().find(|c| c.0 == 5) {
-        name.1 += extra * 0.4;
+    pub fn focus(&mut self, id: Uuid) {
+        self.expanded.entry(id).or_insert(350.);
+        self.focus = Some(id);
     }
-    cols
+    pub fn sort(&self, rows: &mut [Row]) {
+        let field = COLUMNS[self.order].1;
+        match field {
+            0 => rows.sort_by_key(|r| (r.change, r.address, r.h.id)),
+            1 => rows.sort_by_key(|r| (r.address, r.h.id)),
+            8 => rows.sort_by_key(|r| (r.h.last_seen, r.address, r.h.id)),
+            _ => rows.sort_by_cached_key(|r| (r.fields[field].to_lowercase(), r.address, r.h.id)),
+        }
+        if self.descending {
+            rows.reverse();
+        }
+    }
+
+    fn header(&mut self, ui: &mut Ui, p: Palette, widths: [f32; 7]) -> bool {
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(widths.iter().sum(), 38.), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 6., p.raised);
+        let mut x = rect.left();
+        let mut changed = false;
+        for (i, (title, _, default)) in COLUMNS.iter().enumerate() {
+            let area = egui::Rect::from_min_size(
+                egui::pos2(x, rect.top()),
+                vec2(widths[i], rect.height()),
+            );
+            x += widths[i];
+            let sort = ui
+                .interact(
+                    area.shrink2(vec2(5., 0.)),
+                    ui.scope_id().with(("sort", i)),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if sort.clicked() {
+                self.descending = self.order == i && !self.descending;
+                self.order = i;
+                changed = true;
+            }
+            let arrow = if self.order != i {
+                ""
+            } else if self.descending {
+                " ↓"
+            } else {
+                " ↑"
+            };
+            cell(
+                ui,
+                area,
+                &format!("{title}{arrow}"),
+                bold(13.),
+                if self.order == i { p.accent2 } else { p.text },
+            );
+            let handle =
+                egui::Rect::from_center_size(area.right_center() - vec2(2., 0.), vec2(8., 34.));
+            let grip = ui
+                .interact(
+                    handle,
+                    ui.scope_id().with(("width", i)),
+                    egui::Sense::click_and_drag(),
+                )
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                .on_hover_text(
+                    "Przeciągnij krawędź lub kliknij dwukrotnie, aby przywrócić szerokość.",
+                );
+            ui.painter().vline(
+                handle.center().x,
+                handle.shrink(5.).y_range(),
+                Stroke::new(1.5, if grip.hovered() { p.accent } else { p.border }),
+            );
+            if grip.double_clicked() {
+                self.widths[i] = *default;
+            } else if grip.dragged() {
+                self.widths[i] = (widths[i] + grip.drag_delta().x).clamp(60., 4096.);
+            }
+        }
+        changed
+    }
 }
 
-/// Wartość do pokazania: ręczna, jeśli ją wpisano, w przeciwnym razie wykryta.
+fn port_groups<'a>(
+    services: &[&'a crate::model::Service],
+) -> Vec<(&'static str, Vec<&'a crate::model::Service>)> {
+    use crate::model::PortState::*;
+    [
+        (Open, "Otwarte"),
+        (OpenOrFiltered, "Otwarte lub filtrowane"),
+        (Filtered, "Filtrowane"),
+        (Closed, "Zamknięte"),
+    ]
+    .into_iter()
+    .filter_map(|(state, label)| {
+        let mut list = services
+            .iter()
+            .copied()
+            .filter(|s| s.state == state)
+            .collect::<Vec<_>>();
+        list.sort_by_key(|s| (s.port, &s.proto));
+        (!list.is_empty()).then_some((label, list))
+    })
+    .collect()
+}
+
 pub(super) fn shown(h: &Host, e: &crate::classify::Evidence<'_>, key: ObservationKey) -> String {
     h.manual(key)
         .map(str::to_owned)
@@ -446,474 +538,149 @@ impl App {
 
     fn table(&mut self, ui: &mut Ui) {
         let p = self.p;
-        let visible = self.visible();
-        let avail = ui.available_width();
-        let width = avail.max(420.);
-        let cols = columns(width - 16., self.previous.is_some());
-        let entries: Vec<(usize, bool)> = visible.into_iter().map(|i| (i, false)).collect();
-        card(&p).inner_margin(Margin::same(0)).show(ui, |ui| {
-            ui.set_width(avail - 2.);
+        let avail = ui.available_width() - 2.;
+        let mut widths = self.table_state.widths;
+        widths[6] = widths[6].max(avail - widths[..6].iter().sum::<f32>() - 12.);
+        let width = widths.iter().sum::<f32>();
+        let height = (ui.available_height() - 54.).max(60.);
+        let mut changed = None;
+        let mut save = false;
+        let mut full = None;
+        card(&p).inner_margin(Margin::ZERO).show(ui, |ui| {
+            ui.set_width(avail);
+            ui.spacing_mut().item_spacing.y = 0.;
             ScrollArea::horizontal().id_salt("hscroll").show(ui, |ui| {
                 ui.set_min_width(width);
-                let (head, _) = ui.allocate_exact_size(vec2(width, 40.), egui::Sense::hover());
-                ui.painter().rect_filled(
-                    head,
-                    egui::CornerRadius {
-                        nw: 14,
-                        ne: 14,
-                        sw: 0,
-                        se: 0,
-                    },
-                    p.raised,
-                );
-                let mut x = head.left() + 8.;
-                for &(k, w) in &cols {
-                    let rect = egui::Rect::from_min_size(egui::pos2(x, head.top()), vec2(w, 40.));
-                    let mut title = COLUMNS[k].0.to_uppercase();
-                    if k == 1 {
-                        title.push_str(if self.descending { "  ↓" } else { "  ↑" });
-                        if ui
-                            .interact(rect, ui.scope_id().with("sort"), egui::Sense::click())
-                            .clicked()
-                        {
-                            self.rows.reverse();
-                            self.descending = !self.descending;
-                        }
-                    }
-                    cell(ui, rect, &title, bold(11.5), p.muted);
-                    x += w;
+                if self.table_state.header(ui, p, widths) {
+                    self.table_state.sort(&mut self.rows);
                 }
-                ui.spacing_mut().item_spacing.y = 0.;
-                let height = (ui.available_height() - 4.).max(200.);
-                ScrollArea::vertical()
+                let visible = self.visible();
+                let mut offsets = Vec::with_capacity(visible.len() + 1);
+                offsets.push(0.);
+                for &i in &visible {
+                    let h = self
+                        .table_state
+                        .expanded
+                        .get(&self.rows[i].h.id)
+                        .copied()
+                        .unwrap_or_default();
+                    offsets.push(offsets.last().unwrap() + 38. + h);
+                }
+                let mut scroll = ScrollArea::vertical()
                     .id_salt("rows")
                     .max_height(height)
-                    .auto_shrink([false, false])
-                    .show_rows(ui, 38., entries.len(), |ui, range| {
-                        for n in range {
-                            let (i, group) = entries[n];
-                            let row = &self.rows[i];
-                            let (rect, response) =
-                                ui.allocate_exact_size(vec2(width, 38.), egui::Sense::click());
-                            if group {
-                                ui.painter()
-                                    .rect_filled(rect, 0., p.accent.gamma_multiply(0.14));
+                    .auto_shrink([false, false]);
+                if let Some(id) = self.table_state.focus.take()
+                    && let Some(n) = visible.iter().position(|&i| self.rows[i].h.id == id)
+                {
+                    scroll = scroll.vertical_scroll_offset(offsets[n]);
+                }
+                self.table_state.rendered = 0;
+                scroll.show_viewport(ui, |ui, view| {
+                    let first = offsets
+                        .partition_point(|y| *y <= view.top())
+                        .saturating_sub(1);
+                    let end = offsets
+                        .partition_point(|y| *y < view.bottom())
+                        .min(visible.len());
+                    ui.set_min_height(*offsets.last().unwrap());
+                    ui.add_space(offsets[first]);
+                    for &i in &visible[first..end] {
+                        self.table_state.rendered += 1;
+                        let row = &self.rows[i];
+                        let id = row.h.id;
+                        let expanded = self.table_state.expanded.contains_key(&id);
+                        let (rect, response) =
+                            ui.allocate_exact_size(vec2(width, 38.), egui::Sense::click());
+                        let response = response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(&row.tooltip);
+                        if expanded || response.hovered() {
+                            ui.painter().rect_filled(
+                                rect,
+                                0.,
+                                if expanded {
+                                    p.accent.gamma_multiply(0.13)
+                                } else {
+                                    p.raised
+                                },
+                            );
+                        }
+                        ui.painter().hline(
+                            rect.x_range(),
+                            rect.bottom(),
+                            Stroke::new(1., p.border),
+                        );
+                        let mut x = rect.left();
+                        for (j, (_, field, _)) in COLUMNS.iter().copied().enumerate() {
+                            let mut area = egui::Rect::from_min_size(
+                                egui::pos2(x, rect.top()),
+                                vec2(widths[j], 38.),
+                            );
+                            if j == 0 {
                                 cell(
                                     ui,
-                                    rect.translate(vec2(8., 0.)),
-                                    &row.scope,
-                                    FontId::monospace(13.),
-                                    p.accent,
+                                    area,
+                                    if expanded { "▾" } else { "▸" },
+                                    bold(14.),
+                                    p.muted,
                                 );
-                                continue;
+                                area.min.x += 18.;
                             }
-                            let selected = self.draft.as_ref().is_some_and(|h| h.id == row.h.id);
-                            if selected {
-                                ui.painter()
-                                    .rect_filled(rect, 0., p.accent.gamma_multiply(0.22));
-                            } else if response.hovered() {
-                                ui.painter().rect_filled(rect, 0., p.raised);
-                            }
-                            ui.painter().hline(
-                                rect.x_range(),
-                                rect.bottom(),
-                                Stroke::new(1., p.border.gamma_multiply(0.6)),
-                            );
-                            let clicked = response.clicked();
-                            response
-                                .on_hover_text(&row.tooltip)
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let mut x = rect.left() + 8.;
-                            for &(k, w) in &cols {
-                                let c = egui::Rect::from_min_size(
-                                    egui::pos2(x, rect.top()),
-                                    vec2(w, 38.),
-                                );
-                                let text = &row.fields[k];
-                                match k {
-                                    0 if !text.is_empty() => {
-                                        let color = match text.split(" · ").next().unwrap_or("") {
-                                            "Nowy" => p.good,
-                                            "Zmieniony" => p.warn,
-                                            "Zniknął" => p.bad,
-                                            _ => p.muted,
-                                        };
-                                        let label: String =
-                                            text.split(" · ").next().unwrap_or("").into();
-                                        let g =
-                                            ui.painter().layout_no_wrap(label, bold(11.5), color);
-                                        let pill = egui::Rect::from_min_size(
-                                            egui::pos2(c.left() + 8., c.center().y - 11.),
-                                            vec2(g.size().x + 16., 22.),
-                                        );
-                                        ui.painter().rect_filled(
-                                            pill,
-                                            11.,
-                                            color.gamma_multiply(0.16),
-                                        );
-                                        ui.painter().galley(
-                                            pill.center() - g.size() / 2.,
-                                            g,
-                                            color,
-                                        );
-                                    }
-                                    1 | 2 | 6 => cell(
-                                        ui,
-                                        c,
-                                        text,
-                                        FontId::monospace(12.5),
-                                        if k == 6 { p.accent2 } else { p.text },
-                                    ),
-                                    3 => {
-                                        let mut t = text.clone();
-                                        if t.chars().count() > 22 {
-                                            t = t.chars().take(21).collect::<String>() + "…";
-                                        }
-                                        cell(ui, c, &t, FontId::proportional(13.5), p.muted)
-                                    }
-                                    _ => cell(
-                                        ui,
-                                        c,
-                                        text,
-                                        FontId::proportional(13.5),
-                                        if k == 5 { p.text } else { p.muted },
-                                    ),
-                                }
-                                x += w;
-                            }
-                            if clicked {
-                                self.draft = Some(row.h.clone());
-                            }
-                        }
-                    });
-                if entries.is_empty() {
-                    ui.add_space(30.);
-                    ui.vertical_centered(|ui| {
-                        ui.label(Text::new("Brak hostów dla tego filtra.").color(p.muted));
-                    });
-                    ui.add_space(30.);
-                }
-            });
-        });
-    }
-
-    pub(super) fn detail(&mut self, ui: &mut Ui) {
-        let p = self.p;
-        let Some(mut h) = self.draft.take() else {
-            return;
-        };
-        let id = h.id;
-        let mut close = false;
-        let mut save = false;
-        let mut edited = false;
-        let current = &self.project.reviews[self.current];
-        let (r, old) = if current.hosts.iter().any(|h| h.id == id) {
-            (current, false)
-        } else if let Some(i) = self.previous {
-            (&self.project.reviews[i], true)
-        } else {
-            return;
-        };
-        let e = crate::classify::index(&r.scan);
-        let Some(ev) = e.get(&id) else {
-            return;
-        };
-        let title = if !h.label.is_empty() {
-            h.label.clone()
-        } else {
-            let n = values(ev, Name);
-            if n.is_empty() { values(ev, Ip) } else { n }
-        };
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.;
-                ui.add(egui::Label::new(Text::new(&title).font(bold(17.))).truncate());
-                let vendor = shown(&h, ev, Vendor);
-                ui.label(
-                    Text::new(if vendor.is_empty() {
-                        values(ev, Ip)
-                    } else {
-                        format!("{}  ·  {vendor}", values(ev, Ip))
-                    })
-                    .size(12.5)
-                    .color(p.muted),
-                );
-            });
-            ui.with_layout(Flow::right_to_left(Align::Min), |ui| {
-                close = ui
-                    .add(Button::new(Text::new("✕").size(16.).color(p.muted)).frame(false))
-                    .on_hover_text("Esc")
-                    .clicked();
-            });
-        });
-        if old {
-            ui.label(
-                Text::new("Host nie występuje w bieżącym przeglądzie. Dane z poprzedniego.")
-                    .color(p.warn),
-            );
-        }
-        ui.add_space(8.);
-        let can_full =
-            !self.busy() && !self.project.locked() && self.profile != Profile::PassiveOnly;
-        let minutes = 65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
-        let mut full = None;
-        ScrollArea::vertical().id_salt(id).show(ui, |ui| {
-            let section = |ui: &mut Ui, name: &str| {
-                ui.add_space(10.);
-                caption(&p, ui, name);
-            };
-            section(ui, "Identyfikacja");
-            egui::Grid::new("ident")
-                .num_columns(2)
-                .spacing([14., 6.])
-                .show(ui, |ui| {
-                    for key in [Ip, Mac, Vendor, Name, Model, Firmware, Serial, Os, Vlan] {
-                        let v = shown(&h, ev, key);
-                        if v.is_empty() {
-                            continue;
-                        }
-                        let title = if h.manual(key).is_some() {
-                            format!("{} (ręcznie)", key_label(key))
-                        } else {
-                            key_label(key).to_owned()
-                        };
-                        ui.label(Text::new(title).color(p.muted));
-                        if matches!(key, Ip | Mac | Serial) {
-                            ui.label(Text::new(v).monospace());
-                        } else {
-                            ui.label(v);
-                        }
-                        ui.end_row();
-                    }
-                });
-            // Podsieć tylko z wiarygodnego źródła: maska zgłoszona przez urządzenie lub
-            // tablice (SNMP, import), albo podsieć karty, przez którą skanowano.
-            // Sam zakres skanu (np. /16) nie mówi nic o konfiguracji hosta.
-            let r = &self.project.reviews[self.current];
-            let nets = located(ev, r, &self.cards);
-            let links = self
-                .map
-                .links
-                .iter()
-                .filter(|l| l.a_host == id || l.b_host == id)
-                .collect::<Vec<_>>();
-            if !nets.is_empty() || !links.is_empty() {
-                section(ui, "Położenie w sieci");
-            }
-            for (net, how) in &nets {
-                ui.horizontal(|ui| {
-                    ui.label(Text::new(net.to_string()).monospace());
-                    ui.label(Text::new(*how).size(12.5).color(p.muted));
-                });
-                for g in &self.map.groups {
-                    if g.subnet == net.to_string() && g.hosts.contains(&id) {
-                        for gateway in &g.gateways {
-                            ui.label(
-                                Text::new(format!("Brama {gateway}"))
-                                    .monospace()
-                                    .color(p.muted),
-                            );
-                        }
-                    }
-                }
-            }
-            for l in links {
-                ui.label(format!("{}  ·  {}", relation(l), confidence(l.confidence)));
-            }
-            section(ui, "Opis");
-            ui.add_enabled_ui(!self.project.locked(), |ui| {
-                let found = |key| values(ev, key);
-                for (title, v, hint) in [
-                    ("Nazwa własna", &mut h.label, String::new()),
-                    ("Rola", &mut h.role, String::new()),
-                    ("Lokalizacja", &mut h.location, String::new()),
-                    ("Producent", &mut h.vendor, found(Vendor)),
-                    ("Model", &mut h.model, found(Model)),
-                    ("Firmware", &mut h.firmware, found(Firmware)),
-                ] {
-                    ui.label(Text::new(title).size(12.5).color(p.muted));
-                    edited |= ui
-                        .add(
-                            egui::TextEdit::singleline(v)
-                                .min_size(egui::vec2(0., theme::FIELD_H))
-                                .desired_width(f32::INFINITY)
-                                .margin(Margin::symmetric(8, 6))
-                                .hint_text(if hint.is_empty() {
-                                    "—".to_owned()
-                                } else {
-                                    format!("wykryto: {hint}")
-                                }),
-                        )
-                        .changed();
-                }
-                ui.label(Text::new("Notatka").size(12.5).color(p.muted));
-                edited |= ui
-                    .add(
-                        egui::TextEdit::multiline(&mut h.note)
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY),
-                    )
-                    .changed();
-                ui.add_space(6.);
-                if !(self.autosave && self.project.db.is_some()) || self.dirty.host {
-                    let label = if self.autosave && self.project.db.is_some() {
-                        "Zapisz teraz"
-                    } else {
-                        "Zapisz opis"
-                    };
-                    save = ui
-                        .add_enabled(self.dirty.host || self.project.db.is_none(), primary(&p, label))
-                        .clicked();
-                }
-            });
-            let mut history = false;
-            for (pair, d) in self.project.reviews.windows(2).zip(&self.history) {
-                if d.status(id).is_empty() {
-                    continue;
-                }
-                if !history {
-                    section(ui, "Historia");
-                    history = true;
-                }
-                ui.label(
-                    Text::new(format!(
-                        "{}  ·  {}",
-                        local(pair[1].scan.started),
-                        d.status(id)
-                    ))
-                    .font(bold(13.)),
-                );
-                if let Some(fields) = d.changed.get(&id) {
-                    for v in fields {
-                        ui.label(
-                            Text::new(format!("{}   {} → {}", v.field, v.before, v.after))
-                                .size(12.5)
-                                .color(p.muted),
-                        );
-                    }
-                }
-            }
-            ui.add_space(8.);
-            egui::CollapsingHeader::new(Text::new("SKĄD TO WIEMY").font(bold(11.5)).color(p.muted))
-                .id_salt(("source", id))
-                .default_open(false)
-                .show_unindented(ui, |ui| {
-            for key in [Vendor, Model, Firmware] {
-                if h.manual(key).is_some() {
-                    ui.label(
-                        Text::new(format!("{}  ·  wpisano ręcznie", key_label(key)))
-                            .size(12.5)
-                            .color(p.muted),
-                    );
-                }
-            }
-            for (key, sources, at) in provenance(&r.scan, id) {
-                ui.label(
-                    Text::new(format!(
-                        "{}  ·  {}  ·  {}",
-                        key_label(key),
-                        sources.join(", "),
-                        local(at)
-                    ))
-                    .size(12.5)
-                    .color(p.muted),
-                );
-            }
-                });
-            section(ui, "Usługi");
-            let all: Vec<_> = r.scan.services.iter().filter(|s| s.host_id == id).collect();
-            let closed = all
-                .iter()
-                .filter(|s| s.state == crate::model::PortState::Closed)
-                .count();
-            let mut services: Vec<_> = all
-                .into_iter()
-                .filter(|s| s.state != crate::model::PortState::Closed)
-                .collect();
-            services.sort_by_key(|s| {
-                (
-                    s.name.is_empty(),
-                    s.state != crate::model::PortState::Open,
-                    s.proto.clone(),
-                    s.port,
-                )
-            });
-            let known = services.iter().filter(|s| !s.name.is_empty()).count();
-            if !services.is_empty() || closed > 0 {
-                ui.label(
-                    Text::new(format!(
-                        "{known} rozpoznanych  ·  {} nierozpoznanych  ·  {closed} zamkniętych pominięto",
-                        services.len() - known
-                    ))
-                    .size(12.5)
-                    .color(p.muted),
-                );
-            }
-            if services.is_empty() {
-                ui.label(Text::new("Brak otwartych portów.").color(p.muted));
-            }
-            for s in services {
-                Frame::new()
-                    .fill(p.card)
-                    .corner_radius(10)
-                    .inner_margin(Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                Text::new(format!("{}/{}", s.port, s.proto))
-                                    .monospace()
-                                    .color(p.accent2),
-                            );
-                            let color = match s.state {
-                                crate::model::PortState::Open => p.good,
-                                crate::model::PortState::Closed => p.muted,
-                                _ => p.warn,
+                            let color = if j == 0 {
+                                [p.good, p.warn, p.bad, p.muted, p.text][row.change]
+                            } else {
+                                p.text
                             };
-                            theme::pill(ui, s.state.label_pl(), color, color.gamma_multiply(0.15));
-                        });
-                        ui.label(if s.name.is_empty() {
-                            "Otwarty port, usługa nieustalona"
-                        } else {
-                            &s.name
-                        });
-                        if !s.banner.is_empty() {
-                            ui.label(Text::new(&s.banner).size(12.).monospace().color(p.muted));
+                            cell(
+                                ui,
+                                area,
+                                &row.fields[field],
+                                if j == 1 || j == 2 {
+                                    FontId::monospace(12.)
+                                } else {
+                                    FontId::proportional(13.)
+                                },
+                                color,
+                            );
+                            x += widths[j];
                         }
-                    });
-                ui.add_space(4.);
-            }
-            if let Some(ip) = values(ev, Ip)
-                .split(", ")
-                .next()
-                .and_then(|v| v.parse::<std::net::IpAddr>().ok())
-                && !old
-            {
-                ui.add_space(4.);
-                if ui
-                    .add_enabled(
-                        can_full,
-                        theme::ghost(&p, &format!("Pełny skan TCP 1–65535 · ok. {minutes} min")),
-                    )
-                    .on_hover_text(
-                        "Sprawdza wszystkie porty TCP tylko tego hosta, w wybranym profilu.",
-                    )
-                    .clicked()
-                {
-                    full = Some(ip);
-                }
-            }
-            ui.add_space(12.);
+                        if response.clicked() {
+                            if expanded {
+                                self.table_state.expanded.remove(&id);
+                            } else {
+                                self.table_state.expanded.insert(id, 350.);
+                            }
+                            ui.ctx().request_repaint();
+                        }
+                        if expanded {
+                            let mut host = self.host_edits.get(&id).unwrap_or(&row.h).clone();
+                            let start = ui.cursor().top();
+                            ui.push_id(id, |ui| {
+                                ui.spacing_mut().item_spacing.y = 5.;
+                                if self.detail(ui, &mut host, width, avail, &mut save, &mut full) {
+                                    changed = Some(host);
+                                }
+                            });
+                            let measured = ui.cursor().top() - start;
+                            if let Some(h) = self.table_state.expanded.get_mut(&id)
+                                && (*h - measured).abs() > 0.1
+                            {
+                                *h = measured;
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    }
+                });
+            });
         });
-        if edited {
+        if let Some(h) = changed {
             self.host_edits.insert(h.id, h.clone());
             self.touch(|d| d.host = true);
+            self.apply_host(&h);
         }
         if save {
             self.action(Self::save_host_edits);
-        }
-        if !close {
-            self.draft = Some(h);
         }
         if let Some(ip) = full {
             self.full_tcp = Some(ip);
@@ -923,6 +690,213 @@ impl App {
                 Ok(())
             });
         }
+    }
+
+    fn detail(
+        &self,
+        ui: &mut Ui,
+        h: &mut Host,
+        width: f32,
+        avail: f32,
+        save: &mut bool,
+        full: &mut Option<IpAddr>,
+    ) -> bool {
+        let p = self.p;
+        let id = h.id;
+        let old = self.delta.missing.contains(&id) || self.delta.unchecked.contains(&id);
+        let r = &self.project.reviews[if old {
+            self.previous.unwrap_or(self.current)
+        } else {
+            self.current
+        }];
+        let ev = &crate::classify::Evidence {
+            observations: r
+                .scan
+                .observations
+                .iter()
+                .filter(|o| o.host_id == id)
+                .collect(),
+            services: r.scan.services.iter().filter(|s| s.host_id == id).collect(),
+        };
+        let mut edited = false;
+        Frame::new()
+            .fill(p.raised.gamma_multiply(0.55))
+            .inner_margin(Margin::same(14))
+            .show(ui, |ui| {
+                ui.set_width(width - 28.);
+                let mut section = |ui: &mut Ui, i: usize| {
+                    ui.set_max_width(ui.available_width());
+                    caption(&p, ui, ["Opis", "Porty", "Usługi"][i]);
+                    match i {
+                        0 => {
+                            ui.add_enabled_ui(!self.project.locked(), |ui| {
+                                for (title, v, hint) in [
+                                    ("Nazwa", &mut h.label, values(ev, Name)),
+                                    ("Rola", &mut h.role, String::new()),
+                                    ("Lokalizacja", &mut h.location, String::new()),
+                                    ("Firmware", &mut h.firmware, values(ev, Firmware)),
+                                    ("Producent", &mut h.vendor, values(ev, Vendor)),
+                                    ("Model", &mut h.model, values(ev, Model)),
+                                ] {
+                                    ui.horizontal(|ui| {
+                                        ui.add_sized(
+                                            [77., theme::FIELD_H],
+                                            egui::Label::new(
+                                                Text::new(title).size(12.).color(p.muted),
+                                            ),
+                                        );
+                                        edited |= ui
+                                            .add(
+                                                egui::TextEdit::singleline(v)
+                                                    .min_size(vec2(0., theme::FIELD_H))
+                                                    .margin(Margin::ZERO)
+                                                    .align(egui::Align2::LEFT_CENTER)
+                                                    .desired_width(ui.available_width())
+                                                    .hint_text(if hint.is_empty() {
+                                                        "—".to_owned()
+                                                    } else {
+                                                        format!("wykryto: {hint}")
+                                                    }),
+                                            )
+                                            .changed();
+                                    });
+                                }
+                                ui.label(Text::new("Notatka").size(12.).color(p.muted));
+                                edited |= ui
+                                    .add(
+                                        egui::TextEdit::multiline(&mut h.note)
+                                            .desired_rows(2)
+                                            .desired_width(f32::INFINITY),
+                                    )
+                                    .changed();
+                                if self.dirty.host || edited {
+                                    *save |= ui.add(ghost(&p, "Zapisz opis")).clicked();
+                                }
+                            });
+                        }
+                        1 => {
+                            let groups = port_groups(&ev.services);
+                            if groups.is_empty() {
+                                ui.label(Text::new("Brak wyników").color(p.muted));
+                            }
+                            ScrollArea::vertical()
+                                .id_salt(("ports", id))
+                                .max_height(280.)
+                                .show(ui, |ui| {
+                                    for (name, list) in groups {
+                                        ui.label(
+                                            Text::new(format!("{name} ({})", list.len()))
+                                                .font(bold(13.)),
+                                        );
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = vec2(4., 4.);
+                                            for s in list {
+                                                theme::pill(
+                                                    ui,
+                                                    &format!("{}/{}", s.proto, s.port),
+                                                    p.text,
+                                                    p.raised,
+                                                );
+                                            }
+                                        });
+                                    }
+                                });
+                            if !old && let Some(ip) = ev.first(Ip).parse().ok() {
+                                let minutes =
+                                    65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
+                                if ui
+                                    .add_enabled(
+                                        !self.busy()
+                                            && !self.project.locked()
+                                            && self.profile != Profile::PassiveOnly,
+                                        ghost(&p, "Pełny skan TCP"),
+                                    )
+                                    .on_hover_text(format!(
+                                        "Porty 1–65535 tego hosta · ok. {minutes} min"
+                                    ))
+                                    .clicked()
+                                {
+                                    *full = Some(ip);
+                                }
+                            }
+                        }
+                        _ => {
+                            use crate::model::PortState::*;
+                            let mut services = ev
+                                .services
+                                .iter()
+                                .copied()
+                                .filter(|s| matches!(s.state, Open | OpenOrFiltered))
+                                .collect::<Vec<_>>();
+                            services.sort_by_key(|s| (s.name.is_empty(), s.port, &s.proto));
+                            if services.is_empty() {
+                                ui.label(Text::new("Brak usług").color(p.muted));
+                            }
+                            ScrollArea::vertical()
+                                .id_salt(("services", id))
+                                .max_height(320.)
+                                .show(ui, |ui| {
+                                    for s in services {
+                                        let name = if s.name.is_empty() {
+                                            "usługa nieustalona"
+                                        } else {
+                                            &s.name
+                                        };
+                                        let mut label = format!("{}/{} {name}", s.proto, s.port);
+                                        if !s.banner.is_empty() && !s.name.is_empty() {
+                                            label.push_str(&format!(" · {}", s.banner));
+                                        }
+                                        ui.add(egui::Label::new(Text::new(label).size(13.)).wrap())
+                                            .on_hover_text(&s.banner);
+                                    }
+                                });
+                        }
+                    }
+                };
+                if avail < 940. {
+                    for i in 0..3 {
+                        ui.push_id(i, |ui| section(ui, i));
+                        ui.add_space(6.);
+                    }
+                } else {
+                    ui.columns(3, |cols| {
+                        for (i, col) in cols.iter_mut().enumerate() {
+                            section(col, i);
+                        }
+                    });
+                }
+                ui.collapsing("Skąd to wiemy", |ui| {
+                    for key in [Vendor, Model, Firmware] {
+                        if h.manual(key).is_some() {
+                            ui.label(format!("{} · wpisano ręcznie", key_label(key)));
+                        }
+                    }
+                    for (key, sources, at) in provenance(&r.scan, id) {
+                        ui.label(format!(
+                            "{} · {} · {}",
+                            key_label(key),
+                            sources.join(", "),
+                            local(at)
+                        ));
+                    }
+                    for (net, how) in located(ev, r, &self.cards) {
+                        ui.label(format!("{net} · {how}"));
+                    }
+                    for link in self
+                        .map
+                        .links
+                        .iter()
+                        .filter(|l| l.a_host == id || l.b_host == id)
+                    {
+                        ui.label(format!(
+                            "{} · {}",
+                            relation(link),
+                            confidence(link.confidence)
+                        ));
+                    }
+                });
+            });
+        edited
     }
 }
 
@@ -943,5 +917,74 @@ fn key_label(key: ObservationKey) -> &'static str {
         Segment => "Segment",
         Protocol => "Protokół",
         Egress => "Wyjście",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_columns_sort_in_both_directions_and_widths_persist() -> Result<()> {
+        let mut a = App::default();
+        a.show_sample()?;
+        a.rows.truncate(2);
+        let id = a.rows[0].h.id;
+        for (i, row) in a.rows.iter_mut().enumerate() {
+            row.change = i;
+            row.address = Some(format!("192.0.2.{}", i + 9).parse()?);
+            row.h.last_seen = 100 + i as i64;
+            for k in [2, 3, 5, 7] {
+                row.fields[k] = ["alpha", "Beta"][i].into();
+            }
+        }
+        for order in 0..7 {
+            a.table_state.order = order;
+            for descending in [true, false] {
+                a.table_state.descending = descending;
+                a.table_state.sort(&mut a.rows);
+                assert_eq!(a.rows[usize::from(descending)].h.id, id);
+            }
+        }
+        a.table_state.widths[2] = 223.;
+        let mut b = App::default();
+        b.restore_prefs(&a.prefs_json());
+        assert_eq!(b.table_state.widths, a.table_state.widths);
+        Ok(())
+    }
+
+    #[test]
+    fn groups_skip_empty_and_order_by_state_then_port() {
+        use crate::model::{PortState::*, Service};
+        let list = [
+            (Closed, 80),
+            (Open, 443),
+            (Filtered, 25),
+            (Open, 22),
+            (OpenOrFiltered, 53),
+        ]
+        .map(|(state, port)| Service {
+            host_id: Uuid::nil(),
+            proto: "tcp".into(),
+            port,
+            state,
+            name: String::new(),
+            banner: String::new(),
+            at: 1,
+        });
+        let groups = port_groups(&list.iter().collect::<Vec<_>>());
+        assert_eq!(
+            groups.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+            [
+                "Otwarte",
+                "Otwarte lub filtrowane",
+                "Filtrowane",
+                "Zamknięte"
+            ]
+        );
+        assert_eq!(
+            groups[0].1.iter().map(|s| s.port).collect::<Vec<_>>(),
+            [22, 443]
+        );
+        assert_eq!(port_groups(&[&list[0]]).len(), 1);
     }
 }

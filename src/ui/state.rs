@@ -236,13 +236,13 @@ impl App {
         self.last = None;
         self.query.clear();
         self.pins.clear();
-        self.draft = None;
+        self.table_state.collapse();
         self.view = View::L3;
         self.pending = None;
         self.message.clear();
         self.dirty = Dirty::default();
         self.host_edits.clear();
-        self.shown = None;
+
         self.edited = None;
         self.saved_at = None;
         if let Some(db) = &self.project.db {
@@ -287,10 +287,7 @@ impl App {
         }
         self.map = Map::from_review(now);
         self.rows.extend(hosts::rows(now, &self.delta));
-        self.rows.sort_by_key(|r| (r.address, r.h.id));
-        if self.descending {
-            self.rows.reverse();
-        }
+        self.table_state.sort(&mut self.rows);
     }
 
     pub(super) fn open(&mut self, path: PathBuf) -> Result<()> {
@@ -573,12 +570,12 @@ impl App {
         let current = self.current;
         let previous = self.previous;
         let page = self.page;
-        let draft = self.draft.take();
+        let expanded = std::mem::take(&mut self.table_state.expanded);
         self.replace(Project::read(db, path)?);
         self.current = current.min(self.project.reviews.len().saturating_sub(1));
         self.previous = previous;
         self.page = page;
-        self.draft = draft;
+        self.table_state.expanded = expanded;
         self.refresh();
         self.message = format!("Zapisano projekt „{site}”. Autozapis jest teraz dostępny.");
         Ok(())
@@ -659,7 +656,7 @@ impl App {
         Ok(())
     }
 
-    /// Po przejściu do innego hosta pokazuje niezapisany opis poprzedniego w liście.
+    /// Odświeża widoki także wtedy, gdy autozapis jest wyłączony.
     pub(super) fn apply_host(&mut self, h: &Host) {
         for r in &mut self.project.reviews {
             if let Some(old) = r.hosts.iter_mut().find(|old| old.id == h.id) {

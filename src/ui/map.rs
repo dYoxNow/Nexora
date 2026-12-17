@@ -78,7 +78,9 @@ impl App {
                 });
         });
         if let Some(h) = pick {
-            self.draft = Some(h);
+            self.table_state.focus(h.id);
+            self.view = View::L3;
+            self.query.clear();
         }
     }
 
@@ -193,7 +195,9 @@ impl App {
                     let response =
                         ui.interact(node, ui.scope_id().with(id), egui::Sense::click_and_drag());
                     if response.clicked() {
-                        self.draft = Some(row.h.clone());
+                        self.table_state.focus(row.h.id);
+                        self.view = View::L3;
+                        self.query.clear();
                     }
                     if response.dragged() && self.layout == Layout::Manual {
                         let delta = response.drag_delta();

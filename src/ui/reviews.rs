@@ -300,7 +300,7 @@ impl App {
         if let Some((curr, prev)) = selected {
             self.current = curr;
             self.previous = prev;
-            self.draft = None;
+            self.table_state.collapse();
             self.refresh();
         }
     }

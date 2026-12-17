@@ -76,7 +76,7 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
                 };
             }
             if page == 2 {
-                app.draft = Some(app.rows[0].h.clone());
+                app.table_state.focus(app.rows[0].h.id);
             }
         }
     }
@@ -84,7 +84,7 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     let path = d.path().join("real.nexora");
     drop(Store::create(&path, "Test")?);
     app.open(path)?;
-    assert!(app.rows.is_empty() && app.draft.is_none() && !app.project.simulated());
+    assert!(app.rows.is_empty() && app.table_state.expanded.is_empty() && !app.project.simulated());
     Ok(())
 }
 
@@ -110,6 +110,14 @@ fn large_review_virtualizes_and_searches_all_addresses() {
     let ctx = egui::Context::default();
     theme::configure(&ctx, Mode::Dark);
     assert!(frame(&mut a, &ctx, vec2(1366., 768.)) < 3000);
+    for row in a.rows.iter().take(3) {
+        a.table_state.expanded.insert(row.h.id, 300.);
+    }
+    for _ in 0..3 {
+        frame(&mut a, &ctx, vec2(1366., 768.));
+    }
+    assert!((1..40).contains(&a.table_state.rendered));
+    assert_eq!(a.table_state.expanded.len(), 3);
 }
 
 #[test]

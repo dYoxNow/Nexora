@@ -1274,7 +1274,7 @@ impl App {
         self.current = self.project.reviews.len() - 1;
         self.previous = self.current.checked_sub(1);
         self.query.clear();
-        self.draft = None;
+        self.table_state.collapse();
         self.refresh();
         count
     }
