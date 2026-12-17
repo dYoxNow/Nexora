@@ -4,6 +4,7 @@
 use super::api::UdpReply;
 use super::api::{Mac, NetApi};
 use super::catalog::CATALOG;
+use super::egress::{self, Station};
 use super::events::{CHANNEL, Phase, ScanEvent, Warning};
 use super::plan::{Ipv6Evidence, Profile, ScanPlan, card_prefixes, source_prefix};
 use super::plan::{OtOptions, Snmp};
@@ -91,6 +92,8 @@ struct Ctx {
     full_tcp: Vec<IpAddr>,
     assume_up: bool,
     identify: bool,
+    egress: bool,
+    dns: Vec<IpAddr>,
     ot: OtOptions,
     snmp: Snmp,
     targets: BTreeSet<IpAddr>,
@@ -144,6 +147,12 @@ pub fn start(
         full_tcp: plan.full_tcp.clone(),
         assume_up: plan.assume_up,
         identify: plan.identify,
+        egress: plan.egress,
+        dns: card
+            .dns
+            .iter()
+            .filter_map(|d| d.parse::<IpAddr>().ok())
+            .collect(),
         ot: plan.ot.clone(),
         snmp: plan.snmp.clone(),
         targets: targets.iter().copied().collect(),
@@ -228,6 +237,9 @@ impl Ctx {
                 if self.identify && !self.cancelled() {
                     let switches = self.udp(&limits, &live);
                     self.switches(&limits, &switches);
+                }
+                if self.egress && !self.cancelled() {
+                    self.egress(&limits);
                 }
                 done.store(true, Ordering::Release);
             });
@@ -612,6 +624,28 @@ impl Ctx {
                 at,
             });
         }
+    }
+
+    fn egress(&self, limits: &SafetyLimits) {
+        let Some(source) = self.source4 else {
+            return;
+        };
+        let Some(slot) = limits.try_acquire(Uuid::new_v5(&Uuid::NAMESPACE_OID, b"egress")) else {
+            return;
+        };
+        let station = Station {
+            source,
+            gateway: self.gateway,
+            dns: &self.dns,
+        };
+        let cancelled = || self.cancelled();
+        let report = egress::test(&*self.api, &slot, &station, &cancelled);
+        drop(slot);
+        self.emit(ScanEvent::Egress {
+            station: IpAddr::V4(source),
+            report,
+            at: now(),
+        });
     }
 
     /// WS-Discovery, SSDP and mDNS once per scan on the selected card, only
