@@ -3,6 +3,7 @@ use anyhow::{Context, Result, ensure};
 use nexora::system;
 use std::path::{Path, PathBuf};
 fn main() -> Result<()> {
+    nexora::domain::offset();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args
         .first()

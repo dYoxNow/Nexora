@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use std::path::Path;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024;
 pub fn bounded_read(path: &Path, max: u64) -> Result<Vec<u8>> {
-    use std::{fs, io::Read, os::windows::fs::OpenOptionsExt};
+    use std::{fs, io::Read};
     let meta = fs::symlink_metadata(path)?;
     ensure!(meta.is_file() && !meta.is_symlink(), "Wybierz zwykły plik.");
     ensure!(
@@ -14,10 +14,7 @@ pub fn bounded_read(path: &Path, max: u64) -> Result<Vec<u8>> {
     );
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     // Do not ingest a file held open by a writer even if it shares read access.
-    fs::OpenOptions::new()
-        .read(true)
-        .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
-        .open(path)?
+    crate::system::open_shared_read(path)?
         .take(max + 1)
         .read_to_end(&mut bytes)?;
     ensure!(
