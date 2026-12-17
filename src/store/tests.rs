@@ -371,3 +371,22 @@ fn encrypted_legacy_has_only_a_message_and_cannot_be_imported() -> Result<()> {
     assert_eq!(before, fs::read(&path)?);
     Ok(())
 }
+
+#[test]
+fn site_and_meta_updates_persist_and_respect_read_only() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("meta.nexora");
+    let mut db = Store::create(&path, "Pierwsza")?;
+    assert_eq!(db.meta("ui.scan")?, None);
+    db.set_site("Druga")?;
+    db.set_meta("ui.scan", "{}")?;
+    db.set_meta("ui.scan", r#"{"range":"10.0.0.0/24"}"#)?;
+    drop(db);
+    let db = Store::open(&path)?;
+    assert_eq!(db.site()?, "Druga");
+    assert_eq!(
+        db.meta("ui.scan")?.as_deref(),
+        Some(r#"{"range":"10.0.0.0/24"}"#)
+    );
+    Ok(())
+}

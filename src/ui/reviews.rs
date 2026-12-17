@@ -21,11 +21,8 @@ impl App {
             "json" => doc.json()?,
             _ => doc.pdf()?,
         };
-        self.message = state::save_file(
-            &format!("{}.{kind}", if changes { "Zmiany" } else { "Przeglad" }),
-            &data,
-        )?;
-        Ok(())
+        let name = self.export_name(if changes { "zmiany" } else { "przegląd sieci" });
+        self.export(&name, kind, &data)
     }
 
     fn apply_plan(&mut self, plan: &crate::baseline::Plan) {
@@ -34,6 +31,12 @@ impl App {
             "IT standard" | "ItStandard" => Profile::ItStandard,
             "Tylko pasywnie" | "PassiveOnly" => Profile::PassiveOnly,
             _ => Profile::OtSafe,
+        };
+        self.preset = match self.profile {
+            _ if !plan.extra_ports.is_empty() => scan::Preset::Custom,
+            Profile::OtSafe => scan::Preset::Ot,
+            Profile::ItStandard => scan::Preset::It,
+            Profile::PassiveOnly => scan::Preset::Custom,
         };
         let f = |k: &str| plan.flags.get(k).copied().unwrap_or(false);
         self.assume_up = f("assume_up");
@@ -60,7 +63,6 @@ impl App {
                 .collect::<Vec<_>>()
                 .join(", ");
         }
-        self.confirm_large = true;
     }
 
     fn history(&mut self, ui: &mut Ui) -> Option<(usize, Option<usize>)> {

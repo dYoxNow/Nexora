@@ -11,8 +11,8 @@ Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiekta
 ## Uruchomienie
 
 1. Rozpakuj `Nexora-Portable.zip` do lokalnego folderu i porównaj sumę `Nexora.exe` z plikiem `SHA256SUMS.txt`.
-2. Uruchom `Nexora.exe`. W widoku **Skan** wybierz kartę sieciową, sprawdź zakres i profil, a potem naciśnij **Skanuj** (F5).
-3. Wyniki zobaczysz w widokach **Hosty**, **Mapa** i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
+2. Uruchom `Nexora.exe`. Wpisz nazwę obiektu w górnym pasku, w widoku **Skan** wybierz kartę sieciową, zakres i profil (OT, IT albo Własny), a potem naciśnij **Skanuj** (F5). Terminal w widoku Skan pokazuje na żywo każdą wykonywaną komendę.
+3. Wyniki zobaczysz w widokach **Sieć** (hosty, podsieci i połączenia L2) i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
 
 Pełny opis pracy z programem znajduje się w [instrukcji](docs/instrukcja.md).
 
@@ -31,11 +31,11 @@ Każdy pakiet przechodzi przez ogranicznik tempa:
 
 | Profil | Pakiety na sekundę | Hosty naraz | Połączenia na host |
 |---|---|---|---|
-| OT bezpieczny (domyślny) | 20 | 4 | 1 |
-| IT standard | 200 | 32 | 4 |
-| Tylko pasywnie | 0 | 0 | 0 |
+| OT (domyślny) | 20 | 4 | 1 |
+| IT | 200 | 32 | 4 |
+| Własny | 20, 200 albo 0 (pasywnie) | 4, 32 albo 0 | 1, 4 albo 0 |
 
-Esc zatrzymuje skan w ciągu sekundy. Odłączenie kabla przerywa skan bez przełączania na inną kartę. Zakres jest ograniczony do 65 536 adresów.
+Esc zatrzymuje skan w ciągu sekundy. Odłączenie kabla przerywa skan bez przełączania na inną kartę. Zakres ponad 1024 adresy wyświetla ostrzeżenie, a górny limit to 65 536 adresów.
 
 ## Bezpieczeństwo danych
 

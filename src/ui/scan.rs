@@ -2,17 +2,17 @@ use super::*;
 use crate::{
     correlate::correlate,
     domain::now,
-    model::{ScanStatus, Source},
+    model::{PortState, ScanStatus, Source},
     scan::{
         Recorder, ScanHandle,
         api::Mac,
         arp,
         events::{Phase, ScanEvent, Warning},
-        plan::{Ipv6Evidence, ScanPlan, card_prefixes, source_prefix},
+        plan::{Ipv6Evidence, ScanPlan, ScopeSummary, card_prefixes, source_prefix},
         tcp,
     },
 };
-use std::{net::IpAddr, time::Instant};
+use std::{collections::VecDeque, net::IpAddr, time::Instant};
 
 pub(super) struct Found {
     pub ip: IpAddr,
@@ -32,7 +32,39 @@ pub(super) struct Live {
     pub found: Vec<Found>,
     pub notes: Vec<String>,
     pub rate: f32,
+    progress: f32,
+    announced: Option<Phase>,
+    ports: Vec<u16>,
     sample: (Instant, u64),
+}
+
+impl Live {
+    /// Postęp całego skanu: wykrywanie 0–40%, porty i usługi 40–92%, zapytania UDP do końca.
+    pub fn overall(&self) -> f32 {
+        self.progress
+    }
+
+    fn update_progress(&mut self) {
+        let f = if self.total > 0 {
+            (self.done as f32 / self.total as f32).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let (from, to) = match self.phase {
+            Phase::Discovery => (0., 0.4),
+            Phase::Ports => (0.4, 0.92),
+            Phase::Services => (0.92, 0.99),
+        };
+        self.progress = self.progress.max(from + (to - from) * f);
+    }
+
+    pub fn phase_label(&self) -> &'static str {
+        match self.phase {
+            Phase::Discovery => "Wykrywanie hostów",
+            Phase::Ports => "Porty i usługi",
+            Phase::Services => "Zapytania UDP",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -41,7 +73,127 @@ pub(super) struct Summary {
     pub hosts: usize,
     pub open: usize,
     pub seconds: u64,
-    pub notes: Vec<String>,
+}
+
+/// Profil widoczny dla użytkownika. „Własny” pozwala wybrać tempo i listę portów.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Preset {
+    Ot,
+    It,
+    Custom,
+}
+
+impl Preset {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ot => "OT",
+            Self::It => "IT",
+            Self::Custom => "Własny",
+        }
+    }
+    fn key(self) -> &'static str {
+        match self {
+            Self::Ot => "ot",
+            Self::It => "it",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tone {
+    Prompt,
+    Info,
+    Good,
+    Open,
+    Quiet,
+    Warn,
+}
+
+pub(super) struct Line {
+    time: String,
+    tone: Tone,
+    text: String,
+}
+
+/// Dziennik w stylu terminala: komendy wykonywane przez Nexorę i ich wyniki na żywo.
+pub(super) struct Terminal {
+    lines: VecDeque<Line>,
+    pub prompt: String,
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        let mut t = Self {
+            lines: VecDeque::new(),
+            prompt: "nexora".into(),
+        };
+        t.push(
+            Tone::Info,
+            format!(
+                "Nexora {} · inwentaryzacja sieci OT/IT",
+                env!("CARGO_PKG_VERSION")
+            ),
+        );
+        t
+    }
+}
+
+const TERMINAL_LINES: usize = 6000;
+
+fn clock() -> String {
+    let local = now() / 1000 + i64::from(crate::domain::offset().whole_seconds());
+    let s = local.rem_euclid(86_400);
+    format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+}
+
+impl Terminal {
+    pub fn push(&mut self, tone: Tone, text: impl Into<String>) {
+        if self.lines.len() >= TERMINAL_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(Line {
+            time: clock(),
+            tone,
+            text: text.into(),
+        });
+    }
+
+    /// Komenda z promptem; długie komendy są łamane jak w powłoce, znakiem „\\” na końcu linii.
+    pub fn command(&mut self, cmd: impl AsRef<str>) {
+        let mut lines: Vec<String> = vec![format!("{}:~$", self.prompt)];
+        for (i, part) in cmd.as_ref().split(" --").enumerate() {
+            let part = if i == 0 {
+                part.to_owned()
+            } else {
+                format!("--{part}")
+            };
+            let last = lines.last_mut().expect("line");
+            if last.chars().count() + part.chars().count() > 64 && last.len() > 8 {
+                last.push_str(" \\");
+                lines.push(format!("    {part}"));
+            } else {
+                last.push(' ');
+                last.push_str(&part);
+            }
+        }
+        for line in lines {
+            self.push(Tone::Prompt, line);
+        }
+    }
+
+    fn text(&self) -> String {
+        self.lines
+            .iter()
+            .map(|l| format!("{}  {}", l.time, l.text))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[cfg(test)]
+    pub fn contains(&self, needle: &str) -> bool {
+        self.lines.iter().any(|l| l.text.contains(needle))
+    }
 }
 
 pub(super) fn parse_ports(text: &str) -> Result<Vec<u16>> {
@@ -83,7 +235,7 @@ fn warning_text(w: &Warning, ip: Option<IpAddr>) -> String {
     }
 }
 
-fn status_text(s: ScanStatus) -> &'static str {
+pub(super) fn status_text(s: ScanStatus) -> &'static str {
     match s {
         ScanStatus::Complete => "Zakończono",
         ScanStatus::Stopped => "Zatrzymano",
@@ -92,14 +244,104 @@ fn status_text(s: ScanStatus) -> &'static str {
     }
 }
 
+fn ports_arg(ports: &[u16]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < ports.len() {
+        let start = ports[i];
+        let mut end = start;
+        while i + 1 < ports.len() && ports[i + 1] == end + 1 {
+            i += 1;
+            end = ports[i];
+        }
+        out.push(if end > start + 1 {
+            format!("{start}-{end}")
+        } else if end == start + 1 {
+            format!("{start},{end}")
+        } else {
+            start.to_string()
+        });
+        i += 1;
+    }
+    let mut text = out.join(",");
+    if text.len() > 90 {
+        let cut = text[..90].rfind(',').unwrap_or(90);
+        text.truncate(cut);
+        text.push_str(",…");
+    }
+    text
+}
+
+const OT_PROBES: [(&str, &str); 13] = [
+    ("Modbus TCP", "Identyfikacja urządzenia (funkcja 43/14)"),
+    ("SunSpec", "Odczyt znacznika SunS (funkcja 3)"),
+    ("Siemens S7", "Odczyt SZL: model i firmware"),
+    ("IEC 61850 MMS", "Identify: producent i model"),
+    ("OPC UA", "Wiadomość HEL"),
+    ("IEC 60870-5-104", "TESTFR act"),
+    ("DNP3", "Request Link Status"),
+    ("EtherNet/IP", "ListIdentity"),
+    ("BACnet/IP", "Who-Is i odczyt obiektu Device"),
+    ("Omron FINS", "Odczyt danych kontrolera"),
+    ("Niagara Fox", "fox hello"),
+    ("KNX/IP", "SEARCH_REQUEST"),
+    ("CoAP", "GET /.well-known/core"),
+];
+
+fn ot_flags(o: &mut OtOptions) -> [&mut bool; 13] {
+    [
+        &mut o.modbus,
+        &mut o.sunspec,
+        &mut o.s7,
+        &mut o.mms,
+        &mut o.opc_ua,
+        &mut o.iec104,
+        &mut o.dnp3,
+        &mut o.enip,
+        &mut o.bacnet,
+        &mut o.fins,
+        &mut o.fox,
+        &mut o.knx,
+        &mut o.coap,
+    ]
+}
+
+const OT_KEYS: [&str; 13] = [
+    "modbus", "sunspec", "s7", "mms", "opc_ua", "iec104", "dnp3", "enip", "bacnet", "fins", "fox",
+    "knx", "coap",
+];
+
 impl App {
     pub(super) fn load_cards(&mut self) -> Result<()> {
         let previous = self.cards.get(self.card).map(|c| c.guid.clone());
         self.cards = crate::system::cards()?;
         self.card = previous
-            .and_then(|g| self.cards.iter().position(|c| c.guid == g))
+            .as_ref()
+            .and_then(|g| self.cards.iter().position(|c| &c.guid == g))
             .unwrap_or(0);
-        self.reset_range();
+        let same =
+            previous.is_some() && previous == self.cards.get(self.card).map(|c| c.guid.clone());
+        if !same || self.range.trim().is_empty() {
+            self.reset_range();
+        }
+        if let Some(c) = self.cards.get(self.card) {
+            self.term.prompt = format!("nexora@{}", c.name.replace(' ', "-"));
+            let ip = source_prefix(c)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "brak IPv4".into());
+            let gw = if c.gateways.is_empty() {
+                "brak bramy".to_owned()
+            } else {
+                format!("brama {}", c.gateways.join(", "))
+            };
+            self.term.push(
+                Tone::Info,
+                format!("Karta {} · {} · {ip} · {gw}", c.name, c.description),
+            );
+        } else {
+            self.term
+                .push(Tone::Warn, "Nie znaleziono kart sieciowych.".to_owned());
+        }
         Ok(())
     }
 
@@ -110,7 +352,84 @@ impl App {
             .map(ScanPlan::from_adapter)
             .map(|p| p.ranges.join(", "))
             .unwrap_or_default();
-        self.confirm_large = false;
+    }
+
+    fn set_preset(&mut self, preset: Preset) {
+        self.preset = preset;
+        match preset {
+            Preset::Ot => self.profile = Profile::OtSafe,
+            Preset::It => self.profile = Profile::ItStandard,
+            Preset::Custom => {}
+        }
+    }
+
+    pub(super) fn settings_json(&self) -> String {
+        let tempo = match self.profile {
+            Profile::OtSafe => "ot",
+            Profile::ItStandard => "it",
+            Profile::PassiveOnly => "passive",
+        };
+        let mut ot = serde_json::Map::new();
+        let mut copy = self.ot.clone();
+        for (key, flag) in OT_KEYS.iter().zip(ot_flags(&mut copy)) {
+            ot.insert((*key).into(), (*flag).into());
+        }
+        serde_json::json!({
+            "range": self.range,
+            "preset": self.preset.key(),
+            "tempo": tempo,
+            "ports": self.ports,
+            "assume_up": self.assume_up,
+            "snmp": self.snmp,
+            "ot": ot,
+        })
+        .to_string()
+    }
+
+    pub(super) fn restore_settings(&mut self, json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+            return;
+        };
+        if let Some(r) = v["range"].as_str().filter(|r| !r.trim().is_empty()) {
+            self.range = r.to_owned();
+        }
+        self.profile = match v["tempo"].as_str() {
+            Some("it") => Profile::ItStandard,
+            Some("passive") => Profile::PassiveOnly,
+            _ => Profile::OtSafe,
+        };
+        self.preset = match v["preset"].as_str() {
+            Some("it") => Preset::It,
+            Some("custom") => Preset::Custom,
+            _ => Preset::Ot,
+        };
+        self.set_preset(self.preset);
+        if let Some(p) = v["ports"].as_str() {
+            self.ports = p.to_owned();
+        }
+        self.assume_up = v["assume_up"].as_bool().unwrap_or(false);
+        self.snmp = v["snmp"].as_bool().unwrap_or(true);
+        let mut ot = OtOptions::default();
+        for (key, flag) in OT_KEYS.iter().zip(ot_flags(&mut ot)) {
+            *flag = v["ot"][*key].as_bool().unwrap_or(false);
+        }
+        self.ot = ot;
+    }
+
+    fn evidence(&self, card: &Adapter, ipv6: bool) -> Ipv6Evidence {
+        let mut evidence = Ipv6Evidence {
+            iface_guid: card.guid.clone(),
+            iface_luid: card.luid,
+            ..Default::default()
+        };
+        if ipv6 && let Ok(rows) = crate::system::neighbors(card.luid) {
+            for (ip, _) in rows {
+                if let IpAddr::V6(v6) = ip {
+                    evidence.neighbors.insert(v6);
+                }
+            }
+        }
+        evidence
     }
 
     fn plan(&self) -> Result<(ScanPlan, Adapter, Ipv6Evidence)> {
@@ -134,8 +453,12 @@ impl App {
             self.ot.clone()
         };
         plan.assume_up = self.assume_up;
-        plan.confirmed_large = self.confirm_large;
-        plan.tcp_ports = parse_ports(&self.ports)?;
+        plan.confirmed_large = true;
+        plan.tcp_ports = if self.preset == Preset::Custom {
+            parse_ports(&self.ports)?
+        } else {
+            vec![]
+        };
         plan.snmp = crate::scan::plan::Snmp {
             enabled: self.snmp,
             community: if self.community.trim().is_empty() {
@@ -150,19 +473,34 @@ impl App {
             plan.full_tcp = vec![ip];
             plan.assume_up = true;
         }
-        let mut evidence = Ipv6Evidence {
-            iface_guid: card.guid.clone(),
-            iface_luid: card.luid,
-            ..Default::default()
-        };
-        if let Ok(rows) = crate::system::neighbors(card.luid) {
-            for (ip, _) in rows {
-                if let IpAddr::V6(v6) = ip {
-                    evidence.neighbors.insert(v6);
-                }
-            }
-        }
+        let ipv6 = plan.ranges.iter().any(|r| r.contains(':'));
+        let evidence = self.evidence(&card, ipv6);
         Ok((plan, card, evidence))
+    }
+
+    fn scope(&self) -> Result<ScopeSummary> {
+        let (plan, card, evidence) = self.plan()?;
+        plan.validate(&card, &evidence)
+    }
+
+    /// Czy można teraz uruchomić skan; w razie przeszkody zwraca jej opis.
+    pub(super) fn can_scan(&self) -> std::result::Result<(), String> {
+        if self.project.locked() {
+            return Err("Projekt jest tylko do odczytu.".into());
+        }
+        if self.job.is_some() {
+            return Err("Trwa import pliku.".into());
+        }
+        if self.pending.is_some() {
+            return Err("Najpierw zapisz kopię projektu.".into());
+        }
+        if self.cards.is_empty() {
+            return Err("Brak karty sieciowej.".into());
+        }
+        if self.profile == Profile::PassiveOnly {
+            return Err("Tempo „pasywnie”: Nexora nie wyśle pakietów.".into());
+        }
+        self.scope().map(|_| ()).map_err(|e| format!("{e:#}"))
     }
 
     pub(super) fn start_scan(&mut self) -> Result<()> {
@@ -173,7 +511,52 @@ impl App {
         self.egress = false;
         let (plan, card, evidence) = planned?;
         let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet);
-        let handle = crate::scan::start(api, &plan, &card, &evidence)?;
+        let handle = match crate::scan::start(api, &plan, &card, &evidence) {
+            Ok(h) => h,
+            Err(e) => {
+                self.term.push(Tone::Warn, format!("Błąd: {e:#}"));
+                return Err(e);
+            }
+        };
+        let limits = plan.profile.limits();
+        let mut cmd = format!(
+            "nexora scan --iface {} --range {} --profile {} --rate {}/s --hosts {}",
+            card.name.replace(' ', "-"),
+            plan.ranges.join(","),
+            profile_label(plan.profile)
+                .split_whitespace()
+                .next()
+                .unwrap_or("OT")
+                .to_lowercase(),
+            limits.per_second,
+            limits.hosts
+        );
+        if plan.assume_up {
+            cmd.push_str(" --assume-up");
+        }
+        if plan.snmp.enabled {
+            cmd.push_str(" --snmp-get");
+        }
+        let probes: Vec<&str> = {
+            let mut ot = plan.ot.clone();
+            OT_KEYS
+                .iter()
+                .zip(ot_flags(&mut ot))
+                .filter(|(_, f)| **f)
+                .map(|(k, _)| *k)
+                .collect()
+        };
+        if !probes.is_empty() {
+            cmd.push_str(&format!(" --ot {}", probes.join(",")));
+        }
+        if plan.egress {
+            cmd.push_str(" --egress");
+        }
+        if !plan.full_tcp.is_empty() {
+            cmd.push_str(" --tcp-all");
+        }
+        self.term.push(Tone::Quiet, String::new());
+        self.term.command(cmd);
         let mut scan = Scan::new(now(), ScanStatus::Interrupted);
         scan.iface_guid.clone_from(&card.guid);
         scan.iface_name = format!("{} · {}", card.name, card.description);
@@ -224,6 +607,14 @@ impl App {
                     gateway: None,
                     at,
                 });
+                self.term.push(
+                    Tone::Good,
+                    format!(
+                        "host   {:<15}  {}  tablica ARP Windows",
+                        ip.to_string(),
+                        mac.map(|m| arp::format(&m)).unwrap_or_else(|| "—".into())
+                    ),
+                );
                 found.push(Found {
                     ip,
                     mac,
@@ -243,6 +634,9 @@ impl App {
             found,
             notes: vec![],
             rate: 0.,
+            progress: 0.,
+            announced: None,
+            ports: vec![],
             sample: (Instant::now(), 0),
         });
         self.last = None;
@@ -254,6 +648,7 @@ impl App {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        let term = &mut self.term;
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         let mut finished = None;
         for _ in 0..2000 {
@@ -262,13 +657,45 @@ impl App {
             };
             live.recorder.push(&event);
             match &event {
-                ScanEvent::Started { targets, .. } => live.targets = *targets,
+                ScanEvent::Started {
+                    targets,
+                    skipped,
+                    ports,
+                    ..
+                } => {
+                    live.targets = *targets;
+                    live.ports.clone_from(ports);
+                    term.push(
+                        Tone::Info,
+                        format!(
+                            "cel: {targets} adresów, {skipped} pominiętych, {} portów TCP",
+                            ports.len()
+                        ),
+                    );
+                    live.announced = Some(Phase::Discovery);
+                    term.command(format!("arp-scan --icmp --targets {targets}"));
+                }
                 ScanEvent::Progress { phase, done, total } => {
                     live.phase = *phase;
                     live.done = *done;
                     live.total = *total;
+                    live.update_progress();
+                    if live.announced != Some(*phase) {
+                        live.announced = Some(*phase);
+                        term.command(match phase {
+                            Phase::Discovery => format!("arp-scan --icmp --targets {total}"),
+                            Phase::Ports => format!(
+                                "tcp-connect -p {} --hosts {total} --banner",
+                                ports_arg(&live.ports)
+                            ),
+                            Phase::Services => {
+                                format!("udp-probe snmp,netbios,discovery --hosts {total}")
+                            }
+                        });
+                    }
                 }
                 ScanEvent::HostUp { ip, mac, via, .. } => {
+                    let fresh = !live.found.iter().any(|f| f.ip == *ip);
                     if let Some(f) = live.found.iter_mut().find(|f| f.ip == *ip) {
                         f.mac = f.mac.or(*mac);
                         f.via = *via;
@@ -280,9 +707,31 @@ impl App {
                             open: vec![],
                         });
                     }
+                    if fresh {
+                        let mac = mac.map(|m| arp::format(&m));
+                        let vendor = mac
+                            .as_deref()
+                            .and_then(crate::scan::oui::vendor)
+                            .unwrap_or("")
+                            .trim_end_matches([',', ' ']);
+                        term.push(
+                            Tone::Good,
+                            format!(
+                                "host   {:<15}  {:<17}  {:<5} {vendor}",
+                                ip.to_string(),
+                                mac.as_deref().unwrap_or("—"),
+                                hosts::source_label(*via)
+                            ),
+                        );
+                    }
                 }
                 ScanEvent::Port { target, state, .. } => {
-                    if *state == crate::model::PortState::Open {
+                    let open = *state == PortState::Open;
+                    term.push(
+                        if open { Tone::Open } else { Tone::Quiet },
+                        format!("tcp    {:<21}  {}", target.to_string(), state.label_pl()),
+                    );
+                    if open {
                         if let Some(f) = live.found.iter_mut().find(|f| f.ip == target.ip()) {
                             f.open.push((target.port(), String::new()));
                         } else {
@@ -299,8 +748,17 @@ impl App {
                     target,
                     proto,
                     name,
+                    detail,
                     ..
                 } if !name.is_empty() => {
+                    term.push(
+                        Tone::Open,
+                        format!(
+                            "usługa {:<21}  {proto:<3}  {name}  {}",
+                            target.to_string(),
+                            detail.chars().take(80).collect::<String>()
+                        ),
+                    );
                     let label = if *proto == "udp" {
                         format!("{}/udp {name}", target.port())
                     } else {
@@ -316,14 +774,23 @@ impl App {
                 }
                 ScanEvent::Service { .. } => {}
                 ScanEvent::Egress { report, .. } => {
-                    live.notes
-                        .push(format!("{} · {}", report.line(), report.checks.join(" · ")))
+                    let line = format!("{} · {}", report.line(), report.checks.join(" · "));
+                    term.push(Tone::Warn, line.clone());
+                    live.notes.push(line);
                 }
-                ScanEvent::Switch { ip, records, .. } => live.notes.push(format!(
-                    "{ip}: odczyt SNMP przełącznika, {} wierszy tablic",
-                    records.len()
-                )),
-                ScanEvent::Warning { ip, warning } => live.notes.push(warning_text(warning, *ip)),
+                ScanEvent::Switch { ip, records, .. } => {
+                    let line = format!(
+                        "{ip}: odczyt SNMP przełącznika, {} wierszy tablic",
+                        records.len()
+                    );
+                    term.push(Tone::Info, format!("snmp   {line}"));
+                    live.notes.push(line);
+                }
+                ScanEvent::Warning { ip, warning } => {
+                    let line = warning_text(warning, *ip);
+                    term.push(Tone::Warn, format!("uwaga  {line}"));
+                    live.notes.push(line);
+                }
                 ScanEvent::Finished { status, .. } => finished = Some(*status),
             }
         }
@@ -341,7 +808,6 @@ impl App {
         };
         let live = self.live.take().expect("live scan");
         let seconds = live.started.elapsed().as_secs();
-        let notes = live.notes.clone();
         let open = live.found.iter().map(|f| f.open.len()).sum();
         let (mut scan, _) = live.recorder.finish();
         scan.status = status;
@@ -349,12 +815,22 @@ impl App {
             scan.finished = Some(now());
         }
         let hosts = self.finish_review(scan);
+        self.term.push(
+            if status == ScanStatus::Complete {
+                Tone::Good
+            } else {
+                Tone::Warn
+            },
+            format!(
+                "{} · {hosts} hostów · {open} otwartych portów · {seconds} s",
+                status_text(status)
+            ),
+        );
         self.last = Some(Summary {
             status,
             hosts,
             open,
             seconds,
-            notes,
         });
     }
 
@@ -372,8 +848,9 @@ impl App {
         {
             self.message = format!(
                 "{:#}",
-                e.context("Nie udało się zapisać. Wybierz „Zapisz kopię”.")
+                e.context("Nie udało się zapisać. Wybierz „Projekt → Zapisz kopię”.")
             );
+            self.term.push(Tone::Warn, self.message.clone());
             self.pending = Some(r);
             return count;
         }
@@ -382,196 +859,197 @@ impl App {
         self.previous = self.current.checked_sub(1);
         self.query.clear();
         self.class = None;
+        self.subnet = None;
         self.draft = None;
         self.refresh();
         if self.template {
             self.template = false;
-            self.page = 3;
+            self.page = 2;
         }
         count
     }
 
     pub(super) fn scan_page(&mut self, ui: &mut Ui) {
-        let p = self.p;
-        let width = ui.available_width();
-        let narrow = width < 980.;
-        ScrollArea::vertical().id_salt("scan").show(ui, |ui| {
-            if narrow {
-                self.hero(ui, width);
-                ui.add_space(16.);
-                self.settings_card(ui, width);
-            } else {
-                let left = (width * 0.46).clamp(420., 560.);
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(left);
-                        self.hero(ui, left);
+        let before = self.settings_json();
+        let area = ui.available_rect_before_wrap();
+        if area.width() >= 860. {
+            let right = (area.width() * 0.42).clamp(370., 580.);
+            let gap = 16.;
+            let left = egui::Rect::from_min_max(
+                area.min,
+                egui::pos2(area.right() - right - gap, area.bottom()),
+            );
+            let side =
+                egui::Rect::from_min_max(egui::pos2(area.right() - right, area.top()), area.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
+                self.terminal(ui, left);
+            });
+            ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| {
+                ScrollArea::vertical()
+                    .id_salt("scan-settings")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let w = ui.available_width();
+                        self.settings_card(ui, w);
+                        ui.add_space(12.);
+                        self.import_card(ui, w);
                     });
-                    ui.add_space(16.);
-                    ui.vertical(|ui| {
-                        let rest = ui.available_width();
-                        self.settings_card(ui, rest);
+            });
+            ui.allocate_rect(area, egui::Sense::hover());
+        } else {
+            ScrollArea::vertical()
+                .id_salt("scan-narrow")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    self.settings_card(ui, w);
+                    ui.add_space(12.);
+                    let (rect, _) = ui.allocate_exact_size(vec2(w, 360.), egui::Sense::hover());
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                        self.terminal(ui, rect);
                     });
+                    ui.add_space(12.);
+                    self.import_card(ui, w);
                 });
-            }
-            ui.add_space(16.);
-            self.results_card(ui, width);
-            ui.add_space(16.);
-            self.import_card(ui, width);
-            let _ = p;
-        });
+        }
+        if self.settings_json() != before {
+            self.touch(|d| d.settings = true);
+        }
     }
 
-    fn hero(&mut self, ui: &mut Ui, width: f32) {
-        let p = self.p;
-        card(&p).show(ui, |ui| {
-            ui.set_width(width - 42.);
-            ui.vertical_centered(|ui| {
-                ui.add_space(6.);
-                let running = self.live.is_some();
-                let (title, subtitle, progress) = if let Some(l) = &self.live {
-                    let frac = if l.total > 0 {
-                        l.done as f32 / l.total as f32
-                    } else {
-                        0.
-                    };
-                    let step = match l.phase {
-                        Phase::Discovery => "Wykrywanie hostów",
-                        Phase::Ports => "Sprawdzanie portów i usług",
-                        Phase::Services => "Zapytania UDP",
-                    };
-                    (
-                        "Zatrzymaj".to_owned(),
-                        format!("{step} · {:.0}%", frac * 100.),
-                        Some(frac),
-                    )
-                } else if self.last.is_some() {
-                    ("Skanuj ponownie".to_owned(), "F5".to_owned(), Some(1.))
-                } else {
-                    ("Skanuj".to_owned(), "F5".to_owned(), None)
-                };
-                let enabled = self.live.is_some()
-                    || (self.job.is_none()
-                        && !self.cards.is_empty()
-                        && self.profile != Profile::PassiveOnly
-                        && !self.project.locked());
-                if theme::ring(
-                    &p,
-                    ui,
-                    196.,
-                    theme::Ring {
-                        progress,
-                        running,
-                        enabled,
-                        title: &title,
-                        subtitle: &subtitle,
-                    },
-                )
-                .clicked()
-                    && enabled
-                {
-                    if running {
-                        self.stop_all();
-                    } else {
-                        self.action(Self::start_scan);
-                    }
-                }
-                ui.add_space(14.);
-                let (headline, detail, color) = if let Some(l) = &self.live {
-                    (
-                        "Skanowanie w toku".to_owned(),
-                        format!(
-                            "{} adresów  ·  {} s  ·  {:.0} pakietów/s",
-                            l.targets,
-                            l.started.elapsed().as_secs(),
-                            l.rate
-                        ),
-                        p.good,
-                    )
-                } else if let Some(s) = &self.last {
-                    (
-                        status_text(s.status).to_owned(),
-                        format!(
-                            "{} hostów  ·  {} otwartych portów  ·  {} s",
-                            s.hosts, s.open, s.seconds
-                        ),
-                        if s.status == ScanStatus::Complete {
-                            p.good
-                        } else {
-                            p.warn
-                        },
-                    )
-                } else if self.profile == Profile::PassiveOnly {
-                    (
-                        "Tryb pasywny".to_owned(),
-                        "Nexora nie wyśle żadnego pakietu. Użyj importu plików poniżej.".to_owned(),
-                        p.muted,
-                    )
-                } else {
-                    (
-                        "Gotowy do skanu".to_owned(),
-                        "Sprawdź kartę, zakres i profil, a potem kliknij Skanuj.".to_owned(),
-                        p.text,
-                    )
-                };
-                ui.label(Text::new(headline).font(bold(19.)).color(color));
-                ui.label(Text::new(detail).color(p.muted));
-                ui.add_space(12.);
-                let counts: Vec<(HostClass, usize)> = if self.live.is_some() {
-                    vec![]
-                } else if let Some(r) = self.project.reviews.get(self.current) {
-                    HostClass::ALL
-                        .into_iter()
-                        .map(|c| (c, r.hosts.iter().filter(|h| h.class == c).count()))
-                        .collect()
-                } else {
-                    vec![]
-                };
-                if !counts.is_empty() {
-                    let w = ((width - 42. - 4. * 8.) / 5.).max(70.);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.;
-                        for (c, n) in counts {
-                            theme::stat(&p, ui, &n.to_string(), c.label_pl(), p.class(c), w);
-                        }
-                    });
-                } else if let Some(l) = &self.live {
-                    let w = ((width - 42. - 2. * 8.) / 3.).max(90.);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.;
-                        theme::stat(
-                            &p,
-                            ui,
-                            &l.found.len().to_string(),
-                            "aktywne hosty",
-                            p.good,
-                            w,
-                        );
-                        let open: usize = l.found.iter().map(|f| f.open.len()).sum();
-                        theme::stat(&p, ui, &open.to_string(), "otwarte porty", p.accent, w);
-                        theme::stat(
-                            &p,
-                            ui,
-                            &format!("{}/{}", l.done, l.total.max(l.targets)),
-                            "postęp",
-                            p.text,
-                            w,
-                        );
-                    });
-                }
-                ui.add_space(4.);
-            });
+    fn terminal(&mut self, ui: &mut Ui, rect: egui::Rect) {
+        // Terminal jest zawsze ciemny, także w jasnym motywie.
+        let p = if self.p.dark { self.p } else { theme::DARK };
+        let mut clear = false;
+        ui.painter().rect(
+            rect,
+            14.,
+            p.term,
+            Stroke::new(1., p.border),
+            egui::StrokeKind::Inside,
+        );
+        let bar = egui::Rect::from_min_size(rect.min, vec2(rect.width(), 42.));
+        ui.painter().hline(
+            rect.x_range().shrink(1.),
+            bar.bottom(),
+            Stroke::new(1., p.border),
+        );
+        let mut top = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bar.shrink2(vec2(14., 0.)))
+                .layout(Flow::left_to_right(Align::Center)),
+        );
+        top.spacing_mut().item_spacing.x = 8.;
+        for c in [p.accent, p.warn, p.accent2] {
+            let (r, _) = top.allocate_exact_size(vec2(10., 20.), egui::Sense::hover());
+            top.painter().circle_filled(r.center(), 5., c);
+        }
+        top.add_space(6.);
+        top.add(
+            egui::Label::new(
+                Text::new(format!("{} — terminal", self.term.prompt))
+                    .monospace()
+                    .size(12.5)
+                    .color(p.muted),
+            )
+            .truncate(),
+        );
+        top.with_layout(Flow::right_to_left(Align::Center), |ui| {
+            let small = |t: &str| {
+                Button::new(Text::new(t).size(12.5).color(p.muted))
+                    .fill(C::TRANSPARENT)
+                    .stroke(Stroke::new(1., p.border))
+                    .corner_radius(12)
+                    .min_size(vec2(0., 24.))
+            };
+            if ui.add(small("Wyczyść")).clicked() {
+                clear = true;
+            }
+            if ui.add(small("Kopiuj")).clicked() {
+                ui.ctx().copy_text(self.term.text());
+                self.message = "Skopiowano dziennik terminala do schowka.".into();
+            }
         });
+        let body = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 14., bar.bottom() + 8.),
+            egui::pos2(rect.right() - 6., rect.bottom() - 8.),
+        );
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(body));
+        inner.spacing_mut().item_spacing = vec2(0., 0.);
+        let row = 19.;
+        let font = FontId::monospace(12.5);
+        let running = self.live.is_some();
+        let gutter = 74.;
+        ScrollArea::vertical()
+            .id_salt("terminal")
+            .stick_to_bottom(true)
+            .auto_shrink([false, false])
+            .show_rows(&mut inner, row, self.term.lines.len() + 1, |ui, range| {
+                let w = ui.available_width() - 8.;
+                for i in range {
+                    let (rect, _) = ui.allocate_exact_size(vec2(w, row), egui::Sense::hover());
+                    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+                    let Some(l) = self.term.lines.get(i) else {
+                        let x = painter.text(
+                            rect.left_center() + vec2(gutter, 0.),
+                            egui::Align2::LEFT_CENTER,
+                            format!("{}:~$", self.term.prompt),
+                            font.clone(),
+                            p.accent2,
+                        );
+                        let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
+                        if blink {
+                            painter.rect_filled(
+                                egui::Rect::from_min_size(
+                                    egui::pos2(x.right() + 8., rect.top() + 3.),
+                                    vec2(8., row - 6.),
+                                ),
+                                1.,
+                                p.text.gamma_multiply(0.8),
+                            );
+                        }
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(400));
+                        continue;
+                    };
+                    if !l.text.is_empty() && !l.text.starts_with("    ") {
+                        painter.text(
+                            rect.left_center(),
+                            egui::Align2::LEFT_CENTER,
+                            &l.time,
+                            font.clone(),
+                            p.muted.gamma_multiply(0.7),
+                        );
+                    }
+                    let color = match l.tone {
+                        Tone::Prompt => p.accent2,
+                        Tone::Info | Tone::Open => p.text,
+                        Tone::Good => p.good,
+                        Tone::Quiet => p.muted.gamma_multiply(0.75),
+                        Tone::Warn => p.warn,
+                    };
+                    painter.text(
+                        rect.left_center() + vec2(gutter, 0.),
+                        egui::Align2::LEFT_CENTER,
+                        &l.text,
+                        font.clone(),
+                        color,
+                    );
+                }
+            });
+        if clear {
+            self.term.lines.clear();
+        }
     }
 
     fn settings_card(&mut self, ui: &mut Ui, width: f32) {
         let p = self.p;
         let locked = self.busy();
         card(&p).show(ui, |ui| {
-            ui.set_width(width - 42.);
-            let inner = width - 42.;
+            let inner = width - 38.;
+            ui.set_width(inner);
             ui.horizontal(|ui| {
-                ui.label(Text::new("Ustawienia skanu").font(bold(17.)));
+                theme::heading(&p, ui, "Ustawienia skanu");
                 ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                     if ui
                         .add_enabled(!locked, ghost(&p, "Odśwież karty"))
@@ -581,7 +1059,7 @@ impl App {
                     }
                 });
             });
-            ui.add_space(6.);
+            ui.add_space(4.);
             ui.add_enabled_ui(!locked, |ui| {
                 caption(&p, ui, "Karta sieciowa");
                 let selected = self
@@ -592,6 +1070,7 @@ impl App {
                 let mut pick = None;
                 egui::ComboBox::from_id_salt("card")
                     .width(inner)
+                    .truncate()
                     .selected_text(Text::new(selected))
                     .show_ui(ui, |ui| {
                         for (i, c) in self.cards.iter().enumerate() {
@@ -600,7 +1079,11 @@ impl App {
                                 .unwrap_or_else(|| "brak IPv4".into());
                             let state = if c.active() { "połączona" } else { "rozłączona" };
                             let text = format!("{}  ·  {}  ·  {ip}  ·  {state}", c.name, c.kind);
-                            if ui.selectable_label(i == self.card, text).on_hover_text(&c.description).clicked() {
+                            if ui
+                                .selectable_label(i == self.card, text)
+                                .on_hover_text(&c.description)
+                                .clicked()
+                            {
                                 pick = Some(i);
                             }
                         }
@@ -610,6 +1093,9 @@ impl App {
                 {
                     self.card = i;
                     self.reset_range();
+                    if let Some(c) = self.cards.get(i) {
+                        self.term.prompt = format!("nexora@{}", c.name.replace(' ', "-"));
+                    }
                 }
                 if let Some(c) = self.cards.get(self.card) {
                     let gw = if c.gateways.is_empty() {
@@ -617,115 +1103,174 @@ impl App {
                     } else {
                         c.gateways.join(", ")
                     };
-                    let dns = if c.dns.is_empty() { "brak".into() } else { c.dns.join(", ") };
-                    ui.label(
-                        Text::new(format!("MAC {}   ·   brama {gw}   ·   DNS {dns}", if c.mac.is_empty() { "—" } else { &c.mac }))
-                            .size(12.5)
+                    let dns = if c.dns.is_empty() {
+                        "brak".into()
+                    } else {
+                        c.dns.join(", ")
+                    };
+                    ui.add(
+                        egui::Label::new(
+                            Text::new(format!(
+                                "MAC {}  ·  brama {gw}  ·  DNS {dns}",
+                                if c.mac.is_empty() { "—" } else { &c.mac }
+                            ))
+                            .size(12.)
                             .monospace()
                             .color(p.muted),
+                        )
+                        .truncate(),
                     );
                     if !c.active() {
-                        ui.label(Text::new("Karta jest rozłączona. Podłącz kabel albo wybierz inną kartę.").color(p.warn));
+                        ui.label(
+                            Text::new("Karta jest rozłączona. Podłącz kabel albo wybierz inną kartę.")
+                                .size(12.5)
+                                .color(p.warn),
+                        );
                     } else if c.gateways.is_empty() {
-                        ui.label(Text::new("Brak bramy: sieć izolowana albo brak DHCP. Sprawdź zakres ręcznie.").color(p.warn));
+                        ui.label(
+                            Text::new("Brak bramy: sieć izolowana albo brak DHCP. Sprawdź zakres ręcznie.")
+                                .size(12.5)
+                                .color(p.warn),
+                        );
                     }
                 }
                 ui.add_space(8.);
                 caption(&p, ui, "Zakres adresów");
                 ui.horizontal(|ui| {
+                    let button = 96.;
                     ui.add(
                         egui::TextEdit::singleline(&mut self.range)
                             .font(egui::TextStyle::Monospace)
-                            .desired_width(inner - 110.)
+                            .desired_width(inner - button - 10.)
+                            .margin(Margin::symmetric(8, 7))
                             .hint_text("np. 10.20.0.0/24, 10.20.1.10-10.20.1.50"),
                     );
-                    if ui.add(ghost(&p, "Domyślny")).clicked() {
+                    if ui
+                        .add(ghost(&p, "Domyślny").min_size(vec2(button, theme::BUTTON_H)))
+                        .on_hover_text("Podsieć wybranej karty")
+                        .clicked()
+                    {
                         self.reset_range();
                     }
                 });
-                if let Ok((plan, card, evidence)) = self.plan() {
-                    match plan.validate(&card, &evidence) {
-                        Ok(s) => {
-                            let mut text = format!(
-                                "{} adresów, {} pominiętych (sieć, rozgłoszenie, ten komputer)",
-                                s.requested, s.skipped
-                            );
-                            if let Some(w) = s.warning {
-                                text.push_str(&format!("  ·  {w}"));
-                            }
-                            ui.label(Text::new(text).size(12.5).color(p.muted));
+                match self.scope() {
+                    Ok(s) => {
+                        let mut text = format!(
+                            "{} adresów, {} pominiętych (sieć, rozgłoszenie, ten komputer)",
+                            s.requested, s.skipped
+                        );
+                        if let Some(w) = s.warning {
+                            text.push_str(&format!("  ·  {w}"));
                         }
-                        Err(e) => {
-                            ui.label(Text::new(e.to_string()).size(12.5).color(p.warn));
+                        ui.label(Text::new(text).size(12.5).color(p.muted));
+                        if s.requested > 1024 {
+                            ui.label(
+                                Text::new(format!(
+                                    "⚠ Duży zakres: {} adresów, szacowany czas ok. {} min. Upewnij się, że zakres jest właściwy.",
+                                    s.requested,
+                                    self.estimate_minutes(s.requested)
+                                ))
+                                .size(12.5)
+                                .color(p.warn),
+                            );
                         }
                     }
-                }
-                if self.range_size() > 1024 {
-                    ui.horizontal(|ui| {
-                        theme::toggle(&p, ui, &mut self.confirm_large);
-                        ui.label(format!(
-                            "Potwierdzam duży zakres (szacowany czas {} min)",
-                            self.estimate_minutes()
-                        ));
-                    });
+                    Err(e) => {
+                        ui.label(Text::new(format!("{e:#}")).size(12.5).color(p.warn));
+                    }
                 }
                 ui.add_space(8.);
                 caption(&p, ui, "Profil");
-                let mut profile = self.profile;
+                let mut preset = self.preset;
                 if theme::segmented(
                     &p,
                     ui,
-                    &mut profile,
+                    &mut preset,
                     &[
-                        (Profile::OtSafe, "OT bezpieczny"),
-                        (Profile::ItStandard, "IT standard"),
-                        (Profile::PassiveOnly, "Tylko pasywnie"),
+                        (Preset::Ot, "OT"),
+                        (Preset::It, "IT"),
+                        (Preset::Custom, "Własny"),
                     ],
                     inner,
                 ) {
-                    self.profile = profile;
+                    self.set_preset(preset);
+                }
+                if self.preset == Preset::Custom {
+                    ui.add_space(6.);
+                    ui.horizontal(|ui| {
+                        ui.label(Text::new("Tempo").size(13.).color(p.muted));
+                        let mut tempo = self.profile;
+                        if theme::segmented(
+                            &p,
+                            ui,
+                            &mut tempo,
+                            &[
+                                (Profile::OtSafe, "jak OT"),
+                                (Profile::ItStandard, "jak IT"),
+                                (Profile::PassiveOnly, "pasywnie"),
+                            ],
+                            ui.available_width(),
+                        ) {
+                            self.profile = tempo;
+                        }
+                    });
+                    ui.add_space(6.);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.ports)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(inner)
+                            .margin(Margin::symmetric(8, 7))
+                            .hint_text("Porty TCP, np. 22, 80, 443, 502, 8000-8010 (puste: lista tempa)"),
+                    );
                 }
                 let limits = self.profile.limits();
-                let ports = if self.ports.trim().is_empty() {
-                    tcp::default_ports(self.profile).len()
-                } else {
+                let ports = if self.preset == Preset::Custom && !self.ports.trim().is_empty() {
                     parse_ports(&self.ports).map(|v| v.len()).unwrap_or(0)
+                } else {
+                    tcp::default_ports(self.profile).len()
                 };
                 ui.label(
                     Text::new(match self.profile {
-                        Profile::PassiveOnly => "Bez wysyłania pakietów.".to_owned(),
+                        Profile::PassiveOnly => {
+                            "Bez wysyłania pakietów. Użyj importu tabel lub zapisu ruchu.".to_owned()
+                        }
                         _ => format!(
-                            "{} pakietów/s  ·  {} hosty naraz  ·  {} połączenie na host  ·  {ports} portów TCP",
+                            "{} pakietów/s  ·  {} hostów naraz  ·  {} poł./host  ·  {ports} portów TCP",
                             limits.per_second, limits.hosts, limits.per_host
                         ),
                     })
                     .size(12.5)
                     .color(p.muted),
                 );
-                if self.profile != Profile::PassiveOnly {
-                    ui.add_space(6.);
+                let active = self.profile != Profile::PassiveOnly;
+                ui.add_space(8.);
+                ui.add_enabled_ui(active, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.;
+                    theme::switch_row(
+                        &p,
+                        ui,
+                        &mut self.assume_up,
+                        "Porty także na adresach bez odpowiedzi ARP/ICMP",
+                    );
                     ui.horizontal(|ui| {
-                        theme::toggle(&p, ui, &mut self.assume_up);
-                        ui.label("Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP");
-                    });
-                    ui.add_space(4.);
-                    ui.horizontal(|ui| {
-                        theme::toggle(&p, ui, &mut self.snmp);
-                        ui.label("Odczyt SNMP (tylko GET)");
+                        theme::switch_row(&p, ui, &mut self.snmp, "Odczyt SNMP (tylko GET)");
                         if self.snmp {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.community)
-                                    .desired_width(120.)
-                                    .hint_text("public"),
-                            )
-                            .on_hover_text("Community nie jest zapisywane w projekcie.");
+                            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.community)
+                                        .desired_width(110.)
+                                        .hint_text("public"),
+                                )
+                                .on_hover_text("Community SNMP. Nie jest zapisywane w projekcie.");
+                            });
                         }
                     });
-                    ui.add_space(4.);
-                    ui.horizontal(|ui| {
-                        theme::toggle(&p, ui, &mut self.egress);
-                        ui.label("Test wyjścia z tego portu (tylko w najbliższym skanie)");
-                    });
+                    theme::switch_row(
+                        &p,
+                        ui,
+                        &mut self.egress,
+                        "Test wyjścia do Internetu (tylko najbliższy skan)",
+                    );
                     if self.egress {
                         Frame::new()
                             .fill(p.warn.gamma_multiply(0.12))
@@ -735,7 +1280,7 @@ impl App {
                                 ui.set_width(inner - 20.);
                                 ui.label(
                                     Text::new(format!(
-                                        "Wysyła poza sieć zakładu: zapytanie DNS o {} przez serwer DNS karty, połączenia TCP 443 do {} i {} oraz do {} pakietów ICMP z rosnącym TTL. Systemy IDS mogą to zgłosić jako ruch podejrzany. Uruchamiaj w uzgodnieniu z właścicielem sieci.",
+                                        "Wysyła poza sieć zakładu: zapytanie DNS o {} przez serwer DNS karty, połączenia TCP 443 do {} i {} oraz do {} pakietów ICMP z rosnącym TTL. Systemy IDS mogą to zgłosić. Uruchamiaj w uzgodnieniu z właścicielem sieci.",
                                         crate::scan::egress::DNS_NAME,
                                         crate::scan::egress::TCP_TARGETS[0],
                                         crate::scan::egress::TCP_TARGETS[1],
@@ -746,241 +1291,125 @@ impl App {
                                 );
                             });
                     }
-                    ui.add_space(6.);
-                    let enabled = self.ot_count();
-                    egui::CollapsingHeader::new(
-                        Text::new(if enabled == 0 {
-                            "Zapytania do sterowników OT  ·  wyłączone".to_owned()
-                        } else {
-                            format!("Zapytania do sterowników OT  ·  włączone: {enabled}")
-                        })
-                        .font(bold(14.))
-                        .color(if enabled == 0 { p.text } else { p.warn }),
-                    )
-                    .id_salt("ot")
-                    .show(ui, |ui| {
-                        Frame::new()
-                            .fill(p.warn.gamma_multiply(0.12))
-                            .corner_radius(10)
-                            .inner_margin(Margin::same(12))
-                            .show(ui, |ui| {
-                                ui.set_width(inner - 30.);
-                                ui.label(
-                                    Text::new("Każde zapytanie jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch. Włączaj wyłącznie w uzgodnieniu z właścicielem instalacji.")
-                                        .color(p.warn),
-                                );
-                            });
-                        let p = self.p;
-                        let ot = &mut self.ot;
-                        let items: [(&str, &str, &mut bool); 13] = [
-                            ("Modbus TCP", "Identyfikacja urządzenia (funkcja 43/14)", &mut ot.modbus),
-                            ("SunSpec", "Odczyt znacznika SunS (funkcja 3)", &mut ot.sunspec),
-                            ("Siemens S7", "Odczyt SZL: model i firmware", &mut ot.s7),
-                            ("IEC 61850 MMS", "Identify: producent i model", &mut ot.mms),
-                            ("OPC UA", "Wiadomość HEL", &mut ot.opc_ua),
-                            ("IEC 60870-5-104", "TESTFR act", &mut ot.iec104),
-                            ("DNP3", "Request Link Status", &mut ot.dnp3),
-                            ("EtherNet/IP", "ListIdentity", &mut ot.enip),
-                            ("BACnet/IP", "Who-Is i odczyt obiektu Device", &mut ot.bacnet),
-                            ("Omron FINS", "Odczyt danych kontrolera", &mut ot.fins),
-                            ("Niagara Fox", "fox hello", &mut ot.fox),
-                            ("KNX/IP", "SEARCH_REQUEST", &mut ot.knx),
-                            ("CoAP", "GET /.well-known/core", &mut ot.coap),
-                        ];
-                        egui::Grid::new("otgrid").num_columns(3).spacing([12., 8.]).show(ui, |ui| {
-                            for (name, what, flag) in items {
-                                theme::toggle(&p, ui, flag);
-                                ui.label(Text::new(name).font(bold(13.5)));
-                                ui.label(Text::new(what).size(12.5).color(p.muted));
-                                ui.end_row();
-                            }
-                        });
-                    });
-                }
+                });
+                ui.add_space(10.);
+                self.ot_probes(ui, inner, active);
             });
         });
     }
 
+    fn ot_probes(&mut self, ui: &mut Ui, inner: f32, active: bool) {
+        let p = self.p;
+        let enabled = self.ot_count();
+        let title = Text::new(format!("Zapytania do sterowników OT  ·  {enabled}/13"))
+            .font(bold(14.))
+            .color(if enabled == 0 { p.text } else { p.warn });
+        egui::CollapsingHeader::new(title)
+            .id_salt("ot")
+            .default_open(true)
+            .show_unindented(ui, |ui| {
+                ui.add_enabled_ui(active, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::Label::new(
+                                Text::new("Tylko odczyt. Włączaj w uzgodnieniu z właścicielem instalacji.")
+                                    .size(12.)
+                                    .color(p.warn),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text("Każde zapytanie jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch.");
+                    });
+                    ui.add_space(4.);
+                    let columns = if inner >= 420. { 2 } else { 1 };
+                    let col = (inner - 12.) / columns as f32;
+                    let mut ot = self.ot.clone();
+                    egui::Grid::new("otgrid")
+                        .num_columns(columns)
+                        .min_col_width(col)
+                        .max_col_width(col)
+                        .spacing([12., 4.])
+                        .show(ui, |ui| {
+                            for (n, ((name, what), flag)) in
+                                OT_PROBES.iter().zip(ot_flags(&mut ot)).enumerate()
+                            {
+                                theme::switch_row(&p, ui, flag, name).on_hover_text(*what);
+                                if (n + 1) % columns == 0 {
+                                    ui.end_row();
+                                }
+                            }
+                        });
+                    self.ot = ot;
+                    if enabled > 0 {
+                        ui.add_space(4.);
+                        if ui
+                            .add(
+                                Button::new(Text::new("Wyłącz wszystkie").size(12.5).color(p.muted))
+                                    .frame(false),
+                            )
+                            .clicked()
+                        {
+                            self.ot = OtOptions::default();
+                        }
+                    }
+                });
+            });
+    }
+
     fn ot_count(&self) -> usize {
-        let o = &self.ot;
-        [
-            o.modbus, o.sunspec, o.s7, o.mms, o.opc_ua, o.iec104, o.dnp3, o.enip, o.bacnet, o.fins,
-            o.fox, o.knx, o.coap,
-        ]
-        .iter()
-        .filter(|b| **b)
-        .count()
+        let mut o = self.ot.clone();
+        ot_flags(&mut o).iter().filter(|b| ***b).count()
     }
 
-    fn range_size(&self) -> u64 {
-        let Ok((mut plan, card, evidence)) = self.plan() else {
-            return 0;
-        };
-        plan.confirmed_large = true;
-        plan.validate(&card, &evidence)
-            .map(|s| s.requested)
-            .unwrap_or(0)
-    }
-
-    fn estimate_minutes(&self) -> u64 {
+    fn estimate_minutes(&self, addresses: u64) -> u64 {
         let limits = self.profile.limits();
         if limits.per_second == 0 {
             return 0;
         }
-        let addresses = self.range_size();
         let arp = addresses * 3;
         let hosts = addresses / 6;
         let ports = tcp::default_ports(self.profile).len() as u64;
         (arp + hosts * ports * 4) / u64::from(limits.per_second) / 60 + 1
     }
 
-    fn results_card(&mut self, ui: &mut Ui, width: f32) {
-        let p = self.p;
-        let notes: Vec<String> = self
-            .live
-            .as_ref()
-            .map(|l| l.notes.clone())
-            .or_else(|| self.last.as_ref().map(|s| s.notes.clone()))
-            .unwrap_or_default();
-        let Some(live) = &self.live else {
-            if !notes.is_empty() {
-                card(&p).show(ui, |ui| {
-                    ui.set_width(width - 42.);
-                    ui.label(Text::new("Uwagi ze skanu").font(bold(16.)));
-                    for n in &notes {
-                        ui.label(Text::new(format!("•  {n}")).color(p.warn));
-                    }
-                });
-            }
-            if self.last.is_some() && !self.project.reviews.is_empty() {
-                ui.add_space(10.);
-                ui.horizontal(|ui| {
-                    if ui.add(primary(&p, "Zobacz hosty")).clicked() {
-                        self.page = 1;
-                    }
-                    if ui.add(ghost(&p, "Mapa")).clicked() {
-                        self.page = 2;
-                    }
-                    if self.project.db.is_none() && ui.add(ghost(&p, "Zapisz projekt")).clicked() {
-                        self.action(Self::save_project);
-                    }
-                });
-            }
-            return;
-        };
-        card(&p).show(ui, |ui| {
-            ui.set_width(width - 42.);
-            ui.horizontal(|ui| {
-                ui.label(Text::new("Wyniki na żywo").font(bold(16.)));
-                theme::pill(
-                    ui,
-                    &format!("{} hostów", live.found.len()),
-                    p.good,
-                    p.good.gamma_multiply(0.14),
-                );
-            });
-            for n in &notes {
-                ui.label(Text::new(format!("•  {n}")).color(p.warn));
-            }
-            ui.add_space(4.);
-            let mut found: Vec<&Found> = live.found.iter().collect();
-            found.sort_by_key(|f| f.ip);
-            ScrollArea::vertical()
-                .id_salt("live")
-                .max_height(300.)
-                .show_rows(ui, 30., found.len(), |ui, range| {
-                    for f in &found[range] {
-                        ui.horizontal(|ui| {
-                            ui.add_sized(
-                                [150., 24.],
-                                egui::Label::new(Text::new(f.ip.to_string()).monospace()),
-                            );
-                            ui.add_sized(
-                                [160., 24.],
-                                egui::Label::new(
-                                    Text::new(
-                                        f.mac
-                                            .map(|m| arp::format(&m))
-                                            .unwrap_or_else(|| "—".into()),
-                                    )
-                                    .monospace()
-                                    .color(p.muted),
-                                ),
-                            );
-                            let vendor = f
-                                .mac
-                                .and_then(|m| crate::scan::oui::vendor(&arp::format(&m)))
-                                .unwrap_or("");
-                            ui.add_sized(
-                                [200., 24.],
-                                egui::Label::new(Text::new(vendor).color(p.muted)).truncate(),
-                            );
-                            let via = match f.via {
-                                Source::Arp => "ARP",
-                                Source::Icmp => "ICMP",
-                                Source::Windows => "tablica ARP",
-                                _ => "TCP",
-                            };
-                            ui.add_sized(
-                                [90., 24.],
-                                egui::Label::new(Text::new(via).size(12.).color(p.muted)),
-                            );
-                            let ports = f
-                                .open
-                                .iter()
-                                .map(|(port, name)| {
-                                    if name.contains('/') {
-                                        name.clone()
-                                    } else if name.is_empty() {
-                                        port.to_string()
-                                    } else {
-                                        format!("{port} {name}")
-                                    }
-                                })
-                                .collect::<Vec<_>>()
-                                .join(" · ");
-                            ui.label(Text::new(ports).monospace().color(p.accent));
-                        });
-                    }
-                });
-        });
-    }
-
     fn import_card(&mut self, ui: &mut Ui, width: f32) {
         let p = self.p;
         card(&p).show(ui, |ui| {
-            ui.set_width(width - 42.);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(Text::new("Import z pliku").font(bold(16.)));
-                    ui.label(
-                        Text::new("Tabele ARP/LLDP/FDB/DHCP z przełączników (CSV, XLSX) albo zapis ruchu (PCAP, PCAPNG). Każdy plik tworzy osobny przegląd.")
-                            .color(p.muted),
-                    );
-                });
-            });
+            let inner = width - 38.;
+            ui.set_width(inner);
+            theme::heading(&p, ui, "Import z pliku");
+            ui.label(
+                Text::new("Tabele ARP/LLDP/FDB/DHCP z przełączników (CSV, XLSX) albo zapis ruchu (PCAP, PCAPNG). Każdy plik tworzy osobny przegląd.")
+                    .size(12.5)
+                    .color(p.muted),
+            );
             ui.add_space(6.);
             ui.horizontal(|ui| {
-                ui.label(Text::new("Tabela bez oznaczeń to").color(p.muted));
+                ui.label(Text::new("Tabela bez oznaczeń to").size(13.).color(p.muted));
                 egui::ComboBox::from_id_salt("section")
-                    .width(120.)
+                    .width(90.)
                     .selected_text(self.section)
                     .show_ui(ui, |ui| {
                         for name in crate::sources::offline::SECTIONS {
                             ui.selectable_value(&mut self.section, name, name);
                         }
                     });
-                if self.job.is_some() {
-                    ui.spinner();
-                    if ui.add(ghost(&p, "Anuluj")).clicked() {
-                        self.stop_all();
+                ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                    if self.job.is_some() {
+                        if ui.add(ghost(&p, "Anuluj")).clicked() {
+                            self.stop_all();
+                        }
+                        ui.spinner();
+                    } else if ui
+                        .add_enabled(
+                            !self.busy() && !self.project.locked() && self.pending.is_none(),
+                            ghost(&p, "Wybierz plik…"),
+                        )
+                        .clicked()
+                    {
+                        self.action(Self::import);
                     }
-                } else if ui
-                    .add_enabled(!self.busy() && !self.project.locked() && self.pending.is_none(), ghost(&p, "Wybierz plik…"))
-                    .clicked()
-                {
-                    self.action(Self::import);
-                }
+                });
             });
         });
     }

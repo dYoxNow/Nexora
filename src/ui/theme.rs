@@ -1,7 +1,7 @@
 use crate::{model::HostClass, reports};
 use eframe::egui::{
     self, Align2, Button, Color32 as C, CornerRadius, FontFamily, FontId, Frame, Margin, Response,
-    RichText, Sense, Stroke, TextStyle, Ui, Vec2, pos2, vec2,
+    RichText, Sense, Stroke, TextStyle, Ui, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -25,6 +25,8 @@ pub struct Palette {
     pub muted: C,
     pub accent: C,
     pub accent_text: C,
+    pub accent2: C,
+    pub term: C,
     pub good: C,
     pub warn: C,
     pub bad: C,
@@ -32,36 +34,40 @@ pub struct Palette {
 }
 
 pub const DARK: Palette = Palette {
-    bg: C::from_rgb(13, 19, 30),
-    rail: C::from_rgb(9, 14, 23),
-    surface: C::from_rgb(18, 26, 40),
-    card: C::from_rgb(24, 34, 51),
-    raised: C::from_rgb(32, 45, 66),
-    border: C::from_rgb(40, 54, 77),
-    text: C::from_rgb(233, 239, 248),
-    muted: C::from_rgb(138, 153, 177),
-    accent: C::from_rgb(70, 135, 255),
+    bg: C::from_rgb(17, 17, 19),
+    rail: C::from_rgb(12, 12, 14),
+    surface: C::from_rgb(21, 21, 24),
+    card: C::from_rgb(27, 27, 31),
+    raised: C::from_rgb(38, 38, 44),
+    border: C::from_rgb(50, 50, 58),
+    text: C::from_rgb(244, 244, 246),
+    muted: C::from_rgb(152, 152, 164),
+    accent: C::from_rgb(255, 64, 64),
     accent_text: C::WHITE,
-    good: C::from_rgb(52, 211, 140),
-    warn: C::from_rgb(255, 181, 71),
-    bad: C::from_rgb(255, 99, 115),
+    accent2: C::from_rgb(94, 205, 214),
+    term: C::from_rgb(10, 10, 12),
+    good: C::from_rgb(72, 214, 140),
+    warn: C::from_rgb(255, 186, 76),
+    bad: C::from_rgb(255, 112, 132),
     dark: true,
 };
 
 pub const LIGHT: Palette = Palette {
-    bg: C::from_rgb(242, 245, 250),
-    rail: C::from_rgb(16, 24, 39),
+    bg: C::from_rgb(244, 244, 246),
+    rail: C::from_rgb(250, 250, 251),
     surface: C::WHITE,
     card: C::WHITE,
-    raised: C::from_rgb(234, 239, 247),
-    border: C::from_rgb(214, 222, 234),
-    text: C::from_rgb(20, 30, 48),
-    muted: C::from_rgb(96, 110, 134),
-    accent: C::from_rgb(38, 104, 230),
+    raised: C::from_rgb(236, 236, 240),
+    border: C::from_rgb(214, 214, 222),
+    text: C::from_rgb(22, 22, 28),
+    muted: C::from_rgb(98, 98, 112),
+    accent: C::from_rgb(214, 36, 42),
     accent_text: C::WHITE,
-    good: C::from_rgb(11, 140, 84),
-    warn: C::from_rgb(178, 96, 0),
-    bad: C::from_rgb(196, 38, 56),
+    accent2: C::from_rgb(0, 130, 140),
+    term: C::from_rgb(20, 20, 23),
+    good: C::from_rgb(11, 132, 78),
+    warn: C::from_rgb(170, 92, 0),
+    bad: C::from_rgb(190, 30, 70),
     dark: false,
 };
 
@@ -76,6 +82,8 @@ pub const CONTRAST: Palette = Palette {
     muted: C::from_gray(210),
     accent: C::from_rgb(255, 221, 0),
     accent_text: C::BLACK,
+    accent2: C::from_rgb(0, 230, 255),
+    term: C::BLACK,
     good: C::from_rgb(0, 255, 140),
     warn: C::from_rgb(255, 200, 0),
     bad: C::from_rgb(255, 110, 110),
@@ -199,28 +207,34 @@ pub fn configure(ctx: &egui::Context, mode: Mode) {
     }
 }
 
+pub const BUTTON_H: f32 = 34.;
+
 pub fn card(p: &Palette) -> Frame {
     Frame::new()
         .fill(p.card)
         .stroke(Stroke::new(1., p.border))
         .corner_radius(14)
-        .inner_margin(Margin::same(20))
+        .inner_margin(Margin::same(18))
+}
+
+pub fn heading(p: &Palette, ui: &mut Ui, text: &str) -> Response {
+    ui.add(egui::Label::new(RichText::new(text).font(bold(16.)).color(p.text)).truncate())
 }
 
 pub fn primary<'a>(p: &Palette, label: &'a str) -> Button<'a> {
     Button::new(RichText::new(label).color(p.accent_text).font(bold(14.)))
         .fill(p.accent)
         .stroke(Stroke::NONE)
-        .corner_radius(10)
-        .min_size(vec2(110., 36.))
+        .corner_radius(BUTTON_H / 2.)
+        .min_size(vec2(96., BUTTON_H))
 }
 
 pub fn ghost<'a>(p: &Palette, label: &'a str) -> Button<'a> {
-    Button::new(RichText::new(label).color(p.text))
-        .fill(p.raised)
-        .stroke(Stroke::new(1., p.border))
-        .corner_radius(10)
-        .min_size(vec2(0., 36.))
+    Button::new(RichText::new(label).color(p.text).size(14.))
+        .fill(C::TRANSPARENT)
+        .stroke(Stroke::new(1.2, p.border))
+        .corner_radius(BUTTON_H / 2.)
+        .min_size(vec2(0., BUTTON_H))
 }
 
 pub fn caption(p: &Palette, ui: &mut Ui, text: &str) {
@@ -234,7 +248,7 @@ pub fn caption(p: &Palette, ui: &mut Ui, text: &str) {
 pub fn pill(ui: &mut Ui, text: &str, fg: C, bg: C) -> Response {
     let font = bold(12.);
     let galley = ui.painter().layout_no_wrap(text.into(), font, fg);
-    let size = galley.size() + vec2(20., 10.);
+    let size = vec2(galley.size().x + 20., 24.);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_filled(rect, size.y / 2., bg);
     ui.painter()
@@ -250,7 +264,7 @@ pub fn chip(p: &Palette, ui: &mut Ui, text: &str, on: bool, dot: Option<C>) -> R
     };
     let fg = if on { p.accent_text } else { p.text };
     let galley = ui.painter().layout_no_wrap(text.into(), font, fg);
-    let pad = if dot.is_some() { 32. } else { 22. };
+    let pad = if dot.is_some() { 34. } else { 24. };
     let size = vec2(galley.size().x + pad, 32.);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if on {
@@ -267,10 +281,13 @@ pub fn chip(p: &Palette, ui: &mut Ui, text: &str, on: bool, dot: Option<C>) -> R
         Stroke::new(1., if on { p.accent } else { p.border }),
         egui::StrokeKind::Inside,
     );
-    let mut x = rect.left() + 11.;
+    let mut x = rect.left() + 12.;
     if let Some(c) = dot {
-        ui.painter()
-            .circle_filled(pos2(x + 4., rect.center().y), 4., c);
+        ui.painter().circle_filled(
+            pos2(x + 4., rect.center().y),
+            4.,
+            if on { p.accent_text } else { c },
+        );
         x += 12.;
     }
     ui.painter()
@@ -279,14 +296,20 @@ pub fn chip(p: &Palette, ui: &mut Ui, text: &str, on: bool, dot: Option<C>) -> R
 }
 
 pub fn toggle(p: &Palette, ui: &mut Ui, on: &mut bool) -> Response {
-    let size = vec2(40., 22.);
+    let size = vec2(38., 22.);
     let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
-    if response.clicked() {
+    let enabled = ui.is_enabled();
+    if response.clicked() && enabled {
         *on = !*on;
         response.mark_changed();
     }
     let t = ui.ctx().animate_bool_responsive(response.id, *on);
     let track = if *on { p.accent } else { p.raised };
+    let track = if enabled {
+        track
+    } else {
+        track.gamma_multiply(0.5)
+    };
     ui.painter().rect(
         rect,
         11.,
@@ -295,9 +318,29 @@ pub fn toggle(p: &Palette, ui: &mut Ui, on: &mut bool) -> Response {
         egui::StrokeKind::Inside,
     );
     let x = egui::lerp(rect.left() + 11.0..=rect.right() - 11., t);
-    ui.painter()
-        .circle_filled(pos2(x, rect.center().y), 8., C::WHITE);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    ui.painter().circle_filled(
+        pos2(x, rect.center().y),
+        8.,
+        if enabled { C::WHITE } else { p.muted },
+    );
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+pub fn switch_row(p: &Palette, ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    ui.horizontal(|ui| {
+        let r = toggle(p, ui, on);
+        let text =
+            ui.add(egui::Label::new(RichText::new(label).color(p.text)).sense(Sense::click()));
+        if text.clicked() && ui.is_enabled() {
+            *on = !*on;
+        }
+        r | text
+    })
+    .inner
 }
 
 pub fn segmented<T: PartialEq + Copy>(
@@ -307,11 +350,11 @@ pub fn segmented<T: PartialEq + Copy>(
     options: &[(T, &str)],
     width: f32,
 ) -> bool {
-    let h = 38.;
+    let h = 34.;
     let (rect, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     ui.painter().rect(
         rect,
-        11.,
+        h / 2.,
         p.raised,
         Stroke::new(1., p.border),
         egui::StrokeKind::Inside,
@@ -328,22 +371,22 @@ pub fn segmented<T: PartialEq + Copy>(
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let on = *value == *v;
         if on {
-            ui.painter().rect_filled(cell, 8., p.accent);
+            ui.painter().rect_filled(cell, (h - 6.) / 2., p.accent);
         } else if response.hovered() {
-            ui.painter().rect_filled(cell, 8., p.card);
+            ui.painter().rect_filled(cell, (h - 6.) / 2., p.card);
         }
-        ui.painter().text(
-            cell.center(),
-            Align2::CENTER_CENTER,
-            *label,
-            if on {
-                bold(13.)
-            } else {
-                FontId::proportional(13.)
-            },
-            if on { p.accent_text } else { p.text },
-        );
-        if response.clicked() && !on {
+        let font = if on {
+            bold(13.)
+        } else {
+            FontId::proportional(13.)
+        };
+        let color = if on { p.accent_text } else { p.text };
+        let galley = ui
+            .painter()
+            .layout_no_wrap((*label).to_owned(), font, color);
+        let clip = ui.painter().with_clip_rect(cell.shrink(2.));
+        clip.galley(cell.center() - galley.size() / 2., galley, color);
+        if response.clicked() && !on && ui.is_enabled() {
             *value = *v;
             changed = true;
         }
@@ -361,113 +404,99 @@ pub fn stat(p: &Palette, ui: &mut Ui, value: &str, label: &str, color: C, width:
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.label(RichText::new(value).font(bold(22.)).color(color));
-                ui.label(RichText::new(label).size(12.).color(p.muted));
+                ui.add(egui::Label::new(RichText::new(label).size(12.).color(p.muted)).truncate());
             });
         });
 }
 
-pub struct Ring<'a> {
-    pub progress: Option<f32>,
-    pub running: bool,
-    pub enabled: bool,
-    pub title: &'a str,
-    pub subtitle: &'a str,
+/// Pasek postępu w kształcie pigułki z tekstem wyśrodkowanym w środku.
+pub fn progress(
+    p: &Palette,
+    ui: &mut Ui,
+    width: f32,
+    fraction: Option<f32>,
+    text: &str,
+) -> Response {
+    let h = 26.;
+    let (rect, response) = ui.allocate_exact_size(vec2(width.max(60.), h), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        h / 2.,
+        p.raised,
+        Stroke::new(1., p.border),
+        egui::StrokeKind::Inside,
+    );
+    let inner = rect.shrink(3.);
+    match fraction {
+        Some(f) if f > 0. => {
+            let w = (inner.width() * f.clamp(0., 1.)).max(inner.height());
+            let bar = egui::Rect::from_min_size(inner.min, vec2(w, inner.height()));
+            painter.rect_filled(bar, inner.height() / 2., p.accent);
+        }
+        Some(_) => {}
+        None => {
+            let time = ui.input(|i| i.time) as f32;
+            let w = inner.width() * 0.28;
+            let x = inner.left() + (inner.width() + w) * ((time * 0.45).fract()) - w;
+            let bar = egui::Rect::from_min_size(pos2(x, inner.top()), vec2(w, inner.height()))
+                .intersect(inner);
+            if bar.width() > 0. {
+                painter.rect_filled(bar, inner.height() / 2., p.accent.gamma_multiply(0.8));
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.5), p.text);
+    let pos = pos2(
+        (rect.center().x - galley.size().x / 2.).max(rect.left() + 12.),
+        rect.center().y - galley.size().y / 2.,
+    );
+    painter
+        .with_clip_rect(rect.shrink2(vec2(10., 0.)))
+        .galley(pos, galley, p.text);
+    response
 }
 
-pub fn ring(p: &Palette, ui: &mut Ui, diameter: f32, state: Ring) -> Response {
-    let Ring {
-        progress,
-        running,
-        enabled,
-        title,
-        subtitle,
-    } = state;
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click());
-    let response = if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
-    };
-    let painter = ui.painter_at(rect.expand(40.));
-    let c = rect.center();
-    let r = diameter / 2.;
-    let time = ui.input(|i| i.time) as f32;
-    let base = if running { p.good } else { p.accent };
-    let glow = if running {
-        0.18 + 0.08 * (time * 2.2).sin()
-    } else if response.hovered() && enabled {
-        0.22
-    } else {
-        0.12
-    };
-    for k in 0..4 {
-        painter.circle_filled(
-            c,
-            r + 6. + k as f32 * 7.,
-            base.gamma_multiply(glow / (k as f32 + 1.5)),
-        );
+/// Tło z delikatną siatką kropek, rysowane jedną teksturą powtarzaną po całym obszarze.
+pub fn backdrop(ui: &Ui, rect: egui::Rect, p: &Palette) {
+    if !p.dark || p.bg == C::BLACK {
+        return;
     }
-    painter.circle_filled(c, r, p.surface);
-    painter.circle_stroke(c, r - 2., Stroke::new(4., p.raised));
-    let arc = |from: f32, to: f32, color: C, width: f32| {
-        let steps = 96;
-        let points: Vec<_> = (0..=steps)
-            .map(|i| {
-                let a = from + (to - from) * i as f32 / steps as f32;
-                c + vec2(a.cos(), a.sin()) * (r - 2.)
-            })
-            .collect();
-        painter.add(egui::Shape::line(points, Stroke::new(width, color)));
-    };
-    let top = -std::f32::consts::FRAC_PI_2;
-    match (running, progress) {
-        (true, Some(f)) if f > 0. => arc(
-            top,
-            top + f.clamp(0., 1.) * std::f32::consts::TAU,
-            p.good,
-            5.,
-        ),
-        (true, _) => arc(top + time * 3., top + time * 3. + 1.4, p.good, 5.),
-        (false, Some(f)) if f >= 1. => arc(top, top + std::f32::consts::TAU, p.good, 5.),
-        _ => {}
-    }
-    let inner = r - 18.;
-    let fill = if !enabled {
-        p.raised
-    } else if running {
-        p.good
-            .gamma_multiply(if response.hovered() { 0.95 } else { 0.85 })
-    } else if response.hovered() {
-        p.accent.gamma_multiply(1.1)
-    } else {
-        p.accent
-    };
-    painter.circle_filled(c, inner, fill);
-    let fg = if enabled { p.accent_text } else { p.muted };
-    painter.text(
-        c - vec2(0., 10.),
-        Align2::CENTER_CENTER,
-        title,
-        bold(20.),
-        fg,
+    const CELL: usize = 28;
+    let id = egui::Id::unique("nexora-dots");
+    let texture: Option<egui::TextureHandle> = ui.ctx().data(|d| d.get_temp(id));
+    let texture = texture.unwrap_or_else(|| {
+        let mut img = egui::ColorImage::filled([CELL, CELL], C::TRANSPARENT);
+        let c = CELL as f32 / 2.;
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let d = ((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt();
+                let a = (1.6 - d).clamp(0., 1.);
+                if a > 0. {
+                    img[(x, y)] = C::from_white_alpha((a * 255.) as u8);
+                }
+            }
+        }
+        let options = egui::TextureOptions {
+            wrap_mode: egui::TextureWrapMode::Repeat,
+            ..egui::TextureOptions::NEAREST
+        };
+        let handle = ui.ctx().load_texture("nexora-dots", img, options);
+        ui.ctx().data_mut(|d| d.insert_temp(id, handle.clone()));
+        handle
+    });
+    let uv = egui::Rect::from_min_max(
+        pos2(0., 0.),
+        pos2(rect.width() / CELL as f32, rect.height() / CELL as f32),
     );
-    painter.text(
-        c + vec2(0., 16.),
-        Align2::CENTER_CENTER,
-        subtitle,
-        FontId::proportional(12.5),
-        fg.gamma_multiply(0.85),
-    );
-    if running {
-        ui.ctx().request_repaint();
-    }
-    response
+    ui.painter()
+        .image(texture.id(), rect, uv, C::from_white_alpha(22));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Scan,
-    Hosts,
     Map,
     Reviews,
     Settings,
@@ -484,13 +513,6 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, size: f32,
             painter.circle_stroke(c, r * 0.55, line);
             painter.circle_filled(c, r * 0.18, color);
             painter.line_segment([c, c + vec2(r * 0.72, -r * 0.72)], line);
-        }
-        Icon::Hosts => {
-            for k in [-1., 0., 1.] {
-                let y = c.y + k * r * 0.62;
-                painter.circle_filled(pos2(c.x - r * 0.8, y), 1.6, color);
-                painter.line_segment([pos2(c.x - r * 0.4, y), pos2(c.x + r, y)], line);
-            }
         }
         Icon::Map => {
             let a = c + vec2(0., -r * 0.7);

@@ -54,8 +54,8 @@ pub fn vendor(value: &str) -> Option<&'static str> {
     [9, 7, 6]
         .into_iter()
         .find_map(|len| PREFIXES.get(&key[..len]))
+        .map(|s| s.trim_end_matches([',', ' ']))
         .filter(|s| !s.is_empty())
-        .map(String::as_str)
 }
 
 #[test]

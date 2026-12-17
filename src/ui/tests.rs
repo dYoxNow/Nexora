@@ -28,15 +28,20 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     );
     for mode in [Mode::Dark, Mode::Light, Mode::Contrast] {
         app.set_mode(&ctx, mode);
-        for page in [0, 1, 2, 3, 2, 1] {
+        for page in [0, 1, 2, 1, 0] {
             app.page = page;
             for size in [vec2(1366., 768.), vec2(1040., 640.), vec2(1920., 1080.)] {
                 assert!(frame(&mut app, &ctx, size) > 0);
             }
-            if page == 2 {
-                app.view = View::L2;
+            if page == 1 {
+                app.view = if app.view == View::L3 {
+                    View::L2
+                } else {
+                    View::L3
+                };
+                app.subnet = app.map.groups.first().map(|g| g.subnet.clone());
             }
-            if page == 3 {
+            if page == 2 {
                 app.draft = Some(app.rows[0].h.clone());
             }
         }
@@ -83,4 +88,128 @@ fn port_lists_parse_ranges_and_reject_zero() {
     assert!(scan::parse_ports("90-80").is_err());
     assert!(scan::parse_ports("1-65535").is_err());
     assert!(scan::parse_ports("").unwrap().is_empty());
+}
+
+fn lab_card() -> Adapter {
+    Adapter {
+        guid: "LAB-GUID".into(),
+        luid: 7,
+        status: 1,
+        addresses_ok: true,
+        name: "Ethernet".into(),
+        ips: vec!["10.20.0.9/16".into()],
+        gateways: vec!["10.20.0.1".into()],
+        ..Adapter::default()
+    }
+}
+
+#[test]
+fn large_range_only_warns_and_keeps_hard_limits() {
+    let mut app = App {
+        cards: vec![lab_card()],
+        ..App::default()
+    };
+    app.range = "10.20.0.0/21".into();
+    assert!(app.can_scan().is_ok(), "{:?}", app.can_scan());
+    app.range = "10.20.0.0/16".into();
+    assert!(app.can_scan().is_ok());
+    app.range = "10.0.0.0/15".into();
+    assert!(app.can_scan().unwrap_err().contains("65 536"));
+    app.preset = scan::Preset::Custom;
+    app.profile = Profile::PassiveOnly;
+    app.range = "10.20.0.0/24".into();
+    assert!(app.can_scan().is_err());
+}
+
+#[test]
+fn presets_map_to_engine_profiles_and_settings_round_trip() {
+    let mut app = App {
+        cards: vec![lab_card()],
+        ..App::default()
+    };
+    app.range = "10.20.1.0/24".into();
+    app.preset = scan::Preset::Custom;
+    app.profile = Profile::ItStandard;
+    app.ports = "22, 502".into();
+    app.ot.modbus = true;
+    app.snmp = false;
+    let json = app.settings_json();
+    assert!(!json.contains("public"), "community must not be stored");
+    let mut other = App::default();
+    other.restore_settings(&json);
+    assert_eq!(other.range, "10.20.1.0/24");
+    assert_eq!(other.preset, scan::Preset::Custom);
+    assert_eq!(other.profile, Profile::ItStandard);
+    assert_eq!(other.ports, "22, 502");
+    assert!(other.ot.modbus && !other.ot.s7 && !other.snmp);
+    other.restore_settings(r#"{"preset":"ot","tempo":"it"}"#);
+    assert_eq!(
+        other.profile,
+        Profile::OtSafe,
+        "OT preset always uses the OT limits"
+    );
+}
+
+#[test]
+fn export_names_get_extension_and_safe_characters() {
+    use std::path::PathBuf;
+    assert_eq!(state::file_name("Zakład: hala 2/3?"), "Zakład hala 2 3");
+    assert_eq!(state::file_name("  ..  "), "Nexora");
+    assert_eq!(state::file_name("com1"), "Nexora");
+    let (path, changed) = state::with_extension(PathBuf::from("raport"), "pdf");
+    assert_eq!(path, PathBuf::from("raport.pdf"));
+    assert!(changed);
+    let (path, changed) = state::with_extension(PathBuf::from("raport.PDF"), "pdf");
+    assert_eq!(path, PathBuf::from("raport.PDF"));
+    assert!(!changed);
+    let (path, _) = state::with_extension(PathBuf::from("wersja.1.2"), "csv");
+    assert_eq!(path, PathBuf::from("wersja.1.2.csv"));
+}
+
+#[test]
+fn atomic_write_refuses_to_replace_unconfirmed_files() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("a.csv");
+    state::write_file(&path, b"1", false)?;
+    assert!(state::write_file(&path, b"2", false).is_err());
+    state::write_file(&path, b"3", true)?;
+    assert_eq!(std::fs::read(&path)?, b"3");
+    assert_eq!(std::fs::read_dir(d.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn terminal_wraps_long_commands_and_keeps_a_bounded_log() {
+    let mut t = scan::Terminal::default();
+    t.command("nexora scan --iface Ethernet --range 10.20.0.0/24 --profile ot --rate 20/s --hosts 4 --snmp-get");
+    assert!(t.contains("\\"));
+    assert!(t.contains("--snmp-get"));
+    for n in 0..7000 {
+        t.push(scan::Tone::Quiet, n.to_string());
+    }
+    assert!(!t.contains("nexora scan"));
+    assert!(t.contains("6999"));
+}
+
+#[test]
+fn autosave_writes_site_and_settings_after_first_save() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("obiekt.nexora");
+    drop(Store::create(&path, "Stara nazwa")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    assert!(app.autosave);
+    app.project.site = "Nowa nazwa".into();
+    app.range = "10.1.2.0/24".into();
+    app.touch(|d| {
+        d.site = true;
+        d.settings = true;
+    });
+    app.flush()?;
+    assert!(!app.dirty.any());
+    let mut again = App::default();
+    again.open(path)?;
+    assert_eq!(again.project.site, "Nowa nazwa");
+    assert_eq!(again.range, "10.1.2.0/24");
+    Ok(())
 }
