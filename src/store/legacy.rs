@@ -5,7 +5,7 @@ use crate::{domain as old, model::*, system};
 use anyhow::{Result, bail, ensure};
 use rusqlite::OpenFlags;
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fmt, fs, io, os::windows::fs::OpenOptionsExt, path::Path};
+use std::{collections::BTreeMap, fmt, io, path::Path};
 use uuid::Uuid;
 
 #[derive(Debug)]
@@ -48,10 +48,7 @@ impl Store {
         self.ensure_writable()?;
         system::check_local_input(path)?;
         // Keep the source stable between header inspection, validation and hashing.
-        let mut file = fs::OpenOptions::new()
-            .read(true)
-            .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ)
-            .open(path)?;
+        let mut file = system::open_shared_read(path)?;
         let db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         ensure!(
             matches!(version(&db)?, 0 | 2),

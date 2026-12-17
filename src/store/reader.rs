@@ -85,10 +85,8 @@ fn connect(path: &Path) -> Result<Connection> {
         "Skopiuj zamknięty plik projektu na lokalny nośnik. Sesja SQLite przez udział sieciowy jest wyłączona."
     );
     let m = fs::symlink_metadata(path).context("Projekt nie jest dostępny. Sprawdź nośnik.")?;
-    use std::os::windows::fs::MetadataExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
     ensure!(
-        m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+        !system::is_reparse_point(&m),
         "Otwórz zwykły lokalny plik projektu."
     );
     ensure!(m.len() > 0, "Pusty plik projektu.");

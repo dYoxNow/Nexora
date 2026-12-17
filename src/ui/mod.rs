@@ -1,23 +1,24 @@
-//! Windows review workspace. Only saved files and explicit synthetic DEMO data enter here.
+mod hosts;
 mod map;
 mod reviews;
+mod scan;
 mod state;
-mod table;
+mod theme;
 use crate::{
     baseline::Baseline,
     classify::Review,
-    diff::{Changes, diff},
-    domain::iso,
+    diff::Changes,
+    domain::{Adapter, local},
     model::{Host, HostClass, Scan},
     reports::{self, offline::Report},
-    sources::offline::SECTIONS,
+    scan::plan::{OtOptions, Profile},
     store::Store,
     topology::offline::{Layout, Map, View},
 };
 use anyhow::{Context as _, Result, ensure};
 use eframe::egui::{
-    self, Button, CentralPanel, Color32 as C, FontFamily, FontId, Frame, Key, Margin, Panel,
-    RichText as Text, ScrollArea, TextStyle, Ui, vec2,
+    self, Align, Button, CentralPanel, Color32 as C, FontId, Frame, Key, Layout as Flow, Margin,
+    Panel, RichText as Text, ScrollArea, Stroke, Ui, vec2,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -27,94 +28,9 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+use theme::{Mode, Palette, bold, caption, card, ghost, primary};
 use uuid::Uuid;
 
-const SEA: C = C::from_rgb(0, 115, 113);
-const NAVY: C = C::from_rgb(14, 36, 55);
-const PALE: C = C::from_rgb(210, 228, 237);
-const HIGHLIGHT: C = C::from_rgb(94, 232, 212);
-const AMBER: C = C::from_rgb(255, 209, 128);
-
-fn configure(ctx: &egui::Context, mode: usize) {
-    let mut defs = egui::FontDefinitions::empty();
-    for (name, data) in [
-        ("Lato", reports::REGULAR),
-        ("Bold", reports::BOLD),
-        (
-            "JetBrains",
-            include_bytes!("../../assets/JetBrainsMono-Regular.ttf").as_slice(),
-        ),
-        ("Unicode", reports::fallback_ttf()),
-    ] {
-        defs.font_data
-            .insert(name.into(), Arc::new(egui::FontData::from_static(data)));
-    }
-    for (family, name) in [
-        (FontFamily::Proportional, "Lato"),
-        (FontFamily::Monospace, "JetBrains"),
-        (FontFamily::Name("Bold".into()), "Bold"),
-    ] {
-        defs.families
-            .insert(family, vec![name.into(), "Unicode".into()]);
-    }
-    ctx.set_fonts(defs);
-    ctx.set_theme(if mode == 1 {
-        egui::ThemePreference::Dark
-    } else {
-        egui::ThemePreference::Light
-    });
-    for side in [egui::Theme::Light, egui::Theme::Dark] {
-        let dark = side == egui::Theme::Dark;
-        ctx.style_mut_of(side, |s| {
-            let bold = |pt| FontId::new(pt, FontFamily::Name("Bold".into()));
-            s.text_styles = [
-                (TextStyle::Small, FontId::proportional(12.)),
-                (TextStyle::Body, FontId::proportional(13.5)),
-                (TextStyle::Monospace, FontId::monospace(13.)),
-                (TextStyle::Button, bold(13.5)),
-                (TextStyle::Heading, bold(23.)),
-            ]
-            .into();
-            s.spacing.item_spacing = vec2(8., 7.);
-            s.spacing.button_padding = vec2(11., 6.);
-            s.spacing.interact_size = vec2(30., 28.);
-            s.visuals = if dark {
-                egui::Visuals::dark()
-            } else {
-                egui::Visuals::light()
-            };
-            s.visuals.panel_fill = if dark {
-                C::from_rgb(19, 31, 43)
-            } else if mode == 2 {
-                C::WHITE
-            } else {
-                C::from_rgb(245, 248, 250)
-            };
-            s.visuals.override_text_color = Some(if dark {
-                C::WHITE
-            } else if mode == 2 {
-                C::BLACK
-            } else {
-                NAVY
-            });
-            s.visuals.selection.bg_fill = if mode == 2 {
-                C::YELLOW
-            } else if dark {
-                C::from_rgb(22, 80, 85)
-            } else {
-                C::from_rgb(197, 235, 229)
-            };
-            if mode == 2 {
-                s.visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.5, C::BLACK);
-            }
-        });
-    }
-}
-fn primary(label: &str) -> Button<'_> {
-    Button::new(Text::new(label).color(C::WHITE).strong())
-        .fill(SEA)
-        .min_size(vec2(90., 32.))
-}
 #[derive(Default)]
 struct Project {
     db: Option<Store>,
@@ -123,8 +39,12 @@ struct Project {
     reviews: Vec<Review>,
     versions: Vec<Baseline>,
 }
+
 type Job = (Arc<AtomicBool>, crossbeam_channel::Receiver<Result<Scan>>);
+
 struct App {
+    mode: Mode,
+    p: Palette,
     project: Project,
     site: String,
     message: String,
@@ -136,7 +56,7 @@ struct App {
     page: usize,
     current: usize,
     previous: Option<usize>,
-    rows: Vec<table::Row>,
+    rows: Vec<hosts::Row>,
     map: Map,
     delta: Changes,
     history: Vec<Changes>,
@@ -154,15 +74,27 @@ struct App {
     template: bool,
     editing_template: bool,
     focus_search: bool,
-    mode: usize,
-    collapsed: bool,
+    wide: bool,
     settings: bool,
     help: bool,
+    cards: Vec<Adapter>,
+    card: usize,
+    range: String,
+    profile: Profile,
+    ot: OtOptions,
+    assume_up: bool,
+    confirm_large: bool,
+    ports: String,
+    live: Option<scan::Live>,
+    last: Option<scan::Summary>,
 }
+
 impl Default for App {
     fn default() -> Self {
         Self {
-            project: Default::default(),
+            mode: Mode::Dark,
+            p: Mode::Dark.palette(),
+            project: Project::default(),
             site: String::new(),
             message: String::new(),
             operator: String::new(),
@@ -174,10 +106,10 @@ impl Default for App {
             current: 0,
             previous: None,
             rows: vec![],
-            map: Default::default(),
-            delta: Default::default(),
+            map: Map::default(),
+            delta: Changes::default(),
             history: vec![],
-            deviations: Default::default(),
+            deviations: Changes::default(),
             query: String::new(),
             class: None,
             descending: false,
@@ -185,42 +117,62 @@ impl Default for App {
             draft: None,
             view: View::L3,
             layout: Layout::Layered,
-            pins: Default::default(),
+            pins: BTreeMap::new(),
             note: String::new(),
-            exclude: Default::default(),
+            exclude: BTreeSet::new(),
             template: false,
             editing_template: false,
             focus_search: false,
-            mode: 0,
-            collapsed: false,
+            wide: true,
             settings: false,
             help: false,
+            cards: vec![],
+            card: 0,
+            range: String::new(),
+            profile: Profile::OtSafe,
+            ot: OtOptions::default(),
+            assume_up: false,
+            confirm_large: false,
+            ports: String::new(),
+            live: None,
+            last: None,
         }
     }
 }
+
+const PAGES: [(theme::Icon, &str); 4] = [
+    (theme::Icon::Scan, "Skan"),
+    (theme::Icon::Hosts, "Hosty"),
+    (theme::Icon::Map, "Mapa"),
+    (theme::Icon::Reviews, "Przeglądy"),
+];
+
 impl App {
     fn action(&mut self, operation: impl FnOnce(&mut Self) -> Result<()>) {
         if let Err(e) = operation(self) {
             self.message = format!("{e:#}");
         }
     }
-    fn stop(&self) {
-        if let Some((flag, _)) = &self.job {
-            flag.store(true, Ordering::Release);
-        }
+
+    fn busy(&self) -> bool {
+        self.job.is_some() || self.live.is_some()
     }
+
+    fn set_mode(&mut self, ctx: &egui::Context, mode: Mode) {
+        self.mode = mode;
+        self.p = mode.palette();
+        theme::configure(ctx, mode);
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.job.is_some() {
-                self.stop()
+            if self.busy() {
+                self.stop_all();
             } else {
                 self.draft = None;
                 self.settings = false;
                 self.help = false;
             }
-        }
-        if self.job.is_some() {
-            return;
         }
         let ctrl = |k| ctx.input(|i| i.modifiers.command && i.key_pressed(k));
         for (page, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4]
@@ -235,449 +187,429 @@ impl App {
             self.page = 1;
             self.focus_search = true;
         }
+        if ctrl(Key::S) && !self.busy() {
+            self.action(Self::save_project);
+        }
         if ctrl(Key::E) && !self.project.reviews.is_empty() {
             self.action(Self::csv);
         }
-        if ctx.input(|i| i.key_pressed(Key::F5)) && self.pending.is_none() {
-            self.action(Self::import);
+        if ctx.input(|i| i.key_pressed(Key::F5)) && !self.busy() {
+            self.action(Self::start_scan);
         }
     }
-    fn file_buttons(&mut self, ui: &mut Ui) {
-        ui.add_enabled_ui(self.job.is_none() && self.pending.is_none(), |ui| {
-            if ui.button("Nowy").clicked() {
-                self.action(|s| s.create(None));
-            }
-            if ui.button("Otwórz").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Nexora", &["nexora"])
-                    .pick_file()
-            {
-                self.action(|s| s.open(path));
-            }
-        });
-        if self.project.db.is_some() && self.job.is_none() && ui.button("Zapisz kopię").clicked() {
-            self.action(Self::copy_project);
+
+    fn stop_all(&mut self) {
+        if let Some((flag, _)) = &self.job {
+            flag.store(true, Ordering::Release);
+        }
+        if let Some(live) = &self.live {
+            live.handle.stop();
         }
     }
-    fn source_button(&mut self, ui: &mut Ui) {
-        if self.job.is_some() {
-            ui.spinner();
-            if ui.button("Zatrzymaj   Esc").clicked() {
-                self.stop();
-            }
-        } else {
-            let text = if self.project.db.is_none() || self.project.simulated() {
-                "Otwórz DEMO   F5"
+
+    fn header(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        ui.horizontal_centered(|ui| {
+            let site = if self.project.site.is_empty() {
+                "Nowy obiekt"
             } else {
-                "Importuj plik   F5"
+                &self.project.site
             };
-            if ui
-                .add_enabled(
-                    !self.project.locked() && self.pending.is_none(),
-                    primary(text),
-                )
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.;
+                ui.add(egui::Label::new(Text::new(site).font(bold(18.)).color(p.text)).truncate());
+                let file = self
+                    .project
+                    .path
+                    .file_name()
+                    .and_then(|f| f.to_str())
+                    .map(str::to_owned);
+                let (dot, text) = if self.pending.is_some() {
+                    (p.bad, "Błąd zapisu".to_owned())
+                } else if self.project.locked() {
+                    (p.warn, "Tylko do odczytu".to_owned())
+                } else if let Some(file) = file {
+                    (p.good, file)
+                } else if self.project.reviews.is_empty() {
+                    (p.muted, "Brak pliku projektu".to_owned())
+                } else {
+                    (p.warn, "Niezapisane wyniki".to_owned())
+                };
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(8., 14.), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4., dot);
+                    ui.label(Text::new(text).size(12.5).color(p.muted));
+                });
+            });
+            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                ui.add_enabled_ui(!self.busy() && self.pending.is_none(), |ui| {
+                    let unsaved = self.project.db.is_none() && !self.project.reviews.is_empty();
+                    if unsaved {
+                        if ui
+                            .add(primary(&p, "Zapisz projekt"))
+                            .on_hover_text("Ctrl+S")
+                            .clicked()
+                        {
+                            self.action(Self::save_project);
+                        }
+                    } else if self.project.db.is_some()
+                        && ui.add(ghost(&p, "Zapisz kopię")).clicked()
+                    {
+                        self.action(Self::copy_project);
+                    }
+                    if ui.add(ghost(&p, "Otwórz")).clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Nexora", &["nexora"])
+                            .pick_file()
+                    {
+                        self.action(|s| s.open(path));
+                    }
+                    if ui.add(ghost(&p, "Nowy")).clicked() {
+                        self.action(|s| s.create(None));
+                    }
+                });
+                if let Some(card) = self.cards.get(self.card) {
+                    let ip = crate::scan::plan::source_prefix(card)
+                        .map(|n| n.to_string())
+                        .unwrap_or_else(|| "brak IPv4".into());
+                    let (fg, bg) = if card.active() {
+                        (p.good, p.good.gamma_multiply(0.14))
+                    } else {
+                        (p.warn, p.warn.gamma_multiply(0.14))
+                    };
+                    ui.add_space(8.);
+                    theme::pill(ui, &format!("{}  ·  {ip}", card.name), fg, bg)
+                        .on_hover_text(&card.description);
+                }
+            });
+        });
+    }
+
+    fn rail(&mut self, ui: &mut Ui, wide: bool) {
+        let p = self.p;
+        ui.add_space(6.);
+        ui.horizontal(|ui| {
+            let (r, resp) = ui.allocate_exact_size(vec2(48., 44.), egui::Sense::click());
+            ui.painter().circle_filled(r.center(), 17., p.accent);
+            ui.painter().text(
+                r.center(),
+                egui::Align2::CENTER_CENTER,
+                "N",
+                bold(18.),
+                C::WHITE,
+            );
+            if resp
+                .on_hover_text(if wide { "Zwiń menu" } else { "Rozwiń menu" })
                 .clicked()
             {
-                self.action(Self::import);
+                self.wide = !self.wide;
             }
+            if wide {
+                ui.label(Text::new("NEXORA").font(bold(17.)).color(p.text));
+            }
+        });
+        ui.add_space(22.);
+        for (i, (icon, title)) in PAGES.into_iter().enumerate() {
+            if theme::icon_button(&p, ui, icon, title, i == self.page, wide)
+                .on_hover_text(format!("Ctrl+{}", i + 1))
+                .clicked()
+            {
+                self.page = i;
+            }
+            ui.add_space(4.);
         }
+        ui.with_layout(Flow::bottom_up(Align::Min), |ui| {
+            ui.add_space(6.);
+            if theme::icon_button(&p, ui, theme::Icon::Help, "Pomoc", self.help, wide).clicked() {
+                self.help = !self.help;
+            }
+            if theme::icon_button(
+                &p,
+                ui,
+                theme::Icon::Settings,
+                "Ustawienia",
+                self.settings,
+                wide,
+            )
+            .clicked()
+            {
+                self.settings = !self.settings;
+            }
+        });
     }
+
+    fn status(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        ui.horizontal_centered(|ui| {
+            let (dot, text) = if let Some(live) = &self.live {
+                (
+                    p.good,
+                    format!("Skanowanie  ·  {:.0} pakietów/s", live.rate),
+                )
+            } else if self.job.is_some() {
+                (p.accent, "Odczyt pliku…".into())
+            } else {
+                (p.muted, "Gotowy".into())
+            };
+            let (r, _) = ui.allocate_exact_size(vec2(10., 14.), egui::Sense::hover());
+            ui.painter().circle_filled(r.center(), 4., dot);
+            ui.label(Text::new(text).size(12.5).color(p.muted));
+            if let Some(r) = self.project.reviews.get(self.current) {
+                ui.label(
+                    Text::new(format!(
+                        "   {} hostów   ·   ostatni przegląd {}",
+                        r.hosts.len(),
+                        local(r.scan.started)
+                    ))
+                    .size(12.5)
+                    .color(p.muted),
+                );
+            }
+            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                if !self.message.is_empty() {
+                    if ui
+                        .add(Button::new(Text::new("✕").color(p.muted)).frame(false))
+                        .clicked()
+                    {
+                        self.message.clear();
+                    }
+                    ui.add(
+                        egui::Label::new(Text::new(&self.message).size(12.5).color(p.warn))
+                            .truncate(),
+                    )
+                    .on_hover_text(&self.message);
+                }
+            });
+        });
+    }
+
     fn shell(&mut self, root: &mut Ui) {
         let ctx = root.ctx().clone();
         self.action(|s| s.poll(&ctx));
+        self.poll_scan(&ctx);
         self.shortcuts(&ctx);
-        Panel::top("bar")
-            .exact_size(62.)
-            .frame(
-                Frame::new()
-                    .fill(NAVY)
-                    .inner_margin(Margin::symmetric(16, 10)),
-            )
-            .show(root, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.label(Text::new("NEXORA").size(21.).strong().color(C::WHITE));
-                    ui.label(
-                        Text::new("2.0   /   OFFLINE")
-                            .size(11.)
-                            .strong()
-                            .color(HIGHLIGHT),
-                    );
-                    ui.add_space(13.);
-                    let demo = self.project.simulated();
-                    let site = if self.project.site.is_empty() {
-                        "Bez projektu"
-                    } else {
-                        &self.project.site
-                    };
-                    ui.vertical(|ui| {
-                        ui.set_width(230.);
-                        ui.add(
-                            egui::Label::new(
-                                Text::new(site)
-                                    .color(if demo { AMBER } else { C::WHITE })
-                                    .size(16.),
-                            )
-                            .truncate(),
-                        )
-                        .on_hover_text(site);
-                        ui.label(
-                            Text::new(if demo {
-                                "Dane przykładowe · bez zapisu"
-                            } else {
-                                self.project
-                                    .path
-                                    .file_name()
-                                    .and_then(|f| f.to_str())
-                                    .unwrap_or("Pliki lokalne")
-                            })
-                            .size(11.)
-                            .color(PALE),
-                        );
-                    });
-                    if let Some(r) = self.project.reviews.get(self.current) {
-                        let detail =
-                            format!("{}   ·   {}", r.scan.profile, r.scan.ranges.join(", "));
-                        ui.add_sized(
-                            [220., 24.],
-                            egui::Label::new(Text::new(&detail).color(PALE)).truncate(),
-                        )
-                        .on_hover_text(detail);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.page != 0 || self.project.db.is_some() {
-                            if self.page != 0 && !self.project.simulated() {
-                                self.source_button(ui);
-                            }
-                            self.file_buttons(ui);
-                        }
-                    });
-                });
-            });
-        Panel::bottom("status")
-            .exact_size(34.)
-            .frame(
-                Frame::new()
-                    .fill(NAVY)
-                    .inner_margin(Margin::symmetric(16, 7)),
-            )
-            .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    let r = self.project.reviews.get(self.current);
-                    let state = if self.pending.is_some() {
-                        "●  Błąd zapisu"
-                    } else if self.project.locked() {
-                        "●  Tylko odczyt"
-                    } else if self.project.db.is_some() {
-                        "●  Zapisano"
-                    } else {
-                        "●  Offline"
-                    };
-                    ui.label(Text::new(state).color(if self.pending.is_some() {
-                        AMBER
-                    } else {
-                        HIGHLIGHT
-                    }));
-                    if let Some(r) = r {
-                        ui.label(
-                            Text::new(format!(
-                                "   {} hostów    /    {}    /    0 pakietów/s",
-                                r.hosts.len(),
-                                iso(r.scan.started)
-                            ))
-                            .color(PALE),
-                        );
-                    }
-                    ui.add(egui::Label::new(Text::new(&self.message).color(AMBER)).truncate())
-                        .on_hover_text(&self.message);
-                });
-            });
-        let small = self.collapsed || ctx.content_rect().width() < 1090. || self.draft.is_some();
-        Panel::left("nav")
-            .exact_size(if small { 61. } else { 161. })
+        if self.cards.is_empty() && self.range.is_empty() {
+            self.action(Self::load_cards);
+        }
+        let p = self.p;
+        let wide = self.wide && ctx.content_rect().width() >= 1180. && self.draft.is_none();
+        Panel::left("rail")
+            .exact_size(if wide { 212. } else { 72. })
             .resizable(false)
-            .frame(Frame::new().fill(NAVY).inner_margin(9))
-            .show(root, |ui| {
-                if ui
-                    .add(
-                        Button::new(
-                            Text::new(if small { "☰" } else { "☰   Nawigacja" }).color(PALE),
-                        )
-                        .frame(false),
-                    )
-                    .clicked()
-                {
-                    self.collapsed = !self.collapsed;
-                }
-                ui.add_space(23.);
-                for (i, (icon, title)) in [
-                    ("◎", "Skan"),
-                    ("▤", "Hosty"),
-                    ("◇", "Mapa"),
-                    ("◷", "Przeglądy"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let active = i == self.page;
-                    let label = if small {
-                        icon.to_owned()
-                    } else {
-                        format!("{icon}    {title}")
-                    };
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 42.],
-                            Button::new(Text::new(label).size(16.).color(if active {
-                                C::WHITE
-                            } else {
-                                PALE
-                            }))
-                            .fill(if active { SEA } else { NAVY }),
-                        )
-                        .on_hover_text(format!("{title}   Ctrl+{}", i + 1))
-                        .clicked()
-                    {
-                        self.page = i;
-                    }
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                    for (icon, name, flag) in [
-                        ("?", "Pomoc", &mut self.help),
-                        ("⚙", "Ustawienia", &mut self.settings),
-                    ] {
-                        if ui
-                            .add(
-                                Button::new(Text::new(if small { icon } else { name }).color(PALE))
-                                    .frame(false),
-                            )
-                            .on_hover_text(name)
-                            .clicked()
-                        {
-                            *flag = true;
-                        }
-                    }
-                });
-            });
+            .frame(
+                Frame::new()
+                    .fill(p.rail)
+                    .inner_margin(Margin::symmetric(12, 14)),
+            )
+            .show(root, |ui| self.rail(ui, wide));
+        Panel::top("header")
+            .exact_size(70.)
+            .frame(
+                Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1., p.border))
+                    .inner_margin(Margin::symmetric(24, 12)),
+            )
+            .show(root, |ui| self.header(ui));
+        Panel::bottom("status")
+            .exact_size(32.)
+            .frame(
+                Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1., p.border))
+                    .inner_margin(Margin::symmetric(20, 6)),
+            )
+            .show(root, |ui| self.status(ui));
         if self.draft.is_some() {
             Panel::right("host")
-                .exact_size(345.)
-                .resizable(true)
+                .exact_size(380.)
+                .resizable(false)
+                .frame(
+                    Frame::new()
+                        .fill(p.surface)
+                        .stroke(Stroke::new(1., p.border))
+                        .inner_margin(Margin::same(20)),
+                )
                 .show(root, |ui| self.detail(ui));
         }
-        CentralPanel::default().frame(Frame::new().fill(ctx.global_style().visuals.panel_fill).inner_margin(18)).show(root,|ui|{
-            if self.pending.is_some(){ui.colored_label(C::RED,"Nie zapisano przeglądu. Wybierz „Zapisz kopię” na innym dysku.");}
-            if let Some(path)=self.legacy.clone(){
-                ui.label("Projekt Nexora 1.x. Zaimportuj hosty do nowego pliku lub użyj wersji archiwalnej.");
-                if ui.button("Importuj do nowego projektu").clicked(){self.action(|s|s.create(Some(path)));}
-                if ui.button("Anuluj").clicked(){self.legacy=None;}
-            }
-            if self.page==0 {self.start(ui);}
-            else if self.project.reviews.is_empty(){ui.heading("Brak przeglądów");ui.label("Otwórz projekt lub przejdź do widoku Skan, aby wczytać dane.");}
-            else {match self.page{1=>self.hosts(ui),2=>self.map_panel(ui),_=>self.reviews(ui)}}
-        });
-        self.windows(&ctx);
-    }
-    fn start(&mut self, ui: &mut Ui) {
-        ui.add_space(12.);
-        ui.heading("Przegląd sieci");
-        ui.label("Analiza plików lokalnych   ·   Bez wysyłania pakietów");
-        ui.add_space(18.);
-        let width = (ui.available_width() - 8.).max(230.);
-        ui.columns(2, |columns| {
-            let ui = &mut columns[0];
-            Frame::group(ui.style())
-                .inner_margin(20)
-                .corner_radius(10)
-                .show(ui, |ui| {
-                    ui.set_min_width((width / 2. - 44.).max(140.));
-                    ui.set_min_height(153.);
-                    ui.strong("PROJEKT   /   .nexora");
-                    ui.add_space(5.);
-                    ui.label("Zacznij nowy przegląd lub wróć do historii obiektu.");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.site)
-                            .hint_text("Nazwa nowego obiektu")
-                            .desired_width(ui.available_width()),
-                    );
-                    ui.add_space(6.);
-                    ui.horizontal(|ui| {
-                        ui.add_enabled_ui(self.job.is_none() && self.pending.is_none(), |ui| {
-                            if ui.add(primary("Utwórz projekt")).clicked() {
-                                self.action(|s| s.create(None));
+        CentralPanel::default()
+            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(28, 22)))
+            .show(root, |ui| {
+                if self.pending.is_some() {
+                    card(&p).fill(p.bad.gamma_multiply(0.15)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(Text::new("Nie zapisano przeglądu. Wybierz „Zapisz kopię” na innym dysku.").color(p.bad));
+                    });
+                    ui.add_space(10.);
+                }
+                if let Some(path) = self.legacy.clone() {
+                    card(&p).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(Text::new("Projekt z Nexora 1.x").font(bold(15.)));
+                        ui.label(Text::new("Hosty można przenieść do nowego pliku. Oryginał pozostaje bez zmian.").color(p.muted));
+                        ui.horizontal(|ui| {
+                            if ui.add(primary(&p, "Importuj do nowego projektu")).clicked() {
+                                self.action(|s| s.create(Some(path)));
                             }
-                            if ui.button("Otwórz plik…").clicked()
-                                && let Some(path) = rfd::FileDialog::new()
-                                    .add_filter("Nexora", &["nexora"])
-                                    .pick_file()
-                            {
-                                self.action(|s| s.open(path));
+                            if ui.add(ghost(&p, "Anuluj")).clicked() {
+                                self.legacy = None;
                             }
                         });
                     });
-                });
-            let ui = &mut columns[1];
-            Frame::new()
-                .inner_margin(20)
-                .corner_radius(10)
-                .fill(NAVY)
-                .show(ui, |ui| {
-                    ui.set_min_width((width / 2. - 44.).max(140.));
-                    ui.set_min_height(153.);
-                    ui.label(
-                        Text::new("DEMO   /   DANE PRZYKŁADOWE")
-                            .color(HIGHLIGHT)
-                            .strong(),
-                    );
-                    ui.add_space(5.);
-                    ui.label(
-                        Text::new("28 urządzeń    ·    2 przeglądy")
-                            .size(21.)
-                            .color(C::WHITE),
-                    );
-                    ui.label(
-                        Text::new(
-                            "Porównaj zmiany IP, firmware i usług. Dane pozostają w pamięci.",
-                        )
-                        .color(PALE),
-                    );
-                    ui.add_space(6.);
-                    if ui
-                        .add_enabled(
-                            self.job.is_none() && self.pending.is_none(),
-                            primary("Otwórz DEMO"),
-                        )
-                        .clicked()
-                    {
-                        self.action(Self::show_demo);
-                    }
-                });
-        });
-        ui.add_space(22.);
-        ui.heading("Import danych");
-        ui.separator();
-        if self.project.db.is_none() {
-            ui.label("Aby dodać plik, utwórz lub otwórz projekt.");
-        } else {
-            ui.label(format!(
-                "Nowy przegląd zostanie zapisany w projekcie „{}”.",
-                self.project.site
-            ));
-        }
-        ui.add_space(5.);
-        for (format, text) in [
-            (
-                "CSV  /  XLSX",
-                "Adresy urządzeń i tabele przełączników. Nazwa arkusza lub kolumna section wskazuje typ danych.",
-            ),
-            (
-                "PCAP / PCAPNG",
-                "Adresy, sąsiedzi, VLAN i rozpoznane protokoły. Treść pakietów pozostaje poza projektem.",
-            ),
-        ] {
-            ui.horizontal_wrapped(|ui| {
-                ui.add_sized(
-                    [138., 24.],
-                    egui::Label::new(Text::new(format).monospace().strong()),
-                );
-                ui.label(text);
-            });
-        }
-        ui.add_space(8.);
-        ui.add_enabled_ui(self.project.db.is_some(), |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Sekcja dla tabeli bez oznaczeń");
-                egui::ComboBox::from_id_salt("section")
-                    .selected_text(self.section)
-                    .show_ui(ui, |ui| {
-                        for name in SECTIONS {
-                            ui.selectable_value(&mut self.section, name, name);
-                        }
-                    });
-                if self.project.db.is_some() {
-                    self.source_button(ui);
+                    ui.add_space(10.);
+                }
+                match self.page {
+                    0 => self.scan_page(ui),
+                    _ if self.project.reviews.is_empty() => self.empty(ui),
+                    1 => self.hosts(ui),
+                    2 => self.map_panel(ui),
+                    _ => self.reviews(ui),
                 }
             });
-        });
-        if self.job.is_some() {
-            ui.add(
-                egui::ProgressBar::new(0.)
-                    .animate(true)
-                    .text("Odczyt i sprawdzanie danych…"),
-            );
-        }
-        if let Some(r) = self.project.reviews.get(self.current) {
-            ui.add_space(18.);
-            ui.heading("To stanowisko");
-            ui.label(format!(
-                "Karta w danych   {}     IP   {}",
-                table::known(&r.scan.iface_name),
-                table::known(&r.scan.local_ip)
-            ));
-            ui.label(format!(
-                "Zakres   {}     Profil   {}",
-                table::known(&r.scan.ranges.join(", ")),
-                table::known(&r.scan.profile)
-            ));
-            ui.horizontal_wrapped(|ui| {
-                for c in HostClass::ALL {
-                    let count = r.hosts.iter().filter(|h| h.class == c).count();
-                    ui.label(format!("{}   {count}     ", c.label_pl()));
-                }
-            });
-        }
+        self.windows(&ctx);
     }
+
+    fn empty(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        ui.add_space(ui.available_height() * 0.22);
+        ui.vertical_centered(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(56., 56.), egui::Sense::hover());
+            theme::paint_icon(
+                ui.painter(),
+                theme::Icon::Scan,
+                rect.center(),
+                50.,
+                p.accent,
+            );
+            ui.add_space(8.);
+            ui.label(Text::new("Brak wyników").font(bold(22.)));
+            ui.label(Text::new("Uruchom skan albo otwórz zapisany projekt.").color(p.muted));
+            ui.add_space(10.);
+            if ui.add(primary(&p, "Przejdź do skanu")).clicked() {
+                self.page = 0;
+            }
+        });
+    }
+
     fn windows(&mut self, ctx: &egui::Context) {
-        egui::Window::new("Ustawienia")
-            .open(&mut self.settings)
+        let p = self.p;
+        let mut settings = self.settings;
+        let mut mode = None;
+        egui::Window::new(Text::new("Ustawienia").font(bold(17.)))
+            .open(&mut settings)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
-                ui.label("Wygląd");
-                ui.horizontal(|ui| {
-                    for (i, name) in ["Jasny", "Ciemny", "Wysoki kontrast"]
-                        .into_iter()
-                        .enumerate()
-                    {
-                        if ui.selectable_value(&mut self.mode, i, name).changed() {
-                            configure(ctx, i);
-                        }
-                    }
-                });
-                ui.label("Wykonawca raportu");
-                ui.text_edit_singleline(&mut self.operator);
+                caption(&p, ui, "Wygląd");
+                let mut m = self.mode;
+                if theme::segmented(
+                    &p,
+                    ui,
+                    &mut m,
+                    &[
+                        (Mode::Dark, Mode::Dark.label()),
+                        (Mode::Light, Mode::Light.label()),
+                        (Mode::Contrast, Mode::Contrast.label()),
+                    ],
+                    380.,
+                ) {
+                    mode = Some(m);
+                }
+                ui.add_space(10.);
+                caption(&p, ui, "Wykonawca raportów");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.operator)
+                        .desired_width(380.)
+                        .hint_text("Imię i nazwisko lub firma"),
+                );
+                ui.add_space(10.);
+                caption(&p, ui, "Własna lista portów TCP");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.ports)
+                        .desired_width(380.)
+                        .hint_text("np. 22, 80, 443, 502, 8000-8010"),
+                );
+                ui.label(
+                    Text::new("Puste pole oznacza listę profilu.")
+                        .size(12.)
+                        .color(p.muted),
+                );
+                ui.add_space(10.);
                 ui.separator();
-                ui.label(format!(
-                    "Nexora {}   ·   Windows x64",
-                    env!("CARGO_PKG_VERSION")
-                ));
-                if ui.button("Zapisz licencje i wykaz składników").clicked() {
+                ui.label(
+                    Text::new(format!(
+                        "Nexora {}  ·  Windows x64",
+                        env!("CARGO_PKG_VERSION")
+                    ))
+                    .color(p.muted),
+                );
+                if ui.add(ghost(&p, "Zapisz licencje składników")).clicked() {
                     self.message = crate::notices::Notices::read()
                         .and_then(|n| n.archive(|| Ok(())))
                         .and_then(|bytes| state::save_file("Nexora-licencje.zip", &bytes))
                         .unwrap_or_else(|e| e.to_string());
                 }
             });
-        egui::Window::new("Pomoc")
+        self.settings = settings;
+        if let Some(m) = mode {
+            self.set_mode(ctx, m);
+        }
+        egui::Window::new(Text::new("Pomoc").font(bold(17.)))
             .open(&mut self.help)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
-                ui.label("1. Utwórz projekt lub otwórz DEMO.");
-                ui.label("2. Wybierz sekcję i plik z danymi. Każdy import tworzy przegląd.");
-                ui.label("3. Kliknij host, by zobaczyć jego źródła i historię.");
-                ui.label("4. W Przeglądach wybierz daty, wzorzec lub raport.");
+                for (n, text) in [
+                    "Wybierz kartę sieciową podłączoną do badanej sieci.",
+                    "Sprawdź zakres i profil. „OT bezpieczny” ogranicza ruch do 20 pakietów/s.",
+                    "Kliknij duży przycisk Skanuj. Esc zatrzymuje skan w ciągu sekundy.",
+                    "Hosty, Mapa i Przeglądy pokazują wynik i zmiany od poprzedniej wizyty.",
+                    "Zapisz projekt, aby porównać następny przegląd z tym.",
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    ui.horizontal_wrapped(|ui| {
+                        theme::pill(ui, &(n + 1).to_string(), p.accent_text, p.accent);
+                        ui.label(text);
+                    });
+                }
                 ui.separator();
-                ui.label("F5   Import lub DEMO      Esc   Zatrzymaj      Ctrl+1–4   Widoki");
-                ui.label("Ctrl+F   Szukaj      Ctrl+E   Eksport widocznych hostów");
+                for (k, v) in [
+                    ("F5", "Skanuj"),
+                    ("Esc", "Zatrzymaj"),
+                    ("Ctrl+1–4", "Widoki"),
+                    ("Ctrl+F", "Szukaj hosta"),
+                    ("Ctrl+S", "Zapisz projekt"),
+                    ("Ctrl+E", "Eksport CSV"),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.add_sized(
+                            [90., 22.],
+                            egui::Label::new(Text::new(k).monospace().color(p.accent)),
+                        );
+                        ui.label(v);
+                    });
+                }
             });
     }
 }
+
 impl eframe::App for App {
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
         self.shell(root)
     }
 }
+
 pub fn run(opening: Option<PathBuf>) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1320., 740.])
-            .with_min_inner_size([1000., 600.])
+            .with_inner_size([1360., 820.])
+            .with_min_inner_size([1040., 640.])
             .with_app_id("Nexora"),
         centered: true,
         persist_window: false,
@@ -693,10 +625,10 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         options
     };
     eframe::run_native(
-        "Nexora 2.0",
+        "Nexora",
         options,
         Box::new(move |cc| {
-            configure(&cc.egui_ctx, 0);
+            theme::configure(&cc.egui_ctx, Mode::Dark);
             let mut app = App::default();
             if let Some(path) = opening {
                 app.action(|s| s.open(path));
@@ -706,97 +638,6 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
     )
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn offline_views_render_at_minimum_size_and_preserve_project_isolation() -> Result<()> {
-        let ctx = egui::Context::default();
-        let mut app = App::default();
-        app.show_demo()?;
-        assert!(app.project.db.is_none());
-        assert_eq!(app.rows.len(), 29);
-        assert_eq!(app.delta.changed.len(), 3);
-        assert_eq!(
-            app.project.reviews[0]
-                .hosts
-                .iter()
-                .filter(|h| h.class == HostClass::Ot)
-                .count(),
-            8
-        );
-        assert_eq!(
-            app.project.reviews[0]
-                .hosts
-                .iter()
-                .filter(|h| h.class == HostClass::Cctv)
-                .count(),
-            11
-        );
-        for mode in 0..3 {
-            configure(&ctx, mode);
-            app.mode = mode;
-            for page in [0, 1, 2, 3, 2, 1] {
-                app.page = page;
-                let mut output = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            vec2(1366., 768.),
-                        )),
-                        ..Default::default()
-                    },
-                    |ui| app.shell(ui),
-                );
-                output.textures_delta.clear();
-                assert!(!output.shapes.is_empty());
-                if page == 2 {
-                    app.view = View::L2;
-                }
-                if page == 3 {
-                    app.draft = Some(app.rows[0].h.clone());
-                }
-            }
-        }
-        let d = tempfile::tempdir()?;
-        let path = d.path().join("real.nexora");
-        drop(Store::create(&path, "Test")?);
-        app.open(path)?;
-        assert!(app.rows.is_empty() && app.draft.is_none() && !app.project.simulated());
-        Ok(())
-    }
-    #[test]
-    fn large_review_virtualizes_and_searches_all_addresses() {
-        let mut a = App::default();
-        let mut s = Scan::new(1, crate::model::ScanStatus::Import);
-        for n in 0..5000 {
-            s.observations.push(crate::model::Observation {
-                host_id: Uuid::new_v4(),
-                key: crate::model::ObservationKey::Ip,
-                source: crate::model::Source::Table,
-                value: format!("192.0.{}.{}", n / 250, n % 250 + 1),
-                at: 1,
-            });
-        }
-        a.replace(Project {
-            reviews: vec![Review::new(s, &[])],
-            ..Default::default()
-        });
-        assert_eq!(a.rows[1].fields[1], "192.0.0.2");
-        assert_eq!(a.rows.len(), 5000);
-        let ctx = egui::Context::default();
-        configure(&ctx, 0);
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    vec2(1366., 768.),
-                )),
-                ..Default::default()
-            },
-            |ui| a.shell(ui),
-        );
-        output.textures_delta.clear();
-        assert!(output.shapes.len() < 2000);
-    }
-}
+mod tests;

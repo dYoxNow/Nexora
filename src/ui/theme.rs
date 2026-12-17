@@ -1,0 +1,594 @@
+use crate::{model::HostClass, reports};
+use eframe::egui::{
+    self, Align2, Button, Color32 as C, CornerRadius, FontFamily, FontId, Frame, Margin, Response,
+    RichText, Sense, Stroke, TextStyle, Ui, Vec2, pos2, vec2,
+};
+use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Mode {
+    #[default]
+    Dark,
+    Light,
+    Contrast,
+}
+
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub bg: C,
+    pub rail: C,
+    pub surface: C,
+    pub card: C,
+    pub raised: C,
+    pub border: C,
+    pub text: C,
+    pub muted: C,
+    pub accent: C,
+    pub accent_text: C,
+    pub good: C,
+    pub warn: C,
+    pub bad: C,
+    pub dark: bool,
+}
+
+pub const DARK: Palette = Palette {
+    bg: C::from_rgb(13, 19, 30),
+    rail: C::from_rgb(9, 14, 23),
+    surface: C::from_rgb(18, 26, 40),
+    card: C::from_rgb(24, 34, 51),
+    raised: C::from_rgb(32, 45, 66),
+    border: C::from_rgb(40, 54, 77),
+    text: C::from_rgb(233, 239, 248),
+    muted: C::from_rgb(138, 153, 177),
+    accent: C::from_rgb(70, 135, 255),
+    accent_text: C::WHITE,
+    good: C::from_rgb(52, 211, 140),
+    warn: C::from_rgb(255, 181, 71),
+    bad: C::from_rgb(255, 99, 115),
+    dark: true,
+};
+
+pub const LIGHT: Palette = Palette {
+    bg: C::from_rgb(242, 245, 250),
+    rail: C::from_rgb(16, 24, 39),
+    surface: C::WHITE,
+    card: C::WHITE,
+    raised: C::from_rgb(234, 239, 247),
+    border: C::from_rgb(214, 222, 234),
+    text: C::from_rgb(20, 30, 48),
+    muted: C::from_rgb(96, 110, 134),
+    accent: C::from_rgb(38, 104, 230),
+    accent_text: C::WHITE,
+    good: C::from_rgb(11, 140, 84),
+    warn: C::from_rgb(178, 96, 0),
+    bad: C::from_rgb(196, 38, 56),
+    dark: false,
+};
+
+pub const CONTRAST: Palette = Palette {
+    bg: C::BLACK,
+    rail: C::BLACK,
+    surface: C::BLACK,
+    card: C::from_gray(12),
+    raised: C::from_gray(36),
+    border: C::WHITE,
+    text: C::WHITE,
+    muted: C::from_gray(210),
+    accent: C::from_rgb(255, 221, 0),
+    accent_text: C::BLACK,
+    good: C::from_rgb(0, 255, 140),
+    warn: C::from_rgb(255, 200, 0),
+    bad: C::from_rgb(255, 110, 110),
+    dark: true,
+};
+
+impl Mode {
+    pub fn palette(self) -> Palette {
+        match self {
+            Self::Dark => DARK,
+            Self::Light => LIGHT,
+            Self::Contrast => CONTRAST,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Ciemny",
+            Self::Light => "Jasny",
+            Self::Contrast => "Wysoki kontrast",
+        }
+    }
+}
+
+impl Palette {
+    pub fn class(&self, c: HostClass) -> C {
+        let dark = self.dark;
+        match c {
+            HostClass::It if dark => C::from_rgb(106, 168, 255),
+            HostClass::It => C::from_rgb(29, 92, 200),
+            HostClass::Ot if dark => C::from_rgb(255, 181, 71),
+            HostClass::Ot => C::from_rgb(168, 88, 0),
+            HostClass::Cctv if dark => C::from_rgb(197, 139, 255),
+            HostClass::Cctv => C::from_rgb(118, 56, 184),
+            HostClass::Network if dark => C::from_rgb(57, 217, 196),
+            HostClass::Network => C::from_rgb(0, 128, 112),
+            HostClass::Unknown => self.muted,
+        }
+    }
+}
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("Bold".into()))
+}
+
+pub fn configure(ctx: &egui::Context, mode: Mode) {
+    let mut defs = egui::FontDefinitions::empty();
+    for (name, data) in [
+        ("Lato", reports::REGULAR),
+        ("Bold", reports::BOLD),
+        (
+            "Mono",
+            include_bytes!("../../assets/JetBrainsMono-Regular.ttf").as_slice(),
+        ),
+        ("Unicode", reports::fallback_ttf()),
+    ] {
+        defs.font_data
+            .insert(name.into(), Arc::new(egui::FontData::from_static(data)));
+    }
+    for (family, name) in [
+        (FontFamily::Proportional, "Lato"),
+        (FontFamily::Monospace, "Mono"),
+        (FontFamily::Name("Bold".into()), "Bold"),
+    ] {
+        defs.families
+            .insert(family, vec![name.into(), "Unicode".into()]);
+    }
+    ctx.set_fonts(defs);
+    let p = mode.palette();
+    ctx.set_theme(if p.dark {
+        egui::ThemePreference::Dark
+    } else {
+        egui::ThemePreference::Light
+    });
+    for side in [egui::Theme::Light, egui::Theme::Dark] {
+        ctx.style_mut_of(side, |s| {
+            s.text_styles = [
+                (TextStyle::Small, FontId::proportional(12.)),
+                (TextStyle::Body, FontId::proportional(14.)),
+                (TextStyle::Monospace, FontId::monospace(13.)),
+                (TextStyle::Button, bold(14.)),
+                (TextStyle::Heading, bold(24.)),
+            ]
+            .into();
+            s.spacing.item_spacing = vec2(10., 8.);
+            s.spacing.button_padding = vec2(14., 7.);
+            s.spacing.interact_size = vec2(34., 32.);
+            s.spacing.combo_width = 260.;
+            let mut v = if p.dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            };
+            v.panel_fill = p.bg;
+            v.window_fill = p.surface;
+            v.window_stroke = Stroke::new(1., p.border);
+            v.window_corner_radius = CornerRadius::same(14);
+            v.menu_corner_radius = CornerRadius::same(10);
+            v.extreme_bg_color = p.raised;
+            v.faint_bg_color = p.card;
+            v.override_text_color = Some(p.text);
+            v.hyperlink_color = p.accent;
+            v.selection.bg_fill = p.accent.gamma_multiply(if p.dark { 0.45 } else { 0.25 });
+            v.selection.stroke = Stroke::new(1., p.accent);
+            for (w, fill, stroke) in [
+                (&mut v.widgets.noninteractive, p.card, p.border),
+                (&mut v.widgets.inactive, p.raised, p.border),
+                (&mut v.widgets.hovered, p.raised, p.accent),
+                (&mut v.widgets.active, p.raised, p.accent),
+                (&mut v.widgets.open, p.raised, p.accent),
+            ] {
+                w.bg_fill = fill;
+                w.weak_bg_fill = fill;
+                w.bg_stroke = Stroke::new(1., stroke);
+                w.corner_radius = CornerRadius::same(9);
+                w.fg_stroke = Stroke::new(1.2, p.text);
+            }
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1., p.border);
+            v.widgets.noninteractive.fg_stroke = Stroke::new(1., p.muted);
+            s.visuals = v;
+        });
+    }
+}
+
+pub fn card(p: &Palette) -> Frame {
+    Frame::new()
+        .fill(p.card)
+        .stroke(Stroke::new(1., p.border))
+        .corner_radius(14)
+        .inner_margin(Margin::same(20))
+}
+
+pub fn primary<'a>(p: &Palette, label: &'a str) -> Button<'a> {
+    Button::new(RichText::new(label).color(p.accent_text).font(bold(14.)))
+        .fill(p.accent)
+        .stroke(Stroke::NONE)
+        .corner_radius(10)
+        .min_size(vec2(110., 36.))
+}
+
+pub fn ghost<'a>(p: &Palette, label: &'a str) -> Button<'a> {
+    Button::new(RichText::new(label).color(p.text))
+        .fill(p.raised)
+        .stroke(Stroke::new(1., p.border))
+        .corner_radius(10)
+        .min_size(vec2(0., 36.))
+}
+
+pub fn caption(p: &Palette, ui: &mut Ui, text: &str) {
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .font(bold(11.5))
+            .color(p.muted),
+    );
+}
+
+pub fn pill(ui: &mut Ui, text: &str, fg: C, bg: C) -> Response {
+    let font = bold(12.);
+    let galley = ui.painter().layout_no_wrap(text.into(), font, fg);
+    let size = galley.size() + vec2(20., 10.);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, size.y / 2., bg);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2., galley, fg);
+    response
+}
+
+pub fn chip(p: &Palette, ui: &mut Ui, text: &str, on: bool, dot: Option<C>) -> Response {
+    let font = if on {
+        bold(13.)
+    } else {
+        FontId::proportional(13.)
+    };
+    let fg = if on { p.accent_text } else { p.text };
+    let galley = ui.painter().layout_no_wrap(text.into(), font, fg);
+    let pad = if dot.is_some() { 32. } else { 22. };
+    let size = vec2(galley.size().x + pad, 32.);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if on {
+        p.accent
+    } else if response.hovered() {
+        p.raised
+    } else {
+        p.card
+    };
+    ui.painter().rect(
+        rect,
+        16.,
+        fill,
+        Stroke::new(1., if on { p.accent } else { p.border }),
+        egui::StrokeKind::Inside,
+    );
+    let mut x = rect.left() + 11.;
+    if let Some(c) = dot {
+        ui.painter()
+            .circle_filled(pos2(x + 4., rect.center().y), 4., c);
+        x += 12.;
+    }
+    ui.painter()
+        .galley(pos2(x, rect.center().y - galley.size().y / 2.), galley, fg);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub fn toggle(p: &Palette, ui: &mut Ui, on: &mut bool) -> Response {
+    let size = vec2(40., 22.);
+    let (rect, mut response) = ui.allocate_exact_size(size, Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    let t = ui.ctx().animate_bool_responsive(response.id, *on);
+    let track = if *on { p.accent } else { p.raised };
+    ui.painter().rect(
+        rect,
+        11.,
+        track,
+        Stroke::new(1., if *on { p.accent } else { p.border }),
+        egui::StrokeKind::Inside,
+    );
+    let x = egui::lerp(rect.left() + 11.0..=rect.right() - 11., t);
+    ui.painter()
+        .circle_filled(pos2(x, rect.center().y), 8., C::WHITE);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub fn segmented<T: PartialEq + Copy>(
+    p: &Palette,
+    ui: &mut Ui,
+    value: &mut T,
+    options: &[(T, &str)],
+    width: f32,
+) -> bool {
+    let h = 38.;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
+    ui.painter().rect(
+        rect,
+        11.,
+        p.raised,
+        Stroke::new(1., p.border),
+        egui::StrokeKind::Inside,
+    );
+    let w = (width - 6.) / options.len() as f32;
+    let mut changed = false;
+    for (i, (v, label)) in options.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(
+            pos2(rect.left() + 3. + w * i as f32, rect.top() + 3.),
+            vec2(w, h - 6.),
+        );
+        let response = ui
+            .interact(cell, ui.scope_id().with(("seg", i)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let on = *value == *v;
+        if on {
+            ui.painter().rect_filled(cell, 8., p.accent);
+        } else if response.hovered() {
+            ui.painter().rect_filled(cell, 8., p.card);
+        }
+        ui.painter().text(
+            cell.center(),
+            Align2::CENTER_CENTER,
+            *label,
+            if on {
+                bold(13.)
+            } else {
+                FontId::proportional(13.)
+            },
+            if on { p.accent_text } else { p.text },
+        );
+        if response.clicked() && !on {
+            *value = *v;
+            changed = true;
+        }
+    }
+    changed
+}
+
+pub fn stat(p: &Palette, ui: &mut Ui, value: &str, label: &str, color: C, width: f32) {
+    Frame::new()
+        .fill(p.raised)
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(width - 28.);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.;
+                ui.label(RichText::new(value).font(bold(22.)).color(color));
+                ui.label(RichText::new(label).size(12.).color(p.muted));
+            });
+        });
+}
+
+pub struct Ring<'a> {
+    pub progress: Option<f32>,
+    pub running: bool,
+    pub enabled: bool,
+    pub title: &'a str,
+    pub subtitle: &'a str,
+}
+
+pub fn ring(p: &Palette, ui: &mut Ui, diameter: f32, state: Ring) -> Response {
+    let Ring {
+        progress,
+        running,
+        enabled,
+        title,
+        subtitle,
+    } = state;
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click());
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    let painter = ui.painter_at(rect.expand(40.));
+    let c = rect.center();
+    let r = diameter / 2.;
+    let time = ui.input(|i| i.time) as f32;
+    let base = if running { p.good } else { p.accent };
+    let glow = if running {
+        0.18 + 0.08 * (time * 2.2).sin()
+    } else if response.hovered() && enabled {
+        0.22
+    } else {
+        0.12
+    };
+    for k in 0..4 {
+        painter.circle_filled(
+            c,
+            r + 6. + k as f32 * 7.,
+            base.gamma_multiply(glow / (k as f32 + 1.5)),
+        );
+    }
+    painter.circle_filled(c, r, p.surface);
+    painter.circle_stroke(c, r - 2., Stroke::new(4., p.raised));
+    let arc = |from: f32, to: f32, color: C, width: f32| {
+        let steps = 96;
+        let points: Vec<_> = (0..=steps)
+            .map(|i| {
+                let a = from + (to - from) * i as f32 / steps as f32;
+                c + vec2(a.cos(), a.sin()) * (r - 2.)
+            })
+            .collect();
+        painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+    };
+    let top = -std::f32::consts::FRAC_PI_2;
+    match (running, progress) {
+        (true, Some(f)) if f > 0. => arc(
+            top,
+            top + f.clamp(0., 1.) * std::f32::consts::TAU,
+            p.good,
+            5.,
+        ),
+        (true, _) => arc(top + time * 3., top + time * 3. + 1.4, p.good, 5.),
+        (false, Some(f)) if f >= 1. => arc(top, top + std::f32::consts::TAU, p.good, 5.),
+        _ => {}
+    }
+    let inner = r - 18.;
+    let fill = if !enabled {
+        p.raised
+    } else if running {
+        p.good
+            .gamma_multiply(if response.hovered() { 0.95 } else { 0.85 })
+    } else if response.hovered() {
+        p.accent.gamma_multiply(1.1)
+    } else {
+        p.accent
+    };
+    painter.circle_filled(c, inner, fill);
+    let fg = if enabled { p.accent_text } else { p.muted };
+    painter.text(
+        c - vec2(0., 10.),
+        Align2::CENTER_CENTER,
+        title,
+        bold(20.),
+        fg,
+    );
+    painter.text(
+        c + vec2(0., 16.),
+        Align2::CENTER_CENTER,
+        subtitle,
+        FontId::proportional(12.5),
+        fg.gamma_multiply(0.85),
+    );
+    if running {
+        ui.ctx().request_repaint();
+    }
+    response
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Icon {
+    Scan,
+    Hosts,
+    Map,
+    Reviews,
+    Settings,
+    Help,
+    Search,
+}
+
+pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: egui::Pos2, size: f32, color: C) {
+    let r = size / 2.;
+    let line = Stroke::new(1.8, color);
+    match icon {
+        Icon::Scan => {
+            painter.circle_stroke(c, r, line);
+            painter.circle_stroke(c, r * 0.55, line);
+            painter.circle_filled(c, r * 0.18, color);
+            painter.line_segment([c, c + vec2(r * 0.72, -r * 0.72)], line);
+        }
+        Icon::Hosts => {
+            for k in [-1., 0., 1.] {
+                let y = c.y + k * r * 0.62;
+                painter.circle_filled(pos2(c.x - r * 0.8, y), 1.6, color);
+                painter.line_segment([pos2(c.x - r * 0.4, y), pos2(c.x + r, y)], line);
+            }
+        }
+        Icon::Map => {
+            let a = c + vec2(0., -r * 0.7);
+            let b = c + vec2(-r * 0.75, r * 0.6);
+            let d = c + vec2(r * 0.75, r * 0.6);
+            painter.line_segment([a, b], line);
+            painter.line_segment([a, d], line);
+            painter.line_segment([b, d], line);
+            for q in [a, b, d] {
+                painter.circle_filled(q, r * 0.27, color);
+            }
+        }
+        Icon::Reviews => {
+            painter.circle_stroke(c, r * 0.92, line);
+            painter.line_segment([c, c + vec2(0., -r * 0.55)], line);
+            painter.line_segment([c, c + vec2(r * 0.42, r * 0.2)], line);
+        }
+        Icon::Settings => {
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::TAU / 8.;
+                let v = vec2(a.cos(), a.sin());
+                painter.line_segment([c + v * r * 0.6, c + v * r], Stroke::new(3., color));
+            }
+            painter.circle_stroke(c, r * 0.62, line);
+            painter.circle_stroke(c, r * 0.25, line);
+        }
+        Icon::Help => {
+            painter.circle_stroke(c, r * 0.92, line);
+            painter.text(c, Align2::CENTER_CENTER, "?", bold(size * 0.62), color);
+        }
+        Icon::Search => {
+            let o = c + vec2(-r * 0.15, -r * 0.15);
+            painter.circle_stroke(o, r * 0.58, line);
+            painter.line_segment(
+                [o + vec2(r * 0.42, r * 0.42), c + vec2(r * 0.85, r * 0.85)],
+                line,
+            );
+        }
+    }
+}
+
+pub fn icon_button(
+    p: &Palette,
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    on: bool,
+    wide: bool,
+) -> Response {
+    let size = if wide {
+        vec2(188., 44.)
+    } else {
+        vec2(48., 44.)
+    };
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let hovered = response.hovered();
+    if on {
+        ui.painter()
+            .rect_filled(rect, 11., p.accent.gamma_multiply(0.22));
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(rect.left_top() + vec2(0., 10.), vec2(3., 24.)),
+            2.,
+            p.accent,
+        );
+    } else if hovered {
+        ui.painter()
+            .rect_filled(rect, 11., p.muted.gamma_multiply(0.12));
+    }
+    let fg = if on || hovered { p.text } else { p.muted };
+    let x = if wide {
+        rect.left() + 24.
+    } else {
+        rect.center().x
+    };
+    paint_icon(
+        ui.painter(),
+        icon,
+        pos2(x, rect.center().y),
+        18.,
+        if on { p.accent } else { fg },
+    );
+    if wide {
+        ui.painter().text(
+            pos2(rect.left() + 48., rect.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            if on {
+                bold(14.5)
+            } else {
+                FontId::proportional(14.5)
+            },
+            fg,
+        );
+    }
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if wide {
+        response
+    } else {
+        response.on_hover_text(label)
+    }
+}
