@@ -26,6 +26,7 @@ impl App {
             "mode": mode,
             "operator": self.operator,
             "wide": self.wide,
+            "columns": self.table_state.widths,
             "last_dir": self.last_dir.as_ref().map(|d| d.to_string_lossy().into_owned()),
             "card": self.cards.get(self.card).map(|c| c.guid.clone()).or_else(|| self.preferred_card.clone()),
             "scan": scan,
@@ -44,6 +45,9 @@ impl App {
             _ => Mode::Dark,
         };
         self.p = self.mode.palette();
+        if let Ok(widths) = serde_json::from_value::<[f32; 7]>(v["columns"].clone()) {
+            self.table_state.widths = widths.map(|w| w.clamp(60., 4096.));
+        }
         if let Some(o) = v["operator"].as_str() {
             self.operator = o.to_owned();
         }
