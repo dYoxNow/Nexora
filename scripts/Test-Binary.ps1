@@ -32,7 +32,8 @@ $imports=@(foreach($line in $meta){
 $allowed=@(
     'kernel32','shell32','user32','ntdll','bcryptprimitives','ole32','gdi32',
     'comdlg32','combase','advapi32','version','imm32','dwmapi','uxtheme',
-    'bcrypt','uiautomationcore','oleaut32','crypt32','api-ms-win-core-synch-l1-2-0'
+    'bcrypt','uiautomationcore','oleaut32','crypt32','api-ms-win-core-synch-l1-2-0',
+    'iphlpapi','ws2_32'
 )
 if($Backend -eq 'glow'){$allowed+='opengl32'}else{$allowed+=@('setupapi','dxgi')}
 foreach($api in 'private','stdio','locale','runtime','heap','string','math','environment','time','utility'){
