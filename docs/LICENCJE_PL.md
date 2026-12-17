@@ -1,5 +1,13 @@
 # Skład i warunki dystrybucji
 
+## Publiczne przypisania IEEE
+
+Wersja offline wykorzystuje prefiksy MA-L, MA-M i MA-S oraz nazwy organizacji z [publicznych wykazów IEEE RA](https://standards.ieee.org/products-programs/regauth/). [Informacja o prawach do wykazów w ieee-data](https://sources.debian.org/src/ieee-data/20240722/debian/copyright/) podaje, że IEEE nie zastrzega praw autorskich do publicznego wykazu OUI i nie ogranicza jego redystrybucji. IEEE zaleca korzystanie z aktualnych danych bezpośrednio u źródła. To dotyczy wykazów przypisań, bez treści standardów i bez skryptów Debiana.
+
+W tej wersji po błędzie połączenia z serwerem IEEE użyto [archiwum źródłowego ieee-data z 25.06.2026](https://deb.debian.org/debian/pool/main/i/ieee-data/ieee-data_20260625.tar.xz). Sprawdzono informację o prawach w pliku `debian/copyright` tej wersji oraz SHA-256 archiwum z [metadanymi](https://deb.debian.org/debian/pool/main/i/ieee-data/ieee-data_20260625.dsc) — `f466a4faf4eacba71340196d1ee7063c37b8ea574d5b9b75d247b8b4b1af8a35`.
+
+Aby odtworzyć bazę, uruchom w katalogu repozytorium `./scripts/Build-Oui.ps1 -InputDirectory <folder>` w PowerShell 7.4 lub nowszym. Folder musi zawierać `oui.csv`, `mam.csv` i `oui36.csv`. Skrypt pomija adresy pocztowe. Aplikacja używa osadzonego pliku `assets/oui.bin` i nie łączy się z serwerem rejestru. Przypisanie prefiksu wskazuje posiadacza bloku adresów. Może się on różnić od producenta urządzenia.
+
 Stan kontroli technicznej z 16 grudnia 2026 r. Dotyczy kandydata 1.0.0-rc.1 zbudowanego przez `scripts/Build.ps1` dla Windows x64. To inwentaryzacja i opis decyzji inżynierskich. Ocenę prawną konkretnej dystrybucji przeprowadza właściciel praw do produktu ze swoim doradcą. Sam projekt nie nadaje odbiorcom licencji na jego sprzedaż ani nie rozstrzyga warunków umów użytkownika.
 
 ## Co otrzymuje użytkownik
