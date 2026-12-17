@@ -285,14 +285,23 @@ pub fn change_section(title: &str, d: &Changes, names: &BTreeMap<Uuid, String>) 
         .iter()
         .chain(&d.missing)
         .chain(&d.unchecked)
-        .chain(d.changed.keys())
+        .chain(d.changed.keys().filter(|id| !d.unchecked.contains(id)))
     {
         let label = names.get(id).cloned().unwrap_or_else(|| id.to_string());
+        if d.unchecked.contains(id) && d.changed.contains_key(id) {
+            rows.push([
+                label.clone(),
+                "Nie sprawdzono".into(),
+                "Część oczekiwanych danych".into(),
+                String::new(),
+                String::new(),
+            ]);
+        }
         if let Some(fields) = d.changed.get(id) {
             for field in fields {
                 rows.push([
                     label.clone(),
-                    d.status(*id).into(),
+                    "Zmieniony".into(),
                     field.field.clone(),
                     field.before.clone(),
                     field.after.clone(),
