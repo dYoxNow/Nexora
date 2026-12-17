@@ -92,6 +92,9 @@ const VENDORS: &[(HostClass, &[&str])] = &[
             "schneider electric",
             "beckhoff",
             "wago",
+            "omron",
+            "phoenix contact",
+            "moxa",
             "abb automation",
         ],
     ),
@@ -103,6 +106,9 @@ const VENDORS: &[(HostClass, &[&str])] = &[
             "mikrotik",
             "aruba networks",
             "ubiquiti",
+            "teltonika",
+            "fortinet",
+            "hirschmann",
         ],
     ),
     (It, &["dell", "lenovo", "hewlett packard"]),
@@ -126,6 +132,22 @@ pub fn classify(e: &Evidence<'_>) -> (HostClass, String) {
             {
                 return (class, format!("Usługa w danych źródłowych · {name}"));
             }
+        }
+    }
+    let catalogued: Vec<(HostClass, &str)> = e
+        .services
+        .iter()
+        .filter(|s| s.state == PortState::Open && !s.name.trim().is_empty())
+        .filter_map(|s| {
+            Some((
+                crate::scan::catalog::CATALOG.class_of(&s.name)?,
+                s.name.as_str(),
+            ))
+        })
+        .collect();
+    for class in [Ot, Cctv, Network, It] {
+        if let Some((_, name)) = catalogued.iter().find(|(c, _)| *c == class) {
+            return (class, format!("Usługa rozpoznana po odpowiedzi · {name}"));
         }
     }
     if let Some(model) = e
