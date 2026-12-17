@@ -1,5 +1,5 @@
 //! File-only ingestion. File names never become commands or extraction paths.
-pub mod xml;
+pub mod offline;
 use anyhow::{Result, ensure};
 use std::path::Path;
 pub const MAX_FILE: u64 = 128 * 1024 * 1024;
