@@ -214,6 +214,35 @@ fn ng() -> Vec<u8> {
     .concat()
 }
 #[test]
+fn offline_capture_keeps_neighbors_but_never_payloads() {
+    use nexora::{model::LinkKind, sources::offline::parse};
+    let stop = Default::default();
+    let mut cdp = vec![0xaa, 0xaa, 3, 0, 0, 12, 32, 0, 2, 120, 0, 0];
+    cdp.extend([0, 1, 0, 6, b'S', b'1', 0, 3, 0, 6, b'P', b'9']);
+    let frame = ethernet(cdp.len() as u16, &cdp);
+    let bytes = classic(&[arp(7, true), lldp(), tcp(false), frame]);
+    let scan = parse("lab.pcap", &bytes, "arp", &stop).unwrap();
+    assert!(scan.links.iter().any(|l| l.kind == LinkKind::Cdp));
+    assert!(scan.links.iter().any(|l| l.kind == LinkKind::Lldp));
+    assert!(
+        !serde_json::to_string(&scan)
+            .unwrap()
+            .contains("canary-payload")
+    );
+    assert!(scan.services.is_empty());
+    assert!(parse("cut.pcap", &bytes[..14], "arp", &stop).is_err());
+    let a = Ng(false);
+    let ng = [
+        a.header(),
+        a.descriptor(1, 6, 0),
+        a.packet(0, 1_700_000_000_000_000, &arp(7, true), 0),
+    ]
+    .concat();
+    let s = parse("sample.pcapng", &ng, "arp", &stop).unwrap();
+    assert!(s.observations.iter().any(|o| o.value == "192.0.2.7"));
+}
+
+#[test]
 fn separation_and_time() {
     let bytes = ng();
     assert_eq!(resolution(0x8a), Some(1024));

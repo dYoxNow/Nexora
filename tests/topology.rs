@@ -44,6 +44,22 @@ fn fdb(r: &mut Register, dev: &str, p: &str, m: &str) -> Id {
         ]),
     )
 }
+fn outside(base: Id) -> Source {
+    let mut evidence = Source::new(base, "outside", "DEMO", "DEMO", b"offline");
+    evidence.observed = T;
+    evidence.imported = T;
+    for n in [24, 25] {
+        evidence.hosts.push(Host {
+            id: stable(base, &format!("demo/{n}")),
+            at: T,
+            status: if n == 24 { "up" } else { "down" }.into(),
+            addresses: vec![("ipv4".into(), format!("192.0.2.{n}"))],
+            ..Default::default()
+        })
+    }
+    evidence.count = 2;
+    evidence
+}
 fn graph(r: &Register) -> Topology {
     let g = derive(Id::nil(), r, &Local::default(), T);
     assert!(g.clean());
@@ -238,13 +254,7 @@ fn router_duplicate_domains_and_no_switch_evidence() {
             ..Default::default()
         });
     }
-    let xml = nexora::sources::xml::nmap(
-        Id::nil(),
-        "outside",
-        "DEMO",
-        include_bytes!("../fixtures/report.xml"),
-    )
-    .unwrap();
+    let xml = outside(Id::nil());
     r.attach_xml(xml);
     let g = derive(Id::nil(), &r, &local, T);
     assert_eq!(g.nodes.values().filter(|n| n.name == "same").count(), 2);
@@ -836,13 +846,7 @@ fn acceptance_project() {
     }
     emit("repeated_prefix", r, local.clone());
     let mut r = Register::default();
-    let mut xml = nexora::sources::xml::nmap(
-        base,
-        "outside",
-        "DEMO",
-        include_bytes!("../fixtures/report.xml"),
-    )
-    .unwrap();
+    let mut xml = outside(base);
     xml.imported = T;
     r.attach_xml(xml);
     for a in r.assets.values_mut() {

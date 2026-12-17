@@ -1,5 +1,5 @@
 //! Auditable import. Parsing, preparing field changes and committing are distinct.
-use super::{tables::*, xml};
+use super::tables::*;
 use crate::{catalog, domain::*, storage::exchange::Resolution};
 use anyhow::{Context, Result, bail, ensure};
 use quick_xml::{Reader, events::Event};
@@ -185,6 +185,29 @@ pub fn read_json(input: &[u8]) -> Result<Table> {
     }
     make_table(out, "JSON")
 }
+fn attrs(e: &quick_xml::events::BytesStart<'_>) -> Result<Fields> {
+    let mut row = Fields::new();
+    for (n, a) in e.attributes().with_checks(true).enumerate() {
+        let a = a?;
+        ensure!(
+            n < 256 && a.key.as_ref().len() < 256 && a.value.len() <= 8 * 1024 * 1024,
+            "Przekroczono limit atrybutu XML."
+        );
+        let key = a.key.as_ref().to_owned();
+        if matches!(
+            key.as_str(),
+            "args" | "output" | "script" | "password" | "key" | "token"
+        ) {
+            continue;
+        }
+        ensure!(a.value.len() <= 65536, "Przekroczono limit wartości XML.");
+        row.insert(
+            key,
+            crate::catalog::safe_text(&a.normalized_value(quick_xml::XmlVersion::Implicit1_0)?),
+        );
+    }
+    Ok(row)
+}
 pub fn read_xml(input: &[u8]) -> Result<Table> {
     let mut r = Reader::from_reader(input);
     r.config_mut().expand_empty_elements = true;
@@ -209,7 +232,7 @@ pub fn read_xml(input: &[u8]) -> Result<Table> {
                             rows.len() < LIMIT_ROWS && begin.elapsed() < Duration::from_secs(30),
                             "Limit XML."
                         );
-                        row = xml::attrs(&s)?;
+                        row = attrs(&s)?;
                     }
                     2 => {
                         ensure!(
@@ -359,15 +382,7 @@ impl Import {
             "Kwarantanna danych. Popraw wiersze i ponów import bez częściowego zapisu."
         );
         let mut out = p.clone();
-        if self.source.kind == "Nmap XML" {
-            for host in &self.source.hosts {
-                ensure!(
-                    !p.data.assets.contains_key(&host.id),
-                    "Istnieje inne aktywo o tym UUID."
-                );
-            }
-            out.reg().attach_xml(self.source.clone());
-        } else {
+        {
             let existing = p.data.sources.contains_key(&self.source.id);
             let mut branch_key = None;
             if choice == Resolution::Revision && !self.preview.conflicts.is_empty() {
@@ -495,23 +510,6 @@ pub fn prepare(
         || m.section == "auto" && matches!(extension(name).as_str(), "pcap" | "pcapng" | "cap")
     {
         return super::capture::prepare(p, name, bytes, &m.domain, None, cancel);
-    }
-    if m.section == "nmap"
-        || m.section == "auto"
-            && extension(name) == "xml"
-            && bytes.windows(8).take(8192).any(|s| s == b"<nmaprun")
-    {
-        let mut s = Source::new(p.id, &m.domain, name, "Nmap XML", bytes);
-        if p.data.sources.contains_key(&s.id) {
-            return Ok(Import::new(p, s));
-        }
-        xml::parse(bytes, &mut s, cancel)?;
-        let mut result = Import::new(p, s);
-        result
-            .preview
-            .new
-            .extend(result.source.hosts.iter().map(|h| h.id));
-        return Ok(result);
     }
     let t = read_table(name, bytes, m)?;
     prepare_table(p, name, bytes, m, &t, cancel)

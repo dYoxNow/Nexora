@@ -5,7 +5,7 @@ use crate::{
     catalog,
     domain::*,
     reports::{Kind, archive},
-    sources::{feed, xml},
+    sources::feed,
     storage::exchange::Resolution,
 };
 use anyhow::{Result, ensure};
@@ -809,13 +809,37 @@ fn evidence(p: &mut Project, at: Time) -> Result<()> {
     config.source.imported = at - 1000;
     *p = config.apply(p, Resolution::Keep)?;
     let ip = p.data.assets[&id("archive")].value("ip").to_string();
-    let nmap = format!(
-        r#"<?xml version="1.0"?><!DOCTYPE nmaprun><nmaprun scanner="nmap" start="{}" version="DEMO"><host><status state="up"/><address addr="{}" addrtype="ipv4"/><hostnames><hostname name="archive.demo.invalid"/></hostnames><ports><port protocol="tcp" portid="443"><state state="open"/><service name="https" product="Panel DEMO" version="1.0" method="probed" conf="8"/></port><port protocol="udp" portid="161"><state state="open|filtered"/></port></ports></host><runstats><finished exit="success"/></runstats></nmaprun>"#,
-        (at - 50000) / 1000,
-        ip
-    );
-    let mut s = xml::nmap(p.id, NET, "Usługi-DEMO.xml", nmap.as_bytes())?;
+    let mut s = Source::new(p.id, NET, "Usługi-DEMO", "DEMO", b"offline");
+    s.observed = at - 50000;
     s.imported = at;
+    s.count = 1;
+    s.hosts.push(Host {
+        id: id("archive"),
+        at: s.observed,
+        status: "up".into(),
+        names: vec!["archive.demo.invalid".into()],
+        addresses: vec![("ipv4".into(), ip.clone())],
+        ports: vec![
+            Port {
+                protocol: "tcp".into(),
+                number: 443,
+                state: "open".into(),
+                service: "https".into(),
+                product: "Panel DEMO".into(),
+                version: "1.0".into(),
+                method: "probed".into(),
+                confidence: Some(8),
+                ..Default::default()
+            },
+            Port {
+                protocol: "udp".into(),
+                number: 161,
+                state: "open|filtered".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
     // This fixture explicitly declares the host identity. No address-based merge.
     s.hosts[0].id = id("archive");
     for port in &s.hosts[0].ports {
