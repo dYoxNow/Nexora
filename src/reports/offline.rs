@@ -250,11 +250,12 @@ impl Report {
                             } else {
                                 &s.name
                             };
-                            format!("{} {}  ·  {name}", s.proto.to_uppercase(), s.port)
+                            format!("{} {} {name}", s.proto.to_uppercase(), s.port)
                         })
                         .collect()
                 },
                 tag: String::new(),
+                inline: true,
             });
         }
         doc.notes.push(
@@ -310,6 +311,7 @@ impl Report {
                 details: vec![],
                 items: vec![],
                 tag: block[0][1].clone(),
+                inline: false,
             };
             for row in block {
                 if !row[3].is_empty() || !row[4].is_empty() {
@@ -419,9 +421,10 @@ const MUTED: [u8; 3] = [112, 112, 120];
 const ACCENT: [u8; 3] = [214, 36, 42];
 const CARD: [u8; 3] = [245, 245, 247];
 const RULE: [u8; 3] = [222, 222, 228];
-const MARGIN: f32 = 56.;
-const TOP: f32 = 118.;
-const BOTTOM: f32 = 780.;
+const MARGIN: f32 = 34.;
+const GAP: f32 = 8.;
+const TOP: f32 = 72.;
+const BOTTOM: f32 = 808.;
 
 /// Blok raportu: host z otwartymi portami albo host ze zmianami.
 #[derive(Debug, Serialize)]
@@ -430,46 +433,91 @@ pub struct Card {
     pub details: Vec<String>,
     pub items: Vec<String>,
     pub tag: String,
+    /// Pozycje w jednym ciągu (porty), zamiast po jednej w wierszu (zmiany).
+    #[serde(skip)]
+    pub inline: bool,
 }
 
-struct Laid {
-    title: Vec<String>,
-    details: Vec<String>,
-    items: Vec<String>,
-    height: f32,
+struct Line {
+    pt: f32,
+    bold: bool,
+    rgb: [u8; 3],
+    text: String,
+    rule: bool,
 }
 
 impl Card {
-    fn lay(&self, width: f32) -> Laid {
-        let title = wrap(&self.title, width, 12.5, true);
+    /// Wiersze bloku dla kolumny o szerokości `width`; najwyżej `max` punktów wysokości.
+    fn lay(&self, width: f32, max: f32) -> (Vec<Line>, f32) {
+        let mut out = Vec::new();
+        let mut push = |pt: f32, bold: bool, rgb: [u8; 3], text: &str| {
+            for t in wrap(text, width, pt, bold) {
+                out.push(Line {
+                    pt,
+                    bold,
+                    rgb,
+                    text: t,
+                    rule: false,
+                });
+            }
+        };
+        if !self.tag.is_empty() {
+            push(7.5, true, ACCENT, &self.tag.to_uppercase());
+        }
+        push(10., true, INK, &self.title);
         let details = self
             .details
             .iter()
             .filter(|d| !d.is_empty())
-            .flat_map(|d| wrap(d, width, 9., false))
-            .collect::<Vec<_>>();
-        let items = self
-            .items
-            .iter()
-            .flat_map(|d| wrap(d, width, 10., false))
-            .collect::<Vec<_>>();
-        let tag = if self.tag.is_empty() { 0. } else { 20. };
-        let height = 18.
-            + tag
-            + title.len() as f32 * 16.
-            + details.len() as f32 * 13.
-            + if items.is_empty() {
-                0.
-            } else {
-                12. + items.len() as f32 * 15.
-            }
-            + 14.;
-        Laid {
-            title,
-            details,
-            items,
-            height,
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        if !details.is_empty() {
+            push(7.8, false, MUTED, &details);
         }
+        if !self.items.is_empty() {
+            if self.inline {
+                push(8.6, false, INK, &self.items.join("   •   "));
+            } else {
+                for item in &self.items {
+                    push(8.6, false, INK, item);
+                }
+            }
+        }
+        // Linia oddzielająca opis od portów/zmian.
+        if let Some(n) = out.iter().position(|l| l.pt == 8.6) {
+            out.insert(
+                n,
+                Line {
+                    pt: 3.,
+                    bold: false,
+                    rgb: RULE,
+                    text: String::new(),
+                    rule: true,
+                },
+            );
+        }
+        let step = |l: &Line| l.pt * 1.32;
+        let mut height = 16.;
+        let mut keep = 0;
+        for l in &out {
+            if height + step(l) > max {
+                break;
+            }
+            height += step(l);
+            keep += 1;
+        }
+        if keep < out.len() {
+            out.truncate(keep.saturating_sub(1));
+            out.push(Line {
+                pt: 8.,
+                bold: false,
+                rgb: MUTED,
+                text: "… (dalsze pozycje w CSV)".into(),
+                rule: false,
+            });
+        }
+        (out, height)
     }
 }
 
@@ -477,10 +525,10 @@ impl Report {
     fn sheet(&self, section: &str) -> Page {
         let mut page = Page::blank(Paper::Portrait, section);
         let head = format!("{}  ·  {}", self.site, self.title);
-        page.center(44., 8.5, false, MUTED, fit(&head, 480., 8.5, false));
+        page.center(28., 7.5, false, MUTED, fit(&head, 500., 7.5, false));
         let mid = page.width / 2.;
-        page.line([mid - 18., 54.], [mid + 18., 54.], 1.5, ACCENT, false);
-        page.center(92., 17., true, INK, fit(section, 480., 17., true));
+        page.line([mid - 14., 35.], [mid + 14., 35.], 1.2, ACCENT, false);
+        page.center(56., 13., true, INK, fit(section, 500., 13., true));
         page
     }
 
@@ -541,58 +589,48 @@ impl Report {
         pages: &mut Vec<Page>,
     ) -> Result<()> {
         let width = 595.276 - 2. * MARGIN;
-        let inner = width - 40.;
+        let col = (width - GAP) / 2.;
         let mut page = self.sheet(title);
         let mut y = TOP;
         if cards.is_empty() {
-            page.center(TOP + 20., 11., false, MUTED, empty);
+            page.center(TOP + 20., 10., false, MUTED, empty);
         }
-        for card in cards {
-            let laid = card.lay(inner);
-            if y + laid.height > BOTTOM && y > TOP {
+        // Dwie kolumny; wiersz ma wysokość wyższego bloku.
+        for row in cards.chunks(2) {
+            let laid = row
+                .iter()
+                .map(|c| c.lay(col - 16., BOTTOM - TOP))
+                .collect::<Vec<_>>();
+            let height = laid.iter().map(|l| l.1).fold(0., f32::max);
+            if y + height > BOTTOM {
                 pages.push(page);
                 ensure!(pages.len() < 10000, "Zbyt wiele stron. Zawęź zakres.");
                 page = self.sheet(title);
                 y = TOP;
             }
-            // Bardzo długi blok dzielimy na strony wiersz po wierszu.
-            page.rect([MARGIN, y], [width, laid.height.min(BOTTOM - y)], CARD);
-            page.rect([MARGIN, y], [width, 2.5], ACCENT);
-            let mut line_y = y + 30.;
-            if !card.tag.is_empty() {
-                page.center(line_y - 4., 8.5, true, ACCENT, card.tag.to_uppercase());
-                line_y += 20.;
-            }
-            for t in &laid.title {
-                page.center(line_y, 12.5, true, INK, t);
-                line_y += 16.;
-            }
-            for d in &laid.details {
-                page.center(line_y, 9., false, MUTED, d);
-                line_y += 13.;
-            }
-            if !laid.items.is_empty() {
-                let mid = page.width / 2.;
-                page.line(
-                    [mid - 60., line_y - 3.],
-                    [mid + 60., line_y - 3.],
-                    0.6,
-                    RULE,
-                    false,
-                );
-                line_y += 12.;
-                for item in &laid.items {
-                    if line_y > BOTTOM {
-                        pages.push(page);
-                        ensure!(pages.len() < 10000, "Zbyt wiele stron. Zawęź zakres.");
-                        page = self.sheet(title);
-                        line_y = TOP + 20.;
+            for (n, (lines, _)) in laid.iter().enumerate() {
+                let x = MARGIN + n as f32 * (col + GAP);
+                let cx = x + col / 2.;
+                page.rect([x, y], [col, height], CARD);
+                page.rect([x, y], [col, 2.], ACCENT);
+                let mut ly = y + 8.;
+                for l in lines {
+                    ly += l.pt * 1.32;
+                    if l.rule {
+                        page.line([cx - 40., ly - 2.], [cx + 40., ly - 2.], 0.5, RULE, false);
+                        continue;
                     }
-                    page.center(line_y, 10., false, INK, item);
-                    line_y += 15.;
+                    let w = super::pages::width(&l.text, l.pt, l.bold);
+                    page.text(
+                        [cx - w / 2., ly - l.pt * 0.25],
+                        l.pt,
+                        l.bold,
+                        l.rgb,
+                        l.text.clone(),
+                    );
                 }
             }
-            y = (line_y + 4.).max(y + laid.height) + 12.;
+            y += height + GAP;
         }
         pages.push(page);
         Ok(())
@@ -615,12 +653,14 @@ impl Report {
             details: vec![],
             items: self.notes.clone(),
             tag: String::new(),
+            inline: false,
         };
         let none = Card {
             title: empty.into(),
             details: vec![],
             items: vec![],
             tag: String::new(),
+            inline: false,
         };
         let mut list = self.blocks.iter().collect::<Vec<_>>();
         if list.is_empty() {
@@ -632,7 +672,7 @@ impl Report {
         self.cards(heading, &list, empty, &mut pages)?;
         let count = pages.len();
         for (i, page) in pages.iter_mut().enumerate().skip(1) {
-            page.center(812., 8.5, true, MUTED, format!("{}  /  {count}", i + 1));
+            page.center(826., 7.5, true, MUTED, format!("{}  /  {count}", i + 1));
         }
         Ok(pages)
     }
@@ -672,8 +712,9 @@ mod tests {
         let card = |i: usize| Card {
             title: format!("Panel {i}"),
             details: vec!["00:00:5E:00:53:0C".into()],
-            items: vec!["TCP 502  ·  Modbus".into()],
+            items: vec!["TCP 502 Modbus".into()],
             tag: String::new(),
+            inline: true,
         };
         report.blocks = (0..40).map(card).collect();
         report.notes.clear();
