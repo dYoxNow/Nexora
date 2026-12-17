@@ -514,7 +514,7 @@ impl Ctx {
                 "snmp" => self.snmp.enabled,
                 "netbios" => true,
                 "dns" | "ntp" => self.profile == Profile::ItStandard,
-                id => service::ot_enabled(&self.ot, id),
+                id => service::ot_enabled(&self.ot, id) && self.ot.allows(id, p.port),
             })
             .collect();
         if probes.is_empty() {

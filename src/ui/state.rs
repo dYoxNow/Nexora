@@ -222,6 +222,8 @@ impl Project {
 impl App {
     pub(super) fn replace(&mut self, project: Project) {
         self.project = project;
+        self.ot = OtOptions::default();
+        self.ot_ports.clear();
         self.history.clear();
         self.legacy = None;
         self.current = self.project.reviews.len().saturating_sub(1);

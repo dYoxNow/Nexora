@@ -230,47 +230,40 @@ pub fn identify(
 
 fn run(s: &mut Session<'_>, t: &Target, ot: &OtOptions) -> Option<Identified> {
     let port = t.port;
-    let banner = s.ask(&[], BANNER_WAIT, &|b| b.contains(&b'\n') || b.len() >= 512);
-    if !banner.is_empty() {
-        let (entry, version) = CATALOG.matching("banner", port, &banner)?;
-        let detail = if version.is_empty() {
-            probes::text(&banner[..banner.len().min(120)])
-        } else {
-            format!("{} {version}", entry.service)
-        };
-        return Some(Identified::from(
-            Found::new("banner", detail),
-            Some(entry),
-            port,
-        ));
-    }
-    let hinted = |e: &&Entry| e.transport == "tcp" && e.hints(port);
-    let probe_only_hints = CATALOG
-        .entries
+    let mut plan: Vec<&str> = OT_ORDER
         .iter()
-        .filter(hinted)
-        .all(|e| e.level == Level::Port)
-        && CATALOG.entries.iter().any(|e| hinted(&e));
-    if probe_only_hints {
-        return None;
-    }
-    let mut ot_list: Vec<&str> = CATALOG
-        .entries
-        .iter()
-        .filter(|e| e.level == Level::Ot && e.transport == "tcp" && e.hints(port))
-        .map(|e| e.probe.as_str())
-        .filter(|p| ot_enabled(ot, p))
+        .copied()
+        .filter(|probe| ot_enabled(ot, probe) && ot.allows(probe, port))
         .collect();
-    for p in OT_ORDER {
-        if ot_enabled(ot, p) && !ot_list.contains(p) {
-            ot_list.push(p);
+    // Na chronionym porcie nie próbuj innych protokołów, nawet po braku odpowiedzi.
+    if plan.is_empty() {
+        if ot_port(port) {
+            return None;
         }
-    }
-    let mut plan: Vec<&str> = Vec::new();
-    if ot_port(port) {
-        plan.extend(&ot_list);
-        plan.extend(["tls", "http"]);
-    } else {
+        let banner = s.ask(&[], BANNER_WAIT, &|b| b.contains(&b'\n') || b.len() >= 512);
+        if !banner.is_empty() {
+            let (entry, version) = CATALOG.matching("banner", port, &banner)?;
+            let detail = if version.is_empty() {
+                probes::text(&banner[..banner.len().min(120)])
+            } else {
+                format!("{} {version}", entry.service)
+            };
+            return Some(Identified::from(
+                Found::new("banner", detail),
+                Some(entry),
+                port,
+            ));
+        }
+        let hinted = |e: &&Entry| e.transport == "tcp" && e.hints(port);
+        let probe_only_hints = CATALOG
+            .entries
+            .iter()
+            .filter(hinted)
+            .all(|e| e.level == Level::Port)
+            && CATALOG.entries.iter().any(|e| hinted(&e));
+        if probe_only_hints {
+            return None;
+        }
         for e in CATALOG.entries.iter().filter(|e| {
             hinted(e) && e.level == Level::Safe && !matches!(e.probe.as_str(), "tls" | "http")
         }) {
@@ -279,10 +272,6 @@ fn run(s: &mut Session<'_>, t: &Target, ot: &OtOptions) -> Option<Identified> {
             }
         }
         plan.extend(["tls", "http"]);
-        plan.extend(&ot_list);
-    }
-    if ot_port(port) && ot_list.is_empty() {
-        return None;
     }
     plan.dedup();
     for probe in plan.into_iter().take(ATTEMPTS) {

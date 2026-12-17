@@ -1,7 +1,7 @@
 use crate::domain::Adapter;
 use anyhow::{Context, Result, ensure};
 use ipnet::{Ipv4Net, Ipv6Net};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 #[cfg(test)]
@@ -17,6 +17,7 @@ pub enum Profile {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OtOptions {
+    pub ports: BTreeMap<&'static str, Vec<u16>>,
     pub modbus: bool,
     pub sunspec: bool,
     pub s7: bool,
@@ -30,6 +31,37 @@ pub struct OtOptions {
     pub fox: bool,
     pub knx: bool,
     pub coap: bool,
+}
+
+impl OtOptions {
+    pub fn default_port(key: &str) -> Option<u16> {
+        Some(match key {
+            "modbus" | "sunspec" => 502,
+            "s7" | "mms" => 102,
+            "opc_ua" => 4840,
+            "iec104" => 2404,
+            "dnp3" => 20000,
+            "enip" => 44818,
+            "bacnet" => 47808,
+            "fins" => 9600,
+            "fox" => 1911,
+            "knx" => 3671,
+            "coap" => 5683,
+            _ => return None,
+        })
+    }
+
+    pub fn allows(&self, key: &str, port: u16) -> bool {
+        let key = if key == "opcua" { "opc_ua" } else { key };
+        let Some(default) = Self::default_port(key) else {
+            return false;
+        };
+        port != 0
+            && match self.ports.get(key) {
+                Some(ports) if !ports.is_empty() => ports.contains(&port),
+                _ => port == default,
+            }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
