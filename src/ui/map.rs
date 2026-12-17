@@ -80,7 +80,7 @@ impl App {
         if let Some(h) = pick {
             self.table_state.focus(h.id);
             self.view = View::L3;
-            self.query.clear();
+            self.filters.clear();
         }
     }
 
@@ -197,7 +197,7 @@ impl App {
                     if response.clicked() {
                         self.table_state.focus(row.h.id);
                         self.view = View::L3;
-                        self.query.clear();
+                        self.filters.clear();
                     }
                     if response.dragged() && self.layout == Layout::Manual {
                         let delta = response.drag_delta();

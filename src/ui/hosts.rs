@@ -9,7 +9,315 @@ use crate::{
 };
 use std::net::IpAddr;
 
+const CHANGES: [&str; 5] = [
+    "Nowy",
+    "Zmieniony",
+    "Zniknął",
+    "Nie sprawdzono",
+    "bez zmian",
+];
+const EMPTY_FIELDS: [&str; 6] = [
+    "Nazwa",
+    "Model",
+    "Firmware",
+    "Rola",
+    "Lokalizacja",
+    "Notatka",
+];
+
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct Conditions {
+    text: String,
+    changes: [bool; 5],
+    ports: String,
+    all: bool,
+    service: String,
+    vendor: String,
+    empty: [Option<bool>; 6],
+    subnet: String,
+    random: Option<bool>,
+    current: Option<bool>,
+    ot: bool,
+}
+
+enum Subnet {
+    Cidr(ipnet::IpNet),
+    Range(IpAddr, IpAddr),
+}
+impl Subnet {
+    fn parse(s: &str) -> Result<Self> {
+        if let Ok(net) = s.trim().parse() {
+            return Ok(Self::Cidr(net));
+        }
+        let (a, b) = s
+            .split_once(['-', '–'])
+            .context("Podaj CIDR lub zakres od–do.")?;
+        let a = a.trim().parse::<IpAddr>()?;
+        let b = b.trim().parse::<IpAddr>()?;
+        ensure!(
+            a.is_ipv4() == b.is_ipv4() && a <= b,
+            "Błędny zakres adresów."
+        );
+        Ok(Self::Range(a, b))
+    }
+    fn contains(&self, ip: &IpAddr) -> bool {
+        match self {
+            Self::Cidr(net) => net.contains(ip),
+            Self::Range(a, b) => a <= ip && ip <= b,
+        }
+    }
+}
+
+impl Conditions {
+    fn predicate(&self) -> Result<impl Fn(&Row) -> bool + '_> {
+        let q = self.text.trim().to_lowercase();
+        let subnet = (!self.subnet.trim().is_empty())
+            .then(|| Subnet::parse(&self.subnet))
+            .transpose()
+            .map_err(|_| anyhow::anyhow!("Podaj podsieć CIDR lub zakres od–do."))?;
+        let ports = scan::parse_ports(&self.ports)?;
+        ensure!(
+            self.ports.trim().is_empty() || !ports.is_empty(),
+            "Podaj numery portów."
+        );
+        Ok(move |r: &Row| {
+            let fields = [
+                &r.fields[5],
+                &r.fields[7],
+                &r.fields[9],
+                &r.h.role,
+                &r.h.location,
+                &r.h.note,
+            ];
+            r.search.contains(&q)
+                && (!self.changes.contains(&true) || self.changes[r.change])
+                && (ports.is_empty()
+                    || if self.all {
+                        ports.iter().all(|p| r.open.contains(p))
+                    } else {
+                        ports.iter().any(|p| r.open.contains(p))
+                    })
+                && (self.service.is_empty() || r.services.contains(&self.service))
+                && (self.vendor.is_empty() || self.vendor == r.fields[3])
+                && self
+                    .empty
+                    .iter()
+                    .zip(fields)
+                    .all(|(empty, v)| empty.is_none_or(|b| b == v.trim().is_empty()))
+                && subnet
+                    .as_ref()
+                    .is_none_or(|s| r.ips.iter().any(|ip| s.contains(ip)))
+                && self.random.is_none_or(|b| r.random == Some(b))
+                && self.current.is_none_or(|b| b == !matches!(r.change, 2 | 3))
+                && (!self.ot || r.ot)
+        })
+    }
+
+    fn tags(&self) -> Vec<(usize, String)> {
+        let mut list = Vec::new();
+        if !self.text.is_empty() {
+            list.push((0, format!("Tekst: {}", self.text)));
+        }
+        let selected = CHANGES
+            .iter()
+            .zip(self.changes)
+            .filter_map(|(&s, b)| b.then_some(s))
+            .collect::<Vec<_>>();
+        if !selected.is_empty() {
+            list.push((1, selected.join(", ")));
+        }
+        if !self.ports.is_empty() {
+            list.push((
+                2,
+                format!(
+                    "{}: {}",
+                    if self.all {
+                        "Wszystkie porty"
+                    } else {
+                        "Dowolny port"
+                    },
+                    self.ports
+                ),
+            ));
+        }
+        for (i, key, value) in [
+            (3, "Usługa", &self.service),
+            (4, "Producent", &self.vendor),
+            (5, "Podsieć", &self.subnet),
+        ] {
+            if !value.is_empty() {
+                list.push((i, format!("{key}: {value}")));
+            }
+        }
+        if let Some(b) = self.random {
+            list.push((6, format!("MAC losowy: {}", if b { "tak" } else { "nie" })));
+        }
+        if let Some(b) = self.current {
+            list.push((
+                7,
+                if b {
+                    "Bieżący przegląd"
+                } else {
+                    "Tylko w starszych"
+                }
+                .into(),
+            ));
+        }
+        if self.ot {
+            list.push((8, "Sterowniki OT".into()));
+        }
+        for (i, v) in self.empty.iter().enumerate() {
+            if let Some(empty) = v {
+                list.push((
+                    9 + i,
+                    format!(
+                        "{}: {}",
+                        EMPTY_FIELDS[i],
+                        if *empty { "puste" } else { "niepuste" }
+                    ),
+                ));
+            }
+        }
+        list
+    }
+    fn remove(&mut self, i: usize) {
+        match i {
+            0 => self.text.clear(),
+            1 => self.changes = [false; 5],
+            2 => {
+                self.ports.clear();
+                self.all = false;
+            }
+            3 => self.service.clear(),
+            4 => self.vendor.clear(),
+            5 => self.subnet.clear(),
+            6 => self.random = None,
+            7 => self.current = None,
+            8 => self.ot = false,
+            _ => self.empty[i - 9] = None,
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct SavedFilter {
+    name: String,
+    conditions: Conditions,
+}
+
+fn builtins() -> [SavedFilter; 5] {
+    let mut empty = [None; 6];
+    empty[2] = Some(true);
+    [
+        (
+            "Zmiany",
+            Conditions {
+                changes: [true, true, true, true, false],
+                ..Default::default()
+            },
+        ),
+        (
+            "Bez firmware",
+            Conditions {
+                empty,
+                ..Default::default()
+            },
+        ),
+        (
+            "Zdalny dostęp",
+            Conditions {
+                ports: "22, 23, 3389, 5900".into(),
+                ..Default::default()
+            },
+        ),
+        (
+            "Sterowniki OT",
+            Conditions {
+                ot: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "MAC losowy",
+            Conditions {
+                random: Some(true),
+                ..Default::default()
+            },
+        ),
+    ]
+    .map(|(name, conditions)| SavedFilter {
+        name: name.into(),
+        conditions,
+    })
+}
+
+#[derive(Default)]
+pub(super) struct Filters {
+    active: Conditions,
+    selected: String,
+    saved: Vec<SavedFilter>,
+    panel: bool,
+    naming: Option<(Option<usize>, String)>,
+}
+
+impl Filters {
+    pub fn clear(&mut self) {
+        self.active = Conditions::default();
+        self.selected.clear();
+    }
+    pub fn json(&self) -> Result<String> {
+        Ok(serde_json::to_string(&self.saved)?)
+    }
+    pub fn restore(&mut self, data: &str) {
+        *self = Self {
+            saved: serde_json::from_str(data).unwrap_or_default(),
+            ..Default::default()
+        };
+    }
+    pub fn export_label(&self) -> &str {
+        if !self.selected.is_empty() {
+            &self.selected
+        } else if self.active.tags().is_empty() {
+            "Wszystkie"
+        } else {
+            "Własny"
+        }
+    }
+}
+
+fn option(ui: &mut Ui, label: &str, value: &mut Option<bool>, yes: &str, no: &str) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        egui::ComboBox::from_id_salt(label)
+            .selected_text(match value {
+                Some(true) => yes,
+                Some(false) => no,
+                None => "Dowolne",
+            })
+            .show_ui(ui, |ui| {
+                for (v, title) in [(None, "Dowolne"), (Some(true), yes), (Some(false), no)] {
+                    ui.selectable_value(value, v, title);
+                }
+            });
+    });
+}
+
+fn filter_text<'a>(s: &'a mut String, hint: &'static str) -> egui::TextEdit<'a> {
+    egui::TextEdit::singleline(s)
+        .margin(Margin::ZERO)
+        .align(egui::Align2::LEFT_CENTER)
+        .min_size(vec2(0., theme::FIELD_H))
+        .desired_width(200.)
+        .hint_text(hint)
+}
+
 pub(super) struct Row {
+    open: BTreeSet<u16>,
+    ips: BTreeSet<IpAddr>,
+    random: Option<bool>,
+    services: BTreeSet<String>,
+    ot: bool,
     pub h: Host,
     pub address: Option<IpAddr>,
     pub fields: [String; 10],
@@ -127,10 +435,36 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             h.note.replace(['\r', '\n'], " "),
             time,
         ];
+        let open = e
+            .services
+            .iter()
+            .filter(|s| s.state == crate::model::PortState::Open)
+            .map(|s| s.port)
+            .collect::<BTreeSet<_>>();
+        let services = e
+            .services
+            .iter()
+            .filter(|s| !s.name.is_empty())
+            .map(|s| s.name.clone())
+            .collect::<BTreeSet<_>>();
+        let ot = open.iter().copied().any(crate::scan::service::ot_port)
+            || services.iter().any(|name| {
+                crate::scan::catalog::CATALOG.class_of(name) == Some(crate::model::HostClass::Ot)
+            });
+        let random = e
+            .values(Mac)
+            .filter_map(crate::scan::oui::mac)
+            .map(|mac| mac[0] & 2 != 0)
+            .max();
         result.push(Row {
+            open,
+            services,
+            random,
+            ot,
             export,
             h: h.clone(),
             address: ips.first().copied(),
+            ips,
             fields,
             change: ["Nowy", "Zmieniony", "Zniknął", "Nie sprawdzono"]
                 .iter()
@@ -383,16 +717,19 @@ fn cell(ui: &Ui, rect: egui::Rect, text: &str, font: FontId, color: C) {
 
 impl App {
     fn visible(&self) -> Vec<usize> {
-        let q = self.query.to_lowercase();
+        let Ok(test) = self.filters.active.predicate() else {
+            return vec![];
+        };
         self.rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.search.contains(q.trim()))
+            .filter(|(_, r)| test(r))
             .map(|(i, _)| i)
             .collect::<Vec<_>>()
     }
 
     pub(super) fn csv(&mut self) -> Result<()> {
+        let _ = self.filters.active.predicate()?;
         let header = [
             "Przegląd",
             "Zmiana",
@@ -496,44 +833,295 @@ impl App {
         }
     }
 
-    fn filters(&mut self, ui: &mut Ui) {
+    fn filter_panel(&mut self, ui: &mut Ui) {
+        let f = &mut self.filters.active;
         let p = self.p;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8., 8.);
-            let search = Frame::new()
-                .fill(p.card)
-                .stroke(Stroke::new(1., p.border))
-                .corner_radius(17)
-                .inner_margin(Margin::symmetric(14, 3))
-                .show(ui, |ui| {
+        card(&p).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.columns(2, |cols| {
+                let ui = &mut cols[0];
+                caption(&p, ui, "Zmiana");
+                ui.horizontal_wrapped(|ui| {
+                    for (on, label) in f.changes.iter_mut().zip(CHANGES) {
+                        ui.checkbox(on, label);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(filter_text(&mut f.ports, "Otwarte porty"));
+                    ui.selectable_value(&mut f.all, false, "Dowolny z");
+                    ui.selectable_value(&mut f.all, true, "Wszystkie z");
+                });
+                for (label, value, choices) in [
+                    (
+                        "Usługa",
+                        &mut f.service,
+                        self.rows
+                            .iter()
+                            .flat_map(|r| r.services.iter())
+                            .collect::<BTreeSet<_>>(),
+                    ),
+                    (
+                        "Producent",
+                        &mut f.vendor,
+                        self.rows
+                            .iter()
+                            .map(|r| &r.fields[3])
+                            .filter(|s| !s.is_empty())
+                            .collect(),
+                    ),
+                ] {
                     ui.horizontal(|ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(vec2(16., 26.), egui::Sense::hover());
-                        theme::paint_icon(
-                            ui.painter(),
-                            theme::Icon::Search,
-                            rect.center(),
-                            14.,
-                            p.muted,
-                        );
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.query)
-                                .min_size(egui::vec2(0., theme::FIELD_H))
-                                .frame(Frame::NONE)
-                                .margin(Margin::ZERO)
-                                .align(egui::Align2::LEFT_CENTER)
-                                .desired_width(260.)
-                                .hint_text("Szukaj: IP, MAC, nazwa, producent, port"),
-                        )
-                    })
-                    .inner
-                })
-                .inner;
-            if self.focus_search {
-                search.request_focus();
-                self.focus_search = false;
+                        ui.label(label);
+                        egui::ComboBox::from_id_salt(label)
+                            .width(215.)
+                            .selected_text(if value.is_empty() {
+                                "Dowolne"
+                            } else {
+                                value.as_str()
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(value, String::new(), "Dowolne");
+                                for choice in choices {
+                                    ui.selectable_value(value, choice.clone(), choice);
+                                }
+                            });
+                    });
+                }
+                ui.add(filter_text(&mut f.subnet, "Podsieć CIDR lub od–do"));
+                option(ui, "MAC losowy", &mut f.random, "Tak", "Nie");
+                option(
+                    ui,
+                    "Widziany",
+                    &mut f.current,
+                    "W bieżącym przeglądzie",
+                    "Tylko w starszych",
+                );
+                let ui = &mut cols[1];
+                caption(&p, ui, "Pola opisu");
+                for (field, label) in f.empty.iter_mut().zip(EMPTY_FIELDS) {
+                    option(ui, label, field, "Puste", "Niepuste");
+                }
+                ui.checkbox(&mut f.ot, "Sterowniki OT");
+            });
+        });
+    }
+
+    fn filter_tabs(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let locked = self.project.locked();
+        let f = &mut self.filters;
+        let mut delete = None;
+        let mut changed = false;
+        ui.horizontal_wrapped(|ui| {
+            for (i, item) in builtins().iter().chain(f.saved.iter()).enumerate() {
+                let count = item
+                    .conditions
+                    .predicate()
+                    .map(|test| self.rows.iter().filter(|r| test(r)).count())
+                    .unwrap_or_default();
+                let active = f.selected == item.name;
+                let label = format!("{} ({count})", item.name);
+                let mut button = ghost(&p, &label);
+                if active {
+                    button = button
+                        .fill(p.accent.gamma_multiply(0.18))
+                        .stroke(Stroke::new(1., p.accent));
+                }
+                let response = ui.add(button);
+                if response.clicked() {
+                    f.active = if active {
+                        Conditions::default()
+                    } else {
+                        item.conditions.clone()
+                    };
+                    f.selected = if active {
+                        String::new()
+                    } else {
+                        item.name.clone()
+                    };
+                }
+                if i >= 5 && !locked {
+                    let index = i - 5;
+                    response.context_menu(|ui| {
+                        if ui.button("Zmień nazwę").clicked() {
+                            f.naming = Some((Some(index), item.name.clone()));
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                f.active.predicate().is_ok(),
+                                Button::new("Nadpisz bieżącym"),
+                            )
+                            .clicked()
+                        {
+                            delete = Some((index, false));
+                            ui.close();
+                        }
+                        if ui.button("Usuń").clicked() {
+                            delete = Some((index, true));
+                            ui.close();
+                        }
+                    });
+                }
             }
         });
+        if let Some((index, remove)) = delete {
+            if remove {
+                let item = f.saved.remove(index);
+                if f.selected == item.name {
+                    f.clear();
+                }
+                f.naming = None;
+            } else {
+                f.saved[index].conditions = f.active.clone();
+                f.selected = f.saved[index].name.clone();
+            }
+            changed = true;
+        }
+        if let Some((index, mut name)) = f.naming.take() {
+            let mut cancel = false;
+            let mut accept = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(if index.is_some() {
+                    "Zmień nazwę"
+                } else {
+                    "Zapisz filtr"
+                });
+                ui.add(filter_text(&mut name, "Nazwa filtra").char_limit(48));
+                let key = name.trim().to_lowercase();
+                let duplicate = builtins().iter().any(|v| v.name.to_lowercase() == key)
+                    || f.saved
+                        .iter()
+                        .enumerate()
+                        .any(|(i, v)| Some(i) != index && v.name.to_lowercase() == key);
+                let valid = !key.is_empty()
+                    && !duplicate
+                    && (index.is_some() || f.active.predicate().is_ok());
+                accept = ui.add_enabled(valid, primary(&p, "Zapisz")).clicked();
+                cancel = ui.add(ghost(&p, "Anuluj")).clicked();
+                if duplicate {
+                    ui.colored_label(p.warn, "Nazwa jest już zajęta.");
+                }
+            });
+            if accept {
+                let name = name.trim().to_owned();
+                if let Some(i) = index {
+                    if f.selected == f.saved[i].name {
+                        f.selected = name.clone();
+                    }
+                    f.saved[i].name = name;
+                } else {
+                    f.selected = name.clone();
+                    f.saved.push(SavedFilter {
+                        name,
+                        conditions: f.active.clone(),
+                    });
+                }
+                changed = true;
+            } else if !cancel {
+                f.naming = Some((index, name));
+            }
+        }
+        if changed {
+            self.action(Self::store_filters);
+        }
+    }
+
+    pub(super) fn store_filters(&mut self) -> Result<()> {
+        if let Some(db) = self.project.db.as_mut() {
+            db.set_meta("ui.filters", &self.filters.json()?)?;
+        }
+        Ok(())
+    }
+
+    fn filters(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let before = self.filters.active.clone();
+        let max = (ui.available_height() * 0.62).max(130.);
+        ScrollArea::vertical()
+            .id_salt("filter-scroll")
+            .max_height(max)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let response = Frame::new()
+                        .fill(p.card)
+                        .stroke(Stroke::new(1., p.border))
+                        .corner_radius(17)
+                        .inner_margin(Margin::symmetric(12, 0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (rect, _) =
+                                    ui.allocate_exact_size(vec2(16., 26.), egui::Sense::hover());
+                                theme::paint_icon(
+                                    ui.painter(),
+                                    theme::Icon::Search,
+                                    rect.center(),
+                                    14.,
+                                    p.muted,
+                                );
+                                ui.add(
+                                    filter_text(
+                                        &mut self.filters.active.text,
+                                        "Szukaj: IP, MAC, nazwa, producent, port",
+                                    )
+                                    .desired_width(270.)
+                                    .frame(Frame::NONE),
+                                )
+                            })
+                            .inner
+                        })
+                        .inner;
+                    if self.focus_search {
+                        response.request_focus();
+                        self.focus_search = false;
+                    }
+                    let count = self.filters.active.tags().len();
+                    if ui.add(ghost(&p, &format!("Filtry ({count})"))).clicked() {
+                        self.filters.panel = !self.filters.panel;
+                    }
+                    if ui
+                        .add_enabled(!self.project.locked(), ghost(&p, "Zapisz filtr…"))
+                        .clicked()
+                    {
+                        self.filters.naming = Some((None, String::new()));
+                    }
+                    ui.label(
+                        Text::new(format!(
+                            "{} z {} hostów",
+                            self.visible().len(),
+                            self.rows.len()
+                        ))
+                        .color(p.muted),
+                    );
+                });
+                let tags = self.filters.active.tags();
+                if !tags.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        for (key, label) in tags {
+                            if ui
+                                .add(ghost(&p, &format!("{label}  ✕")).fill(p.raised))
+                                .clicked()
+                            {
+                                self.filters.active.remove(key);
+                            }
+                        }
+                        if ui.add(ghost(&p, "Wyczyść")).clicked() {
+                            self.filters.clear();
+                        }
+                    });
+                }
+                if self.filters.panel {
+                    self.filter_panel(ui);
+                }
+                if self.filters.active != before {
+                    self.filters.selected.clear();
+                }
+                if let Err(e) = self.filters.active.predicate() {
+                    ui.colored_label(p.bad, e.to_string());
+                }
+                self.filter_tabs(ui);
+            });
     }
 
     fn table(&mut self, ui: &mut Ui) {
@@ -960,6 +1548,163 @@ fn key_label(key: ObservationKey) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn filter_conditions_and_intersection() -> Result<()> {
+        let mut a = App::default();
+        a.show_sample()?;
+        a.rows.truncate(1);
+        let row = &mut a.rows[0];
+        row.open = [22, 502].into();
+        row.services = ["Modbus".into()].into();
+        row.fields[3] = "Test".into();
+        row.random = Some(true);
+        row.change = 0;
+        row.ips.insert("198.51.100.8".parse()?);
+        row.ot = true;
+        let mut check = |conditions: Conditions, ok: bool| {
+            a.filters.active = conditions;
+            assert_eq!(a.visible().len(), usize::from(ok));
+        };
+        let base = Conditions::default();
+        check(
+            Conditions {
+                text: "BRAMA".into(),
+                ..base.clone()
+            },
+            true,
+        );
+        check(
+            Conditions {
+                changes: [false, true, true, false, false],
+                ..base.clone()
+            },
+            false,
+        );
+        check(
+            Conditions {
+                ports: "22, 23".into(),
+                ..base.clone()
+            },
+            true,
+        );
+        check(
+            Conditions {
+                ports: "22, 23".into(),
+                all: true,
+                ..base.clone()
+            },
+            false,
+        );
+        check(
+            Conditions {
+                ports: "22,502".into(),
+                all: true,
+                ..base.clone()
+            },
+            true,
+        );
+        check(
+            Conditions {
+                service: "Modbus".into(),
+                ..base.clone()
+            },
+            true,
+        );
+        check(
+            Conditions {
+                vendor: "Inny".into(),
+                ..base.clone()
+            },
+            false,
+        );
+        check(
+            Conditions {
+                subnet: "198.51.100.0/24".into(),
+                ..base.clone()
+            },
+            true,
+        );
+        check(
+            Conditions {
+                subnet: "198.51.100.8–198.51.100.10".into(),
+                ..base.clone()
+            },
+            true,
+        );
+        check(
+            Conditions {
+                subnet: "błąd".into(),
+                ..base.clone()
+            },
+            false,
+        );
+        check(
+            Conditions {
+                random: Some(false),
+                ..base.clone()
+            },
+            false,
+        );
+        check(
+            Conditions {
+                current: Some(false),
+                ..base.clone()
+            },
+            false,
+        );
+        let mut empty = [None; 6];
+        empty[5] = Some(true);
+        check(
+            Conditions {
+                empty,
+                ..base.clone()
+            },
+            true,
+        );
+        for service in ["Modbus", "SSH"] {
+            check(
+                Conditions {
+                    service: service.into(),
+                    vendor: "Test".into(),
+                    random: Some(true),
+                    ..base.clone()
+                },
+                service == "Modbus",
+            );
+        }
+        check(builtins()[3].conditions.clone(), true);
+        a.filters.panel = true;
+        let ctx = egui::Context::default();
+        a.set_mode(&ctx, Mode::Dark);
+        let mut out = ctx.run_ui(Default::default(), |ui| a.filters(ui));
+        out.textures_delta.clear();
+        Ok(())
+    }
+
+    #[test]
+    fn saved_filter_survives_reopen() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("test.nexora");
+        drop(Store::create(&path, "Test")?);
+        let mut app = App::default();
+        app.open(path.clone())?;
+        app.filters.saved.push(SavedFilter {
+            name: "Modbus".into(),
+            conditions: Conditions {
+                service: "Modbus".into(),
+                ..Default::default()
+            },
+        });
+        app.store_filters()?;
+        drop(app);
+        let mut b = App::default();
+        b.open(path)?;
+        assert_eq!(b.filters.saved[0].conditions.service, "Modbus");
+        b.filters.selected = b.filters.saved[0].name.clone();
+        assert!(b.export_name("Hosts").starts_with("Hosts_test_Modbus"));
+        Ok(())
+    }
+
     #[test]
     fn all_columns_sort_in_both_directions_and_widths_persist() -> Result<()> {
         let mut a = App::default();

@@ -1275,7 +1275,7 @@ impl App {
         self.previous = self.current.checked_sub(1);
         self.reversed = false;
         self.action(Self::store_pair);
-        self.query.clear();
+        self.filters.clear();
         self.table_state.collapse();
         self.refresh();
         count
