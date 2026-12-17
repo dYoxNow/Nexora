@@ -61,6 +61,18 @@ pub(crate) fn check_local_input(path: &Path) -> std::io::Result<()> {
     }
     Ok(())
 }
+pub fn utc_offset_seconds() -> i32 {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    let kind = unsafe { GetTimeZoneInformation(&mut info) };
+    let bias = match kind {
+        1 => info.Bias + info.StandardBias,
+        2 => info.Bias + info.DaylightBias,
+        0 => info.Bias,
+        _ => 0,
+    };
+    -bias * 60
+}
 pub fn startup_message() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     let body = wide(concat!(

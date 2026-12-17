@@ -30,7 +30,7 @@ $sysroot=rustc --print sysroot
 if($LASTEXITCODE){throw 'Missing rustc'}
 $lld=Join-Path $sysroot "lib/rustlib/$target/bin/rust-lld.exe"
 if(!(Test-Path -LiteralPath $lld)){throw 'Missing rust-lld for the MSVC target'}
-$listing=@($env:LIB.Split(';')|Where-Object {$_ -match '[\\/]um[\\/]x64[\\/]?$'})
+$listing=@($env:LIB.Split(';')|Where-Object {$_ -match '[\\/]um[\\/]x64[\\/]?$' -and (Test-Path -LiteralPath (Join-Path $_ 'kernel32.lib')) -and (Test-Path -LiteralPath (Join-Path $_ 'iphlpapi.lib'))})
 if(!$listing.Count){throw 'Windows SDK x64 import library path required in LIB'}
 $um=(Resolve-Path -LiteralPath $listing[0]).Path
 $null=Get-Command mt.exe -CommandType Application

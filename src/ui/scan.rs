@@ -168,6 +168,7 @@ impl App {
         for (k, v) in [
             ("assume_up", plan.assume_up),
             ("modbus", plan.ot.modbus),
+            ("sunspec", plan.ot.sunspec),
             ("s7", plan.ot.s7),
             ("mms", plan.ot.mms),
             ("opc_ua", plan.ot.opc_ua),
@@ -181,6 +182,9 @@ impl App {
             ("coap", plan.ot.coap),
         ] {
             scan.flags.insert(k.into(), v);
+        }
+        for port in &plan.tcp_ports {
+            scan.flags.insert(format!("tcp/{port}"), true);
         }
         let mut recorder = Recorder::new(scan);
         let prefixes = card_prefixes(&card);
