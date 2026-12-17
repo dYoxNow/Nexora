@@ -14,6 +14,40 @@ fn frame(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> usize {
 }
 
 #[test]
+fn scan_button_precedes_centered_site_in_both_header_layouts() {
+    let ctx = egui::Context::default();
+    let mut app = App::default();
+    app.set_mode(&ctx, Mode::Dark);
+    app.project.site = "Obiekt testowy".into();
+    for size in [vec2(1366., 768.), vec2(1040., 640.)] {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| app.shell(ui),
+        );
+        output.textures_delta.clear();
+        let label = |value: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == value => {
+                        Some(t.galley.rect.translate(t.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("Brak tekstu {value}"))
+        };
+        let scan = label("Skanuj");
+        let site = label("Obiekt testowy");
+        assert!(scan.right() < site.left());
+        assert!((scan.center().y - site.center().y).abs() <= 1.);
+    }
+}
+
+#[test]
 fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     let ctx = egui::Context::default();
     let mut app = App::default();

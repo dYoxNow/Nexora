@@ -244,9 +244,17 @@ impl App {
         let p = self.p;
         let height = ui.available_height();
         ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.;
             let full = ui.available_width();
             let compact = full < 1060.;
+            ui.spacing_mut().item_spacing.x = 12.;
+            if self.scan_button(ui).clicked() {
+                if self.live.is_some() {
+                    self.stop_all();
+                } else {
+                    self.action(Self::start_scan);
+                }
+            }
+            ui.spacing_mut().item_spacing.x = 10.;
             let locked = self.project.locked();
             let font = bold(18.);
             let shown = if self.project.site.is_empty() {
@@ -273,7 +281,7 @@ impl App {
                             .frame(Frame::NONE)
                             .char_limit(120)
                             .desired_width(name_w)
-                            .min_size(egui::vec2(0., theme::BUTTON_H))
+                            .min_size(egui::vec2(0., theme::FIELD_H))
                             .margin(Margin::ZERO)
                             .align(egui::Align2::LEFT_CENTER)
                             .hint_text(Text::new("Nowy obiekt").font(bold(18.)).color(p.muted)),
@@ -301,14 +309,6 @@ impl App {
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_string())
                     .unwrap_or_default();
-            }
-            ui.add_space(4.);
-            if self.scan_button(ui).clicked() {
-                if self.live.is_some() {
-                    self.stop_all();
-                } else {
-                    self.action(Self::start_scan);
-                }
             }
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                 ui.set_height(height);
