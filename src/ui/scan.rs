@@ -7,7 +7,7 @@ use crate::{
         Recorder, ScanHandle,
         api::Mac,
         arp,
-        events::{Phase, ScanEvent, Warning},
+        events::{Phase, ScanEvent, Stage, Warning},
         plan::{Ipv6Evidence, ScanPlan, ScopeSummary, card_prefixes, source_prefix},
         tcp,
     },
@@ -33,7 +33,7 @@ pub(super) struct Live {
     pub notes: Vec<String>,
     pub rate: f32,
     progress: f32,
-    announced: Option<Phase>,
+    ot_tcp: Vec<&'static str>,
     ports: Vec<u16>,
     sample: (Instant, u64),
     /// Ostatni sprawdzany cel, pokazywany w linii poleceń terminala.
@@ -136,6 +136,7 @@ pub(super) fn span_of(range: &str) -> Option<(std::net::Ipv4Addr, std::net::Ipv4
 
 #[derive(Clone)]
 pub(super) struct Summary {
+    at: String,
     pub status: ScanStatus,
     pub hosts: usize,
     pub open: usize,
@@ -185,6 +186,8 @@ pub(super) struct Line {
 
 /// Dziennik w stylu terminala: komendy wykonywane przez Nexorę i ich wyniki na żywo.
 pub(super) struct Terminal {
+    active: Option<Command>,
+    parallel: Option<Command>,
     lines: VecDeque<Line>,
     pub prompt: String,
 }
@@ -192,6 +195,8 @@ pub(super) struct Terminal {
 impl Default for Terminal {
     fn default() -> Self {
         let mut t = Self {
+            active: None,
+            parallel: None,
             lines: VecDeque::new(),
             prompt: "nexora-scan".into(),
         };
@@ -208,6 +213,43 @@ impl Default for Terminal {
 
 const TERMINAL_LINES: usize = 6000;
 
+struct Command {
+    name: String,
+    start: Instant,
+    results: usize,
+    errors: usize,
+    scope: String,
+    open: usize,
+    filtered: usize,
+    lines: usize,
+}
+
+impl Command {
+    fn summary(&self, stopped: bool) -> (Tone, String) {
+        let detail = match self.name.as_str() {
+            "tcp-connect" => format!("{} otwartych, {} filtrowanych", self.open, self.filtered),
+            "arp-scan" => format!("{} hostów", self.results),
+            _ => format!("{} wyników", self.results),
+        };
+        let status = if stopped { "przerwano, " } else { "" };
+        let tone = if stopped || self.errors > 0 {
+            Tone::Warn
+        } else {
+            Tone::Good
+        };
+        (
+            tone,
+            format!(
+                "└─ {}: {status}{}{detail}, {} błędów, {} s",
+                self.name,
+                self.scope,
+                self.errors,
+                self.start.elapsed().as_secs()
+            ),
+        )
+    }
+}
+
 fn clock() -> String {
     let local = now() / 1000 + i64::from(crate::domain::offset().whole_seconds());
     let s = local.rem_euclid(86_400);
@@ -216,6 +258,16 @@ fn clock() -> String {
 
 impl Terminal {
     pub fn push(&mut self, tone: Tone, text: impl Into<String>) {
+        if let Some(cmd) = &mut self.active {
+            cmd.lines += 1;
+            if tone != Tone::Prompt {
+                if tone == Tone::Warn {
+                    cmd.errors += 1;
+                } else {
+                    cmd.results += 1;
+                }
+            }
+        }
         if self.lines.len() >= TERMINAL_LINES {
             self.lines.pop_front();
         }
@@ -228,8 +280,28 @@ impl Terminal {
 
     /// Komenda z promptem; długie komendy są łamane jak w powłoce, znakiem „\\” na końcu linii.
     pub fn command(&mut self, cmd: impl AsRef<str>) {
+        self.finish_command(false);
+        self.begin(cmd.as_ref());
+    }
+
+    fn begin(&mut self, cmd: &str) {
+        let name = if cmd.starts_with("nexora-scan import ") {
+            "nexora-scan import"
+        } else {
+            cmd.split_whitespace().next().unwrap_or_default()
+        };
+        self.active = Some(Command {
+            name: name.into(),
+            start: Instant::now(),
+            results: 0,
+            errors: 0,
+            scope: String::new(),
+            open: 0,
+            filtered: 0,
+            lines: 0,
+        });
         let mut lines: Vec<String> = vec![format!("{}:~$", self.prompt)];
-        for (i, part) in cmd.as_ref().split(" --").enumerate() {
+        for (i, part) in cmd.split(" --").enumerate() {
             let part = if i == 0 {
                 part.to_owned()
             } else {
@@ -246,6 +318,81 @@ impl Terminal {
         }
         for line in lines {
             self.push(Tone::Prompt, line);
+        }
+    }
+
+    // SNMP i OT przebiegają równolegle z fazą główną. Ich blok poprzedza
+    // blok główny, żeby najczęstsze zdarzenia TCP dopisywać w O(1).
+    fn parallel_command(&mut self, cmd: String) {
+        self.finish_command(false);
+        self.begin(&cmd);
+        self.parallel = self.active.take();
+    }
+
+    fn insert_parallel(&mut self, tone: Tone, text: String) {
+        let tail = self.active.as_ref().map_or(0, |c| c.lines);
+        let index = self.lines.len().saturating_sub(tail);
+        if index == 0 && self.lines.len() == TERMINAL_LINES {
+            return;
+        }
+        self.lines.insert(
+            index,
+            Line {
+                time: clock(),
+                tone,
+                text,
+            },
+        );
+        if self.lines.len() > TERMINAL_LINES {
+            self.lines.pop_front();
+        }
+    }
+
+    pub(super) fn finish_command(&mut self, stopped: bool) {
+        if let Some(cmd) = self.parallel.take() {
+            if cmd.results == 0 {
+                self.insert_parallel(Tone::Quiet, "Brak odpowiedzi.".into());
+            }
+            let (tone, text) = cmd.summary(stopped);
+            self.insert_parallel(tone, text);
+        }
+        if let Some(cmd) = self.active.take() {
+            if cmd.results == 0 && cmd.errors == 0 {
+                self.push(Tone::Quiet, "Brak odpowiedzi.");
+            }
+            let (tone, text) = cmd.summary(stopped);
+            self.push(tone, text);
+        }
+    }
+
+    fn stage(&mut self, stage: &Stage, ports: &[u16], ot: &[&str]) {
+        self.finish_command(false);
+        match stage {
+            Stage::Multicast => self.begin("discover wsd,ssdp,mdns"),
+            Stage::Tcp(hosts) => {
+                if !ot.is_empty() {
+                    self.parallel_command(format!(
+                        "ot-probe {} --ports {} --hosts {hosts}",
+                        ot.join(","),
+                        ports_arg(ports)
+                    ));
+                }
+                self.begin(&format!(
+                    "tcp-connect -p {} --hosts {hosts} --banner",
+                    ports_arg(ports)
+                ));
+                if let Some(cmd) = &mut self.active {
+                    cmd.scope = format!("{hosts} hostów × {} portów, ", ports.len());
+                }
+            }
+            Stage::Udp { hosts, probes } => {
+                if probes.contains(&"snmp") {
+                    self.parallel_command(format!("snmp-get --hosts {hosts}"));
+                }
+                self.begin(&format!("udp-probe {} --hosts {hosts}", probes.join(",")));
+            }
+            Stage::Switches(n) => self.begin(&format!("snmp-walk bridge --switches {n}")),
+            Stage::Egress => self.begin("egress-test"),
         }
     }
 
@@ -737,7 +884,10 @@ impl App {
             notes: vec![],
             rate: 0.,
             progress: 0.,
-            announced: None,
+            ot_tcp: probes
+                .into_iter()
+                .filter(|k| plan.identify && !matches!(*k, "bacnet" | "fins" | "knx" | "coap"))
+                .collect(),
             ports: vec![],
             sample: (Instant::now(), 0),
             last: String::new(),
@@ -775,27 +925,21 @@ impl App {
                             ports.len()
                         ),
                     );
-                    live.announced = Some(Phase::Discovery);
-                    term.command(format!("arp-scan --icmp --targets {targets}"));
+                    if *targets > 0 {
+                        term.command(format!("arp-scan --icmp --targets {targets}"));
+                        if let Some(cmd) = &mut term.active {
+                            cmd.scope = format!("{targets} adresów, ");
+                        }
+                    }
+                }
+                ScanEvent::Stage(stage) => {
+                    term.stage(stage, &live.ports, &live.ot_tcp);
                 }
                 ScanEvent::Progress { phase, done, total } => {
                     live.phase = *phase;
                     live.done = *done;
                     live.total = *total;
                     live.update_progress();
-                    if live.announced != Some(*phase) {
-                        live.announced = Some(*phase);
-                        term.command(match phase {
-                            Phase::Discovery => format!("arp-scan --icmp --targets {total}"),
-                            Phase::Ports => format!(
-                                "tcp-connect -p {} --hosts {total} --banner",
-                                ports_arg(&live.ports)
-                            ),
-                            Phase::Services => {
-                                format!("udp-probe snmp,netbios,discovery --hosts {total}")
-                            }
-                        });
-                    }
                 }
                 ScanEvent::HostUp { ip, mac, via, .. } => {
                     live.last = ip.to_string();
@@ -837,12 +981,9 @@ impl App {
                         live.total = live.found.len().max(1);
                         live.update_progress();
                     }
-                    if live.announced != Some(Phase::Ports) {
-                        live.announced = Some(Phase::Ports);
-                        term.command(format!(
-                            "tcp-connect -p {} --banner",
-                            ports_arg(&live.ports)
-                        ));
+                    if let Some(cmd) = &mut term.active {
+                        cmd.open += usize::from(*state == PortState::Open);
+                        cmd.filtered += usize::from(*state == PortState::Filtered);
                     }
                     let open = *state == PortState::Open;
                     term.push(
@@ -867,17 +1008,52 @@ impl App {
                     proto,
                     name,
                     detail,
+                    probe,
+                    fields,
+                    state,
                     ..
-                } if !name.is_empty() => {
+                } => {
                     live.last = format!("{target}/{proto}");
-                    term.push(
-                        Tone::Open,
-                        format!(
-                            "usługa {:<21}  {proto:<3}  {name}  {}",
-                            target.to_string(),
-                            detail.chars().take(80).collect::<String>()
-                        ),
+                    let kind = match *probe {
+                        "snmp" => "snmp",
+                        "opcua" | "modbus" | "sunspec" | "s7" | "mms" | "iec104" | "dnp3"
+                        | "enip" | "fox" | "bacnet" | "fins" | "knx" | "coap" => "ot",
+                        _ => "usługa",
+                    };
+                    let description = if name.is_empty() {
+                        state.label_pl()
+                    } else {
+                        name.as_str()
+                    };
+                    let mut line = format!(
+                        "{kind:<6} {target:<21}  {proto:<3}  {description}  {}",
+                        detail.chars().take(80).collect::<String>()
                     );
+                    if kind == "snmp"
+                        && let Some((_, value)) = fields
+                            .iter()
+                            .find(|(k, _)| *k == crate::model::ObservationKey::Name)
+                    {
+                        line.push_str(&format!(" sysName={value}"));
+                    }
+                    if let Some(cmd) = &mut term.parallel
+                        && (kind == "snmp" || (kind == "ot" && *proto == "tcp"))
+                    {
+                        cmd.results += 1;
+                        term.insert_parallel(Tone::Open, line);
+                    } else {
+                        term.push(
+                            if name.is_empty() {
+                                Tone::Quiet
+                            } else {
+                                Tone::Open
+                            },
+                            line,
+                        );
+                    }
+                    if name.is_empty() {
+                        continue;
+                    }
                     let label = if *proto == "udp" {
                         format!("{}/udp {name}", target.port())
                     } else {
@@ -891,10 +1067,12 @@ impl App {
                         }
                     }
                 }
-                ScanEvent::Service { .. } => {}
+                ScanEvent::EgressCheck(check) => term.push(Tone::Info, format!("egress {check}")),
                 ScanEvent::Egress { report, .. } => {
                     let line = format!("{} · {}", report.line(), report.checks.join(" · "));
-                    term.push(Tone::Warn, line.clone());
+                    if let Some(cmd) = &mut term.active {
+                        cmd.scope = format!("{line}, ");
+                    }
                     live.notes.push(line);
                 }
                 ScanEvent::Switch { ip, records, .. } => {
@@ -925,6 +1103,7 @@ impl App {
         let Some(status) = finished else {
             return;
         };
+        self.term.finish_command(status != ScanStatus::Complete);
         let live = self.live.take().expect("live scan");
         let seconds = live.started.elapsed().as_secs();
         let open = live.found.iter().map(|f| f.open.len()).sum();
@@ -946,6 +1125,7 @@ impl App {
             ),
         );
         self.last = Some(Summary {
+            at: clock(),
             status,
             hosts,
             open,
@@ -1030,6 +1210,35 @@ impl App {
         }
     }
 
+    fn idle_prompt(&self) -> String {
+        if self.job.is_some() {
+            return "trwa import pliku".into();
+        }
+        if self.cards.get(self.card).is_none() {
+            return "brak karty sieciowej · wybierz kartę w ustawieniach skanu".into();
+        }
+        if let Err(why) = self.can_scan() {
+            return if self.project.locked()
+                || self.pending.is_some()
+                || self.profile == Profile::PassiveOnly
+            {
+                why
+            } else {
+                format!("zakres wymaga poprawy · {why}")
+            };
+        }
+        if let Some(last) = &self.last {
+            return format!(
+                "ostatni skan {}: {} · {} hostów · {} otwartych portów",
+                last.at,
+                status_text(last.status),
+                last.hosts,
+                last.open
+            );
+        }
+        "czeka na skan · F5 albo Skanuj".into()
+    }
+
     fn terminal(&mut self, ui: &mut Ui, rect: egui::Rect) {
         // Terminal jest zawsze ciemny, także w jasnym motywie.
         let p = if self.p.dark { self.p } else { theme::DARK };
@@ -1108,6 +1317,7 @@ impl App {
                 ),
             )
         });
+        let idle = (!running).then(|| self.idle_prompt());
         let extra = if status.is_some() { 2 } else { 1 };
         ScrollArea::vertical()
             .id_salt("terminal")
@@ -1150,6 +1360,19 @@ impl App {
                                     font.clone(),
                                     p.text,
                                 );
+                            }
+                            if let Some(message) = &idle {
+                                let mut job = egui::text::LayoutJob::simple_singleline(
+                                    message.clone(),
+                                    font.clone(),
+                                    p.muted,
+                                );
+                                job.wrap.max_width = (rect.right() - x.right() - 24.).max(1.);
+                                job.wrap.max_rows = 1;
+                                let galley = painter.layout_job(job);
+                                let pos = x.right_center() + vec2(8., -galley.size().y / 2.);
+                                x = egui::Rect::from_min_size(pos, galley.size());
+                                painter.galley(pos, galley, p.muted);
                             }
                             let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
                             if blink {
@@ -1596,5 +1819,137 @@ pub(super) fn profile_label(p: Profile) -> &'static str {
         Profile::OtSafe => "OT bezpieczny",
         Profile::ItStandard => "IT standard",
         Profile::PassiveOnly => "Tylko pasywnie",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::{Fixture, replay};
+    #[test]
+    fn fixture_commands_have_results_and_summaries() -> Result<()> {
+        let mut app = App::default();
+        assert!(app.idle_prompt().contains("brak karty"));
+        let (send, events) = crossbeam_channel::unbounded();
+        let at = now();
+        let mut ports = Vec::new();
+        let mut hosts = Vec::new();
+        for row in replay(Fixture::First, &AtomicBool::new(false))? {
+            if let crate::scan::ScanEvent::Host(_, observations, services) = row {
+                let ip = observations
+                    .iter()
+                    .find(|o| o.key == crate::model::ObservationKey::Ip)
+                    .unwrap()
+                    .value
+                    .parse()?;
+                hosts.push(ScanEvent::HostUp {
+                    ip,
+                    mac: None,
+                    via: Source::Table,
+                    ttl: None,
+                    gateway: None,
+                    at,
+                });
+                for s in services {
+                    ports.push(ScanEvent::Port {
+                        target: std::net::SocketAddr::new(ip, s.port),
+                        state: s.state,
+                        at,
+                    });
+                }
+            }
+        }
+        let targets = hosts.len();
+        let numbers = ports
+            .iter()
+            .filter_map(|p| match p {
+                ScanEvent::Port { target, .. } => Some(target.port()),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
+        send.send(ScanEvent::Started {
+            targets,
+            skipped: 0,
+            ports: numbers.into_iter().collect(),
+            at,
+        })?;
+        for h in hosts {
+            send.send(h)?;
+        }
+        send.send(ScanEvent::Stage(Stage::Multicast))?;
+        send.send(ScanEvent::Stage(Stage::Tcp(targets)))?;
+        for p in ports {
+            send.send(p)?;
+        }
+        send.send(ScanEvent::Stage(Stage::Udp {
+            hosts: targets,
+            probes: vec!["snmp", "netbios"],
+        }))?;
+        send.send(ScanEvent::Service {
+            target: "192.0.2.1:161".parse()?,
+            probe: "snmp",
+            proto: "udp",
+            state: PortState::Open,
+            source: Source::Snmp,
+            name: "SNMP".into(),
+            detail: "PLC-1".into(),
+            fields: vec![],
+            at,
+        })?;
+        send.send(ScanEvent::Stage(Stage::Switches(1)))?;
+        send.send(ScanEvent::Stage(Stage::Egress))?;
+        send.send(ScanEvent::Finished {
+            status: ScanStatus::Complete,
+            at,
+        })?;
+        app.term.command("nexora-scan --iface TEST");
+        app.live = Some(Live {
+            handle: ScanHandle::recorded(events),
+            recorder: Recorder::new(Scan::new(at, ScanStatus::Interrupted)),
+            started: Instant::now(),
+            targets: 0,
+            phase: Phase::Discovery,
+            done: 0,
+            total: 0,
+            found: vec![],
+            notes: vec![],
+            rate: 0.,
+            progress: 0.,
+            ot_tcp: vec!["modbus"],
+            ports: vec![],
+            sample: (Instant::now(), 0),
+            last: String::new(),
+        });
+        app.poll_scan(&egui::Context::default());
+        let log = app.term.text();
+        assert!(log.contains("udp-probe snmp,netbios"));
+        assert!(log.contains("PLC-1"));
+        let commands = log.split(":~$").skip(1).collect::<Vec<_>>();
+        assert_eq!(commands.len(), 9, "{log}");
+        for cmd in commands {
+            assert_eq!(cmd.matches("└─").count(), 1, "{cmd}");
+            assert!(
+                cmd.split("└─")
+                    .next()
+                    .unwrap()
+                    .lines()
+                    .skip(1)
+                    .any(|l| !l.contains("    --") && l.len() > 10),
+                "{cmd}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stopped_and_failed_commands_warn() {
+        let mut t = Terminal::default();
+        t.command("nexora-scan import test.csv");
+        t.push(Tone::Warn, "Błąd importu");
+        t.finish_command(false);
+        assert!(t.lines.back().unwrap().tone == Tone::Warn);
+        t.command("arp-scan");
+        t.finish_command(true);
+        assert!(t.lines.back().unwrap().tone == Tone::Warn);
     }
 }

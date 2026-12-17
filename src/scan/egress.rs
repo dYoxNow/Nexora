@@ -70,12 +70,26 @@ pub fn test(
     station: &Station<'_>,
     cancelled: &dyn Fn() -> bool,
 ) -> Report {
+    test_with_progress(api, slot, station, cancelled, |_| {})
+}
+
+pub(super) fn test_with_progress(
+    api: &dyn NetApi,
+    slot: &Slot<'_>,
+    station: &Station<'_>,
+    cancelled: &dyn Fn() -> bool,
+    progress: impl Fn(&str),
+) -> Report {
     let mut checks = Vec::new();
+    let mut record = |check: String| {
+        progress(&check);
+        checks.push(check);
+    };
     let mut seen = Seen::default();
     let source = IpAddr::V4(station.source);
     match station.gateway {
-        Some(gw) => checks.push(format!("trasa: brama {gw}")),
-        None => checks.push("trasa: brak bramy domyślnej".into()),
+        Some(gw) => record(format!("trasa: brama {gw}")),
+        None => record("trasa: brak bramy domyślnej".into()),
     }
     dns_check(
         api,
@@ -84,11 +98,11 @@ pub fn test(
         station.dns,
         cancelled,
         &mut seen,
-        &mut checks,
+        &mut record,
     );
     if station.gateway.is_some() {
-        tcp_check(api, slot, source, cancelled, &mut seen, &mut checks);
-        path_check(api, slot, station.source, cancelled, &mut seen, &mut checks);
+        tcp_check(api, slot, source, cancelled, &mut seen, &mut record);
+        path_check(api, slot, station.source, cancelled, &mut seen, &mut record);
     }
     if cancelled() {
         seen.unsure = true;
@@ -112,10 +126,10 @@ fn dns_check(
     servers: &[IpAddr],
     cancelled: &dyn Fn() -> bool,
     seen: &mut Seen,
-    checks: &mut Vec<String>,
+    record: &mut dyn FnMut(String),
 ) {
     let Some(server) = servers.iter().find(|s| s.is_ipv4()).copied() else {
-        checks.push("DNS: brak serwera DNS na karcie".into());
+        record("DNS: brak serwera DNS na karcie".into());
         return;
     };
     if cancelled() || !slot.wait(&[Duration::ZERO]) {
@@ -153,7 +167,7 @@ fn dns_check(
             format!("DNS: błąd {e}")
         }
     };
-    checks.push(text);
+    record(text);
 }
 
 fn tcp_check(
@@ -162,7 +176,7 @@ fn tcp_check(
     source: IpAddr,
     cancelled: &dyn Fn() -> bool,
     seen: &mut Seen,
-    checks: &mut Vec<String>,
+    record: &mut dyn FnMut(String),
 ) {
     for ip in TCP_TARGETS {
         let Some(period) = slot.period() else {
@@ -188,7 +202,7 @@ fn tcp_check(
                 format!("TCP 443 {ip}: błąd {e}")
             }
         };
-        checks.push(text);
+        record(text);
     }
 }
 
@@ -198,7 +212,7 @@ fn path_check(
     source: Ipv4Addr,
     cancelled: &dyn Fn() -> bool,
     seen: &mut Seen,
-    checks: &mut Vec<String>,
+    record: &mut dyn FnMut(String),
 ) {
     let mut routers = Vec::new();
     for ttl in 1..=HOPS {
@@ -215,7 +229,7 @@ fn path_check(
             Ok(Hop::Silent) => routers.push("*".into()),
             Err(e) => {
                 seen.unsure = true;
-                checks.push(format!("ICMP: błąd {e}"));
+                record(format!("ICMP: błąd {e}"));
                 return;
             }
         }
@@ -225,7 +239,7 @@ fn path_check(
     } else {
         routers.join(" > ")
     };
-    checks.push(if seen.reached {
+    record(if seen.reached {
         format!("ICMP do {PATH_TARGET}: osiągnięty, trasa {path}")
     } else {
         format!("ICMP do {PATH_TARGET}: nie osiągnięty w {HOPS} skokach, trasa {path}")
