@@ -9,11 +9,12 @@ use super::plan::{Ipv6Evidence, Profile, ScanPlan, card_prefixes, source_prefix}
 use super::plan::{OtOptions, Snmp};
 use super::probes::udp::{
     MDNS_GROUP, SNMP_SYSTEM, SSDP_GROUP, UNICAST, UdpProbe, WSD_GROUP, mdns_parse, mdns_query,
-    snmp_get, ssdp_parse, ssdp_search, wsd_parse, wsd_probe,
+    snmp_get, snmp_response, snmp_system, ssdp_parse, ssdp_search, wsd_parse, wsd_probe,
 };
 use super::probes::{self, Found, Target};
 use super::rate::{STEP, SafetyLimits};
 use super::service::{self, Identified};
+use super::snmp_walk::{Tables, Walker};
 use super::{arp, icmp, tcp};
 use crate::domain::{Adapter, now};
 use crate::model::{PortState, ScanStatus, Source};
@@ -225,7 +226,8 @@ impl Ctx {
                     self.ports(&limits, &hosts);
                 }
                 if self.identify && !self.cancelled() {
-                    self.udp(&limits, &live);
+                    let switches = self.udp(&limits, &live);
+                    self.switches(&limits, &switches);
                 }
                 done.store(true, Ordering::Release);
             });
@@ -487,7 +489,7 @@ impl Ctx {
 
     /// UDP questions to live hosts: SNMP and NetBIOS by default, DNS and NTP
     /// in the IT profile, controller protocols only when enabled.
-    fn udp(&self, limits: &SafetyLimits, hosts: &[IpAddr]) {
+    fn udp(&self, limits: &SafetyLimits, hosts: &[IpAddr]) -> Vec<(IpAddr, String)> {
         let probes: Vec<&UdpProbe> = UNICAST
             .iter()
             .filter(|p| match p.id {
@@ -498,8 +500,9 @@ impl Ctx {
             })
             .collect();
         if probes.is_empty() {
-            return;
+            return Vec::new();
         }
+        let switches = Mutex::new(Vec::new());
         self.pool(limits, hosts, Phase::Services, |&ip| {
             let Some((src, _)) = self.source_for(ip) else {
                 return;
@@ -525,6 +528,22 @@ impl Ctx {
                     return;
                 };
                 let target = SocketAddr::new(ip, probe.port);
+                if probe.id == "snmp"
+                    && let UdpReply::Data(data) = &reply
+                    && let Some((found, true)) =
+                        snmp_response(data, 0x4e58).and_then(|b| snmp_system(&b))
+                {
+                    let name = found
+                        .fields
+                        .iter()
+                        .find(|(k, _)| *k == crate::model::ObservationKey::Name)
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or_default();
+                    switches
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((ip, name));
+                }
                 let (state, id) = match (reply, id) {
                     (_, Some(id)) => (PortState::Open, id),
                     (UdpReply::Unreachable, None) => (PortState::Closed, Identified::default()),
@@ -549,6 +568,50 @@ impl Ctx {
                 });
             }
         });
+        let mut found = switches.into_inner().unwrap_or_else(|e| e.into_inner());
+        found.sort();
+        found
+    }
+
+    fn switches(&self, limits: &SafetyLimits, switches: &[(IpAddr, String)]) {
+        let community = self.snmp.community.as_bytes();
+        for (ip, name) in switches {
+            if self.cancelled() {
+                return;
+            }
+            let Some((src, _)) = self.source_for(*ip) else {
+                continue;
+            };
+            let Some(slot) = limits.try_acquire(host_key(*ip)) else {
+                continue;
+            };
+            let target = SocketAddr::new(*ip, 161);
+            let mut ask = |request: &[u8]| -> Option<Vec<u8>> {
+                if self.cancelled() || !slot.wait(&[Duration::ZERO]) {
+                    return None;
+                }
+                let cancelled = || self.cancelled();
+                match self
+                    .api
+                    .udp_exchange(src, target, request, service::UDP_WAIT, &cancelled)
+                {
+                    Ok(UdpReply::Data(d)) => Some(d),
+                    _ => None,
+                }
+            };
+            let tables = Tables::read(&mut Walker::new(community, &mut ask));
+            drop(slot);
+            if tables.is_empty() {
+                continue;
+            }
+            let at = now();
+            let records = tables.records(&tables.device(name, *ip), at);
+            self.emit(ScanEvent::Switch {
+                ip: *ip,
+                records,
+                at,
+            });
+        }
     }
 
     /// WS-Discovery, SSDP and mDNS once per scan on the selected card, only

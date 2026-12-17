@@ -25,6 +25,7 @@ pub struct Map {
 }
 pub const NO_L2: &str =
     "Brak danych LLDP, CDP lub FDB w tym przeglądzie. Zaimportuj dane przełącznika.";
+pub const NO_SNMP_L2: &str = "Mapa L2 niedostępna: brak odczytu SNMP z przełączników. Włącz SNMP w ustawieniach skanu z właściwą community albo zaimportuj dane przełącznika.";
 
 fn parse_net(s: &str) -> Option<IpNet> {
     s.parse::<IpNet>().ok().map(|n| n.trunc())
