@@ -1,6 +1,15 @@
-# Nexora Scan 2.1
+# Nexora Scan 2.2.0
 
 Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami i porównuje kolejne przeglądy ze sobą. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
+
+## Co zmieniło się w 2.2
+
+- Przycisk **Skanuj** jest przed nazwą obiektu. Terminal pokazuje wyniki i podsumowanie każdego etapu.
+- Profil **Własny** ma osobne ustawienia tempa, współbieżności, listy portów i nasłuchu. Listy OT zawężają zapytania do portów skanu. Przełączniki OT pozostają wyłączone po otwarciu projektu.
+- W widoku **Sieć** można sortować i rozszerzać kolumny, rozwijać wiele kart hostów, sprawdzać historię urządzenia i zapisywać filtry w projekcie.
+- W widoku **Przeglądy** wybierasz dowolną parę A i B. Eksport CSV tworzy archiwum ZIP z osobnymi tabelami. Ctrl+E w widoku Sieć zapisuje pojedynczy CSV z widocznymi hostami.
+
+Projekty `.nexora` z wersji 2.1.0 nadal się otwierają.
 
 ## Wymagania
 
@@ -25,7 +34,7 @@ Pełny opis pracy z programem znajduje się w [instrukcji](docs/instrukcja.md).
 | Rozpoznawanie usług | Odczyt powitania usługi, a potem do czterech krótkich zapytań na port (np. TLS, HTTP, RDP, SMB, RTSP). Zapytania do sterowników OT (Modbus, S7, OPC UA, IEC 104, DNP3, EtherNet/IP i inne) są tylko do odczytu i domyślnie wyłączone. |
 | UDP | SNMP v2c (GET), NetBIOS, w profilu IT także DNS i NTP. WS-Discovery, SSDP i mDNS raz na skan, tylko w podsieci karty. |
 | Mapa L2 | Odczyt tablic IF-MIB, BRIDGE-MIB, Q-BRIDGE i LLDP-MIB z przełączników, które odpowiedziały na SNMP. |
-| Test wyjścia | Tylko po włączeniu: zapytanie DNS, połączenia TCP 443 do 1.1.1.1 i 9.9.9.9, ścieżka ICMP do 8 skoków. |
+| Test wyjścia | Po włączeniu aplikacja zapamiętuje wybór. Sprawdza DNS karty, DNS i TCP 443 do 1.1.1.1 i 9.9.9.9, TCP po rozwiązaniu nazw oraz trasę ICMP do 8 skoków. |
 
 Każdy pakiet przechodzi przez ogranicznik tempa:
 
@@ -33,7 +42,8 @@ Każdy pakiet przechodzi przez ogranicznik tempa:
 |---|---|---|---|
 | OT (domyślny) | 20 | 4 | 1 |
 | IT | 200 | 32 | 4 |
-| Własny | 20, 200 albo 0 (pasywnie) | 4, 32 albo 0 | 1, 4 albo 0 |
+| Własny | 1–100 | 1–32 | 1–4 |
+| Tylko nasłuch | 0 | 0 | 0 |
 
 Esc zatrzymuje skan w ciągu sekundy. Odłączenie kabla przerywa skan bez przełączania na inną kartę. Zakres ponad 1024 adresy wyświetla ostrzeżenie, a górny limit to 65 536 adresów.
 

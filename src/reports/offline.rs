@@ -57,6 +57,8 @@ pub struct Report {
     pub logo: Option<std::sync::Arc<super::image::Image>>,
     /// Data i godzina eksportu (stopka każdej strony).
     pub exported: String,
+    #[serde(skip)]
+    previous_date: Option<String>,
 }
 
 pub fn identities(r: &Review) -> BTreeMap<Uuid, String> {
@@ -81,45 +83,141 @@ pub fn identities(r: &Review) -> BTreeMap<Uuid, String> {
         .collect()
 }
 
+pub const CSV_DELIMITER: u8 = b';';
+pub(crate) const HOST_COLUMNS: [&str; 17] = [
+    "IP",
+    "MAC",
+    "MAC losowy",
+    "Nazwa",
+    "Producent",
+    "Model",
+    "Firmware",
+    "Rola",
+    "Lokalizacja",
+    "Notatka",
+    "Otwarte porty",
+    "Usługi",
+    "Zmiana",
+    "Pierwszy raz widziany",
+    "Ostatnio widziany",
+    "Przegląd",
+    "Uwagi",
+];
+const PORT_COLUMNS: [&str; 7] = ["Nazwa", "IP", "MAC", "Port", "Usługa", "Baner", "Przegląd"];
+const CHANGE_COLUMNS: [&str; 7] = ["Nazwa", "IP", "MAC", "Zmiana", "Pole", "Przed", "Po"];
+
 fn cell(s: &str) -> String {
-    if s.trim_start_matches(|c: char| c.is_whitespace() || c.is_control() || c == '\u{feff}')
-        .starts_with(['=', '+', '-', '@'])
-        || s.starts_with(['\t', '\n', '\r'])
+    let mut value = s.replace("\r\n", " ").replace(['\n', '\r', '\t', '·'], " ");
+    let start =
+        value.trim_start_matches(|c: char| c.is_whitespace() || c.is_control() || c == '\u{feff}');
+    let signed_number = start.trim_end().parse::<f64>().is_ok_and(f64::is_finite);
+    if s.starts_with(['\t', '\r', '\n'])
+        || start.starts_with(['=', '@'])
+        || (start.starts_with(['+', '-']) && !signed_number)
     {
-        format!("'{s}")
-    } else {
-        s.into()
+        value.insert(0, '\'');
     }
+    value
 }
 pub(crate) fn encode(rows: impl IntoIterator<Item = Vec<String>>) -> Result<Vec<u8>> {
-    let mut out = csv::WriterBuilder::new()
-        .delimiter(b';')
+    let mut writer = csv::WriterBuilder::new()
+        .delimiter(CSV_DELIMITER)
         .terminator(csv::Terminator::CRLF)
-        .flexible(true)
         .from_writer(vec![239, 187, 191]);
     for row in rows {
-        out.write_record(row.iter().map(|s| cell(s)))?
+        writer.write_record(row.iter().map(|s| cell(s)))?;
     }
-    Ok(out.into_inner()?)
+    Ok(writer.into_inner()?)
 }
-pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
+
+fn host_name(h: &Host, e: &Evidence<'_>) -> String {
+    if h.label.is_empty() {
+        values(e, ObservationKey::Name)
+    } else {
+        h.label.clone()
+    }
+}
+
+fn ordered_ports<'a>(e: &Evidence<'a>) -> Vec<&'a Service> {
+    let mut list = e
+        .services
+        .iter()
+        .copied()
+        .filter(|s| s.state == PortState::Open)
+        .collect::<Vec<_>>();
+    list.sort_by_key(|s| (s.port, &s.proto, s.name.is_empty(), std::cmp::Reverse(s.at)));
+    list.dedup_by(|a, b| a.port == b.port && a.proto == b.proto);
+    list
+}
+
+pub(crate) fn host_row(
+    h: &Host,
+    e: &Evidence<'_>,
+    at: i64,
+    status: &str,
+    notes: &str,
+) -> Vec<String> {
     use ObservationKey::*;
-    let mut rows = Section::new(
-        "Hosty",
-        &[
-            "IP",
-            "MAC",
-            "Nazwa",
-            "Producent",
-            "Model",
-            "Firmware",
-            "Rola",
-            "Lokalizacja",
-            "Notatka",
-            "Usługi",
-            "Uwagi",
-        ],
-    );
+    let ports = ordered_ports(e);
+    let list = |named: bool| {
+        ports
+            .iter()
+            .map(|s| {
+                let mut port = format!("{}/{}", s.proto.to_lowercase(), s.port);
+                if named && !s.name.is_empty() {
+                    port.push(' ');
+                    port.push_str(&s.name);
+                }
+                port
+            })
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+    let mac = e
+        .values(Mac)
+        .filter_map(crate::scan::oui::mac)
+        .map(|mac| mac[0] & 2 != 0)
+        .max();
+    let pick = |key| h.manual(key).map_or_else(|| values(e, key), str::to_owned);
+    vec![
+        values(e, Ip),
+        values(e, Mac),
+        match mac {
+            Some(true) => "tak",
+            Some(false) => "nie",
+            None => "",
+        }
+        .into(),
+        host_name(h, e),
+        pick(Vendor),
+        pick(Model),
+        pick(Firmware),
+        h.role.clone(),
+        h.location.clone(),
+        h.note.clone(),
+        list(false),
+        list(true),
+        status.into(),
+        iso(h.first_seen),
+        iso(h.last_seen),
+        iso(at),
+        notes.into(),
+    ]
+}
+
+pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
+    let mut hosts = Section::new("Hosty", &HOST_COLUMNS);
+    append_hosts(&mut hosts, r, filter, None, None);
+    hosts
+}
+
+fn append_hosts(
+    hosts: &mut Section,
+    r: &Review,
+    filter: Option<&BTreeSet<Uuid>>,
+    changes: Option<&Changes>,
+    mut ports: Option<&mut Section>,
+) {
     let flags = warnings(&r.scan);
     let evidence = index(&r.scan);
     for h in &r.hosts {
@@ -127,36 +225,30 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
             continue;
         }
         let e = &evidence[&h.id];
-        let ports = e
-            .services
-            .iter()
-            .filter(|s| s.state == PortState::Open)
-            .map(|s| format!("{}/{} {}", s.proto, s.port, s.name))
-            .collect::<Vec<_>>()
-            .join(", ");
-        rows.push([
-            values(e, Ip),
-            values(e, Mac),
-            if h.label.is_empty() {
-                values(e, Name)
-            } else {
-                h.label.clone()
-            },
-            h.manual(Vendor)
-                .map_or_else(|| values(e, Vendor), str::to_owned),
-            h.manual(Model)
-                .map_or_else(|| values(e, Model), str::to_owned),
-            h.manual(Firmware)
-                .map_or_else(|| values(e, Firmware), str::to_owned),
-            h.role.clone(),
-            h.location.clone(),
-            h.note.clone(),
-            ports,
-            flags[&h.id].join(", "),
-        ]);
+        let row = host_row(
+            h,
+            e,
+            r.scan.started,
+            changes.map_or("", |d| d.status(h.id)),
+            &flags[&h.id].join(", "),
+        );
+        if let Some(table) = ports.as_deref_mut() {
+            for s in ordered_ports(e) {
+                table.push([
+                    row[3].clone(),
+                    row[0].clone(),
+                    row[1].clone(),
+                    format!("{}/{}", s.proto.to_lowercase(), s.port),
+                    s.name.clone(),
+                    s.banner.clone(),
+                    row[15].clone(),
+                ]);
+            }
+        }
+        hosts.rows.push(row);
     }
-    rows
 }
+
 pub fn csv_hosts(r: &Review, filter: &BTreeSet<Uuid>) -> Result<Vec<u8>> {
     let table = host_table(r, Some(filter));
     encode(std::iter::once(table.columns).chain(table.rows))
@@ -183,32 +275,17 @@ impl Report {
                 .map(|line| format!("Wyjście do Internetu · {line}"))
                 .collect(),
             logo: None,
-            exported: crate::domain::local(crate::domain::now()),
+            exported: iso(crate::domain::now()),
+            previous_date: None,
         }
     }
 
     pub fn network(site: &str, operator: &str, r: &Review) -> Self {
         use ObservationKey::*;
         let mut doc = Self::new(Kind::Network, "Przegląd sieci", site, operator, &r.scan);
-        let ids = identities(r);
-        let open = |s: &&Service| s.state == PortState::Open;
-        let mut services = Section::new(
-            "Otwarte porty",
-            &["Host", "Protokół", "Port", "Usługa", "Baner"],
-        );
-        for s in r.scan.services.iter().filter(open) {
-            services.push([
-                ids[&s.host_id].clone(),
-                s.proto.clone(),
-                s.port.to_string(),
-                if s.name.is_empty() {
-                    "Usługa nieustalona".into()
-                } else {
-                    s.name.clone()
-                },
-                s.banner.clone(),
-            ]);
-        }
+        let mut hosts_table = Section::new("Hosty", &HOST_COLUMNS);
+        let mut services = Section::new("Otwarte porty", &PORT_COLUMNS);
+        append_hosts(&mut hosts_table, r, None, None, Some(&mut services));
         let mut summary = Section::new("Podsumowanie", &["Pozycja", "Liczba"]);
         summary.push(["Hosty".into(), r.hosts.len().to_string()]);
         summary.push(["Otwarte porty".into(), services.rows.len().to_string()]);
@@ -287,7 +364,7 @@ impl Report {
         for n in &doc.notes {
             limits.push([n.clone()]);
         }
-        doc.sections = vec![summary, host_table(r, None), services, limits];
+        doc.sections = vec![summary, hosts_table, services, limits];
         doc
     }
 
@@ -359,21 +436,54 @@ impl Report {
             iso(r.scan.started),
             iso(old.scan.started)
         ));
-        report.sections.push(rows);
+
         let now = changes
             .added
             .iter()
-            .chain(&changes.unchecked)
             .chain(changes.changed.keys())
             .copied()
-            .collect::<BTreeSet<_>>();
-        let mut hosts = host_table(r, Some(&now));
-        hosts.title = "Hosty ze zmianami".into();
-        let mut gone = host_table(old, Some(&changes.missing));
-        gone.title = "Hosty, które zniknęły".into();
-        report
-            .sections
-            .extend([hosts, gone].into_iter().filter(|s| !s.rows.is_empty()));
+            .collect();
+        let absent = changes.missing.union(&changes.unchecked).copied().collect();
+        let mut services = Section::new("Otwarte porty", &PORT_COLUMNS);
+        let mut hosts = Section::new("Hosty ze zmianami", &HOST_COLUMNS);
+        append_hosts(
+            &mut hosts,
+            r,
+            Some(&now),
+            Some(&changes),
+            Some(&mut services),
+        );
+        let mut gone = Section::new("Hosty z wcześniejszego przeglądu", &HOST_COLUMNS);
+        append_hosts(
+            &mut gone,
+            old,
+            Some(&absent),
+            Some(&changes),
+            Some(&mut services),
+        );
+        let mut flat = Section::new("Zmiany", &CHANGE_COLUMNS);
+        let mut identity = BTreeMap::new();
+        for review in [old, r] {
+            let evidence = index(&review.scan);
+            for h in &review.hosts {
+                let e = &evidence[&h.id];
+                identity.insert(
+                    h.id.to_string(),
+                    [
+                        host_name(h, e),
+                        values(e, ObservationKey::Ip),
+                        values(e, ObservationKey::Mac),
+                    ],
+                );
+            }
+        }
+        for row in change_section("", &changes, &BTreeMap::new()).rows {
+            let mut cells = identity[&row[0]].to_vec();
+            cells.extend(row.into_iter().skip(1));
+            flat.rows.push(cells);
+        }
+        report.sections.extend([hosts, gone, services, flat]);
+        report.previous_date = Some(iso(old.scan.started));
         Ok(report)
     }
     fn meta(&self) -> [(&'static str, &str); 6] {
@@ -390,14 +500,54 @@ impl Report {
         Ok(serde_json::to_vec_pretty(self)?)
     }
     pub fn csv(&self) -> Result<Vec<u8>> {
-        let mut rows = vec![vec![self.title.clone(), String::new()]];
-        rows.extend(self.meta().map(|(k, v)| vec![k.into(), v.into()]));
-        for section in &self.sections {
-            rows.push(vec![section.title.clone()]);
-            rows.push(section.columns.clone());
-            rows.extend(section.rows.iter().cloned());
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let mut add = |name: &str, data: Vec<u8>| -> Result<()> {
+            zip.start_file(
+                name,
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Deflated),
+            )?;
+            zip.write_all(&data)?;
+            Ok(())
+        };
+        let mut meta = Section::new("Metadane", &["Klucz", "Wartość"]);
+        meta.push(["Tytuł".into(), self.title.clone()]);
+        for (k, v) in self.meta() {
+            meta.push([k.into(), v.into()]);
         }
-        encode(rows)
+        if let Some(old) = &self.previous_date {
+            meta.push(["Wcześniejszy przegląd".into(), old.clone()]);
+        }
+        meta.push(["Eksport".into(), self.exported.clone()]);
+        for (i, note) in self.notes.iter().enumerate() {
+            meta.push([format!("Uwaga {}", i + 1), note.clone()]);
+        }
+        add(
+            "meta.csv",
+            encode(std::iter::once(meta.columns).chain(meta.rows))?,
+        )?;
+        for (name, columns) in [
+            ("hosty.csv", HOST_COLUMNS.as_slice()),
+            ("porty.csv", &PORT_COLUMNS),
+            ("zmiany.csv", &CHANGE_COLUMNS),
+        ] {
+            if name == "zmiany.csv" && self.kind != Kind::Changes {
+                continue;
+            }
+            let rows = self
+                .sections
+                .iter()
+                .filter(|s| s.columns == columns)
+                .flat_map(|s| s.rows.iter().cloned());
+            add(
+                name,
+                encode(
+                    std::iter::once(columns.iter().map(|s| s.to_string()).collect()).chain(rows),
+                )?,
+            )?;
+        }
+        Ok(zip.finish()?.into_inner())
     }
 }
 
@@ -831,6 +981,52 @@ mod tests {
     }
 
     #[test]
+    fn csv_sanitizes_cells_and_keeps_signed_numbers() -> Result<()> {
+        let fields = [
+            "Łódź; \"hala\"",
+            "a\r\nb\nc\rd\te · f",
+            "=SUMA()",
+            "-1.2",
+            "+4.5",
+            "@x",
+            "+cmd",
+            "-cmd",
+            "\t=2",
+            "\rtekst",
+        ];
+        let data = encode([
+            fields.map(str::to_owned).to_vec(),
+            fields.map(str::to_owned).to_vec(),
+        ])?;
+        assert!(data.starts_with(&[239, 187, 191]));
+        assert_eq!(data.windows(2).filter(|v| *v == b"\r\n").count(), 2);
+        let mut reader = csv::ReaderBuilder::new()
+            .delimiter(CSV_DELIMITER)
+            .has_headers(false)
+            .from_reader(data.as_slice());
+        for row in reader.records() {
+            let row = row?;
+            assert_eq!(row.len(), fields.len());
+            assert!(row.iter().all(|v| !v.contains(['\n', '\r', '\t', '·'])));
+            assert_eq!(&row[0], fields[0]);
+            assert_eq!(&row[2], "'=SUMA()");
+            assert_eq!(&row[3], "-1.2");
+            assert_eq!(&row[4], "+4.5");
+            for i in 5..10 {
+                assert!(row[i].starts_with('\''));
+            }
+        }
+        assert_eq!(iso(0), "");
+        let timestamp = iso(1_767_254_400_000);
+        assert!(
+            timestamp.contains('T')
+                && timestamp.len() == 25
+                && matches!(timestamp.as_bytes()[19], b'+' | b'-')
+        );
+        Ok(())
+    }
+
+    #[test]
     fn both_sample_reviews_and_their_changes_share_exports() -> Result<()> {
         let mut a = sample(Fixture::First)?;
         let b = sample(Fixture::Second)?;
@@ -852,12 +1048,58 @@ mod tests {
             assert!(pdf.starts_with(b"%PDF-1.7") && pdf.ends_with(b"%%EOF\n"));
             let json: serde_json::Value = serde_json::from_slice(&doc.json()?)?;
             assert_eq!(json["site"], "Łódź");
-            assert!(String::from_utf8(doc.csv()?)?.contains("Łódź"));
+            use std::io::Read;
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(doc.csv()?))?;
+            assert_eq!(archive.len(), if doc.kind == Kind::Changes { 4 } else { 3 });
+            for i in 0..archive.len() {
+                let mut file = archive.by_index(i)?;
+                let mut text = String::new();
+                file.read_to_string(&mut text)?;
+                assert!(text.starts_with('\u{feff}') && text.ends_with("\r\n"));
+                assert!(!text.contains('·'));
+                if file.name()? == "meta.csv" {
+                    assert!(text.contains("Łódź"));
+                }
+                if file.name()? == "hosty.csv" {
+                    let data = String::from_utf8(csv_hosts(&a, &BTreeSet::new())?)?;
+                    assert_eq!(text.lines().next(), data.lines().next());
+                }
+                let mut reader = csv::ReaderBuilder::new()
+                    .delimiter(CSV_DELIMITER)
+                    .from_reader(text.as_bytes());
+                let width = reader.headers()?.len();
+                let records = reader.records().collect::<csv::Result<Vec<_>>>()?;
+                assert!(!records.is_empty());
+                assert!(records.iter().all(|r| r.len() == width));
+                match file.name()?.as_ref() {
+                    "hosty.csv" => {
+                        assert_eq!(width, 17);
+                        if doc.kind == Kind::Changes {
+                            assert_eq!(records.len(), 5);
+                            assert!(records.iter().any(|r| &r[12] == "Zniknął"));
+                        }
+                    }
+                    "porty.csv" => {
+                        assert_eq!(width, 7);
+                        assert!(records.iter().all(|r| r[3].starts_with("tcp/")));
+                    }
+                    "zmiany.csv" => {
+                        assert_eq!(width, 7);
+                        assert!(
+                            records
+                                .iter()
+                                .all(|r| !r[0].is_empty() && !r[1].is_empty() && !r[2].is_empty())
+                        );
+                    }
+                    "meta.csv" => assert_eq!(width, 2),
+                    _ => panic!("Nieoczekiwany plik"),
+                }
+            }
         }
         a.hosts[0].label = " =1+1".into();
         let data = csv_hosts(&a, &[a.hosts[0].id].into())?;
         let text = String::from_utf8(data)?;
-        assert!(text.starts_with("\u{feff}IP;MAC;Nazwa;"));
+        assert!(text.starts_with("\u{feff}IP;MAC;MAC losowy;Nazwa;"));
         assert!(text.contains("' =1+1"));
         assert_eq!(text.lines().count(), 2);
         Ok(())

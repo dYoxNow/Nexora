@@ -132,7 +132,7 @@ impl App {
             _ => doc.pdf()?,
         };
         let name = self.export_name(if changes { "Changes" } else { "Review" });
-        self.export(&name, kind, &data)
+        self.export(&name, if kind == "csv" { "zip" } else { kind }, &data)
     }
 
     fn history(&mut self, ui: &mut Ui) -> Option<(usize, usize)> {
@@ -275,7 +275,10 @@ impl App {
                             }
                             for format in ["csv", "json"] {
                                 if ui
-                                    .add(theme::ghost(&p, &format.to_ascii_uppercase()))
+                                    .add(theme::ghost(
+                                        &p,
+                                        if format == "csv" { "CSV (ZIP)" } else { "JSON" },
+                                    ))
                                     .clicked()
                                 {
                                     self.action(|s| s.make_report(changes, format));

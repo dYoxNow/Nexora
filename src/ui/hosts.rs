@@ -420,21 +420,13 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             fields[3],
             fields[0]
         ));
-        let export = vec![
-            local(r.scan.started),
-            fields[0].clone(),
-            values(e, Ip),
-            fields[2].clone(),
-            fields[3].clone(),
-            fields[5].clone(),
-            ports.join(" · "),
-            shown(h, e, Model),
-            shown(h, e, Firmware),
-            h.role.clone(),
-            h.location.clone(),
-            h.note.replace(['\r', '\n'], " "),
-            time,
-        ];
+        let export = reports::offline::host_row(
+            h,
+            e,
+            r.scan.started,
+            d.status(h.id),
+            &alerts[&h.id].join(", "),
+        );
         let open = e
             .services
             .iter()
@@ -730,23 +722,7 @@ impl App {
 
     pub(super) fn csv(&mut self) -> Result<()> {
         let _ = self.filters.active.predicate()?;
-        let header = [
-            "Przegląd",
-            "Zmiana",
-            "IP",
-            "MAC",
-            "Producent",
-            "Nazwa",
-            "Usługi",
-            "Model",
-            "Firmware",
-            "Rola",
-            "Lokalizacja",
-            "Notatka",
-            "Ostatnio widziany",
-        ]
-        .map(str::to_string)
-        .to_vec();
+        let header = reports::offline::HOST_COLUMNS.map(str::to_string).to_vec();
         let bytes = reports::offline::encode(
             std::iter::once(header).chain(
                 self.visible()

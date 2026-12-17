@@ -13,13 +13,13 @@ pub fn now() -> Time {
 }
 pub fn iso(t: Time) -> String {
     if t <= 0 {
-        return "—".into();
+        return String::new();
     }
     OffsetDateTime::from_unix_timestamp_nanos(i128::from(t) * 1_000_000)
         .ok()
         .and_then(|d| {
-            d.format(time::macros::format_description!(
-                "[year]-[month]-[day] [hour]:[minute]:[second] UTC"
+            d.to_offset(offset()).format(time::macros::format_description!(
+                "[year]-[month]-[day]T[hour]:[minute]:[second][offset_hour sign:mandatory]:[offset_minute]"
             ))
             .ok()
         })
