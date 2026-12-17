@@ -5,7 +5,7 @@ Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w ob
 ## Wymagania
 
 - Windows 10 lub 11, 64-bit.
-- Konto zwykłego użytkownika. Program nie wymaga uprawnień administratora, instalacji, sterowników, Npcapa ani Nmapa.
+- Konto zwykłego użytkownika. Program nie wymaga uprawnień administratora, instalacji ani specjalnych sterowników.
 - Karta sieciowa podłączona do badanej sieci.
 
 ## Uruchomienie
