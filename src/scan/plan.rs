@@ -111,15 +111,36 @@ fn default_prefix(card: &Adapter) -> Option<Ipv4Net> {
     ipv4_prefixes(card).min_by_key(|n| n.addr().is_link_local())
 }
 
+pub fn remote_prefix(card: &Adapter) -> Option<Ipv4Net> {
+    let own = default_prefix(card)?;
+    card.routes
+        .iter()
+        .filter_map(|r| r.parse::<Ipv4Net>().ok())
+        .map(|n| n.trunc())
+        .filter(|n| {
+            (16..=30).contains(&n.prefix_len())
+                && !n.addr().is_multicast()
+                && !n.addr().is_loopback()
+                && !n.addr().is_link_local()
+                && !n.addr().is_broadcast()
+        })
+        .max_by_key(|n| (n.contains(&own.addr()), n.prefix_len()))
+        .or_else(|| Ipv4Net::new(own.addr(), 24).ok().map(|n| n.trunc()))
+}
+
 impl ScanPlan {
     pub fn from_adapter(card: &Adapter) -> Self {
         Self {
             iface_guid: card.guid.clone(),
             iface_luid: card.luid,
-            ranges: default_prefix(card)
-                .map(|p| p.trunc().to_string())
-                .into_iter()
-                .collect(),
+            ranges: if card.point_to_point() {
+                remote_prefix(card)
+            } else {
+                default_prefix(card)
+            }
+            .map(|p| p.trunc().to_string())
+            .into_iter()
+            .collect(),
             identify: true,
             ..Self::default()
         }
@@ -135,8 +156,8 @@ impl ScanPlan {
             "Wybrana karta jest niedostępna lub zmieniła tożsamość."
         );
         let primary = default_prefix(current);
-        let isolated =
-            current.gateways.is_empty() || primary.is_some_and(|p| p.addr().is_link_local());
+        let isolated = (current.gateways.is_empty() && !current.point_to_point())
+            || primary.is_some_and(|p| p.addr().is_link_local());
         let warning = isolated.then_some("Brak DHCP lub kabel w izolowanej sieci");
         if self.profile == Profile::PassiveOnly {
             ensure!(

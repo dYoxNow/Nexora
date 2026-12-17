@@ -9,8 +9,9 @@ use windows_sys::{
         NetworkManagement::IpHelper::{
             ConvertInterfaceLuidToGuid, FreeMibTable, GAA_FLAG_INCLUDE_ALL_INTERFACES,
             GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_INCLUDE_PREFIX, GAA_FLAG_SKIP_ANYCAST,
-            GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, GetIpNetTable2, IP_ADAPTER_ADDRESSES_LH,
-            MIB_IPNET_TABLE2,
+            GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, GetIpForwardTable2, GetIpInterfaceTable,
+            GetIpNetTable2, IP_ADAPTER_ADDRESSES_LH, MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
+            MIB_IPINTERFACE_ROW, MIB_IPINTERFACE_TABLE, MIB_IPNET_TABLE2,
         },
         Networking::WinSock::{
             AF_INET, AF_INET6, AF_UNSPEC, NlnsIncomplete, NlnsUnreachable, SOCKADDR_IN,
@@ -76,6 +77,7 @@ fn kind(if_type: u32, label: &str) -> &'static str {
     match if_type {
         24 => "Loopback",
         131 => "Tunel",
+        23 => "VPN",
         _ if label.contains("hyper-v")
             || label.contains("vethernet")
             || label.contains("virtualbox")
@@ -88,7 +90,18 @@ fn kind(if_type: u32, label: &str) -> &'static str {
             || label.contains("tap-")
             || label.contains("openvpn")
             || label.contains("fortinet")
-            || label.contains("anyconnect") =>
+            || label.contains("anyconnect")
+            || label.contains("wintun")
+            || label.contains("pangp")
+            || label.contains("globalprotect")
+            || label.contains("pulse secure")
+            || label.contains("ivanti")
+            || label.contains("sonicwall")
+            || label.contains("check point")
+            || label.contains("zscaler")
+            || label.contains("nordlynx")
+            || label.contains("tailscale")
+            || label.contains("data channel offload") =>
         {
             "VPN"
         }
@@ -180,6 +193,20 @@ pub fn cards() -> Result<Vec<Adapter>> {
             card.gateways.dedup();
             out.push(card);
         }
+        if let Ok(silent) = without_arp() {
+            for card in &mut out {
+                card.no_arp = silent.contains(&card.luid);
+            }
+        }
+        if let Ok(routes) = routes() {
+            for card in &mut out {
+                card.routes = routes
+                    .iter()
+                    .filter(|(luid, _)| *luid == card.luid)
+                    .map(|(_, r)| r.clone())
+                    .collect();
+            }
+        }
         out.sort_by_key(|a| {
             (
                 !(a.active() && a.kind == "Ethernet"),
@@ -191,6 +218,56 @@ pub fn cards() -> Result<Vec<Adapter>> {
         return Ok(out);
     }
     bail!("Windows zmieniał listę kart. Odśwież listę.")
+}
+
+fn without_arp() -> Result<Vec<u64>> {
+    let mut table: *mut MIB_IPINTERFACE_TABLE = ptr::null_mut();
+    unsafe {
+        let rc = GetIpInterfaceTable(AF_INET, &mut table);
+        ensure!(
+            rc == 0 && !table.is_null(),
+            "Nie odczytano interfejsów IPv4 ({rc})."
+        );
+        let n = ((*table).NumEntries as usize).min(1_000_000);
+        let rows = slice::from_raw_parts(
+            ptr::addr_of!((*table).Table).cast::<MIB_IPINTERFACE_ROW>(),
+            n,
+        );
+        let out = rows
+            .iter()
+            .filter(|row| !row.SupportsNeighborDiscovery)
+            .map(|row| row.InterfaceLuid.Value)
+            .collect();
+        FreeMibTable(table.cast());
+        Ok(out)
+    }
+}
+
+fn routes() -> Result<Vec<(u64, String)>> {
+    let mut table: *mut MIB_IPFORWARD_TABLE2 = ptr::null_mut();
+    unsafe {
+        let rc = GetIpForwardTable2(AF_INET, &mut table);
+        ensure!(
+            rc == 0 && !table.is_null(),
+            "Nie odczytano tablicy tras ({rc})."
+        );
+        let n = ((*table).NumEntries as usize).min(1_000_000);
+        let rows = slice::from_raw_parts(
+            ptr::addr_of!((*table).Table).cast::<MIB_IPFORWARD_ROW2>(),
+            n,
+        );
+        let mut out = Vec::new();
+        for row in rows {
+            if let Some(IpAddr::V4(ip)) = inet_ip(&row.DestinationPrefix.Prefix) {
+                out.push((
+                    row.InterfaceLuid.Value,
+                    format!("{ip}/{}", row.DestinationPrefix.PrefixLength),
+                ));
+            }
+        }
+        FreeMibTable(table.cast());
+        Ok(out)
+    }
 }
 
 pub fn neighbors(luid: u64) -> Result<Vec<(IpAddr, Option<[u8; 6]>)>> {

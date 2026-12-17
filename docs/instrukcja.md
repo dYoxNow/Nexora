@@ -27,6 +27,10 @@ Projekt nie jest szyfrowany przez program. Trzymaj go na dysku chronionym przez 
    - **Test wyjścia z tego portu** działa tylko w najbliższym skanie. Sprawdza, czy z gniazda, do którego jesteś podłączony, da się wyjść do internetu. Wysyła zapytanie DNS przez serwer DNS karty, połączenia TCP 443 do 1.1.1.1 i 9.9.9.9 oraz pakiety ICMP z rosnącym TTL do 8 skoków. Wynik to „Wyjście: jest”, „brak”, „tylko DNS” albo „nieustalone”. Systemy IDS mogą ten ruch zgłosić.
 5. Naciśnij **Skanuj** (F5). Postęp, tempo pakietów i znalezione hosty widać na żywo. **Esc** zatrzymuje skan w ciągu sekundy i zachowuje wyniki częściowe. Odłączenie kabla przerywa skan.
 
+### Skan przez VPN
+
+Gdy łączysz się z siecią zdalnie, wybierz kartę VPN. Program rozpoznaje tunel po zachowaniu karty: łącze punkt-punkt (L2TP, PPTP, SSTP, IKEv2), adres /32, kartę bez ARP (WireGuard, OpenVPN) albo kartę klienta VPN bez bramy (np. GlobalProtect, AnyConnect, FortiClient). Domyślny zakres to sieć zdalna z tablicy tras tunelu. Hosty są wykrywane pingiem, a porty, usługi i SNMP działają tak samo jak w sieci lokalnej. Przez tunel nie widać adresów MAC ani urządzeń ogłaszających się przez WS-Discovery, SSDP i mDNS. Jeśli brama VPN blokuje ping, włącz **Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP**.
+
 Po zakończeniu skanu program dopasowuje hosty do poprzednich przeglądów i klasyfikuje je jako OT, CCTV, sieć lub IT na podstawie usług, producenta i odpowiedzi.
 
 ## 3. Import z pliku
