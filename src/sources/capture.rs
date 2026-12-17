@@ -1,7 +1,6 @@
 //! Streaming PCAP/NG metadata. Frame bytes, DNS questions, session contents, user
 //! names and decryption keys never appear in the data model.
-use super::feed::Import;
-use crate::{catalog, domain::*};
+use crate::domain::*;
 use anyhow::{Context, Result, bail, ensure};
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use pcap_parser::{Block, PcapBlockOwned, PcapError, create_reader};
@@ -46,54 +45,9 @@ struct FlowKey {
     transport: &'static str,
     tags: String,
 }
-impl FlowKey {
-    fn reverse(&self) -> Self {
-        Self {
-            src: self.dst.clone(),
-            dst: self.src.clone(),
-            sport: self.dport,
-            dport: self.sport,
-            ..self.clone()
-        }
-    }
-}
 #[derive(Clone, Debug, Default)]
 struct Flow {
-    count: u64,
-    bytes: u64,
-    times: Vec<u64>,
-    rst: u64,
-    repeated: u64,
     apps: BTreeSet<&'static str>,
-    last_seq: Option<(u32, usize)>,
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Intervals {
-    pub count: usize,
-    pub median_ms: f64,
-    pub p95_ms: f64,
-    pub longest_ms: f64,
-    pub gap_end_ns: u64,
-}
-pub fn intervals(times: &mut [u64]) -> Intervals {
-    if times.len() < 2 {
-        return Intervals::default();
-    }
-    times.sort_unstable();
-    let mut gaps = times
-        .windows(2)
-        .map(|w| (w[1] - w[0], w[1]))
-        .collect::<Vec<_>>();
-    gaps.sort_unstable();
-    let n = gaps.len();
-    let median_ms = (gaps[(n - 1) / 2].0 as f64 + gaps[n / 2].0 as f64) / 2_000_000.;
-    Intervals {
-        count: n,
-        median_ms,
-        p95_ms: gaps[(n * 95).div_ceil(100) - 1].0 as f64 / 1e6,
-        longest_ms: gaps[n - 1].0 as f64 / 1e6,
-        gap_end_ns: gaps[n - 1].1,
-    }
 }
 #[derive(Clone, Debug, Default)]
 pub struct Sample {
@@ -123,14 +77,11 @@ pub struct Sample {
     pub dns_queries: u64,
     pub dns_responses: u64,
     pub dns_errors: u64,
-    pub rst: u64,
-    pub repeated: u64,
     pub vlan: BTreeSet<u16>,
     pub lldp: u64,
     flows: BTreeMap<FlowKey, Flow>,
     events: Vec<Record>,
     bindings: BTreeMap<(String, String), String>,
-    tl: BTreeMap<u64, [u64; 4]>,
 }
 impl Sample {
     pub(super) fn offline_rows(self, at: i64) -> Vec<Record> {
@@ -435,16 +386,6 @@ impl Sample {
                 return Ok(());
             }
         };
-        if let Some(t) = ts_ns
-            && self.tl.len() < 4096
-        {
-            let bucket = self.tl.entry(t / 1_000_000_000).or_default();
-            bucket[0] += 1;
-            bucket[1] += len;
-            if self.link == 1 && data[0] & 1 != 0 {
-                bucket[if data[..6] == [0xff; 6] { 2 } else { 3 }] += 1
-            }
-        }
         while matches!(ethertype, 0x8100 | 0x88a8 | 0x9100) {
             if frame.len() < 4 || tags.len() >= 4 {
                 self.invalid += 1;
@@ -514,12 +455,7 @@ impl Sample {
                     transport: ty,
                     tags,
                 };
-                let flow = self.flows.entry(key).or_default();
-                flow.count += 1;
-                flow.bytes += u64::from(original);
-                if let Some(t) = ts_ns {
-                    flow.times.push(t)
-                }
+                self.flows.entry(key).or_default();
                 return Ok(());
             }
             0x0800 | 0x86dd => {}
@@ -550,14 +486,8 @@ impl Sample {
                 return Ok(());
             }
         };
-        let mut rst = false;
-        let mut seq = None;
         let (transport, sport, dport, header) = match packet.transport {
             Some(TransportSlice::Tcp(t)) => {
-                rst = t.rst();
-                if !t.payload().is_empty() {
-                    seq = Some((t.sequence_number(), t.payload().len()))
-                }
                 ("TCP", t.source_port(), t.destination_port(), t.payload())
             }
             Some(TransportSlice::Udp(u)) => {
@@ -645,24 +575,8 @@ impl Sample {
             tags,
         };
         let flow = self.flows.entry(key).or_default();
-        flow.count += 1;
-        flow.bytes += u64::from(original);
-        if let Some(t) = ts_ns {
-            flow.times.push(t)
-        }
-        if rst {
-            flow.rst += 1;
-            self.rst += 1;
-        }
         if let Some(app) = application {
             flow.apps.insert(app);
-        }
-        if let Some(s) = seq {
-            if flow.last_seq == Some(s) {
-                flow.repeated += 1;
-                self.repeated += 1;
-            }
-            flow.last_seq = seq;
         }
         Ok(())
     }
@@ -674,7 +588,7 @@ fn identifier(s: &[u8]) -> String {
     let Ok(text) = std::str::from_utf8(s) else {
         return format!("id-{}", &hash(s)[..12]);
     };
-    if text.chars().any(|c| c.is_control()) || catalog::secret_value(text) {
+    if text.chars().any(|c| c.is_control()) || super::secret_value(text) {
         return format!("id-{}", &hash(s)[..12]);
     }
     clip(text.trim(), 96)
@@ -844,7 +758,7 @@ impl Analysis {
                 let entries: usize = result
                     .samples
                     .iter()
-                    .map(|s| s.events.len() + s.flows.len() + s.tl.len())
+                    .map(|s| s.events.len() + s.flows.len())
                     .sum();
                 ensure!(
                     entries <= 100_000,
@@ -1037,201 +951,4 @@ impl Analysis {
         }
         Ok(result)
     }
-    pub fn into_import(mut self, p: &Project, mut source: Source) -> Result<Import> {
-        source.complete = self.omitted == 0 && self.issues.is_empty();
-        source.issues.append(&mut self.issues);
-        source.count = self.samples.iter().map(|s| s.frames as usize).sum();
-        source.observed = self
-            .samples
-            .iter()
-            .map(Sample::end_ms)
-            .max()
-            .unwrap_or_default();
-        let multi = self.samples.len() > 1;
-        let mut records = Vec::new();
-        for mut s in self.samples {
-            let id = format!("{}/{}", s.section, s.interface);
-            let domain = if multi {
-                format!("{} • {id}", source.domain)
-            } else {
-                source.domain.clone()
-            };
-            let mut issue = vec![];
-            if s.short > 0 {
-                issue.push("Ucięte ramki")
-            }
-            if s.invalid > 0 {
-                issue.push("Niepełne lub błędne nagłówki")
-            }
-            if s.unsupported > 0 || !matches!(s.link, 1 | 101 | 228 | 229 | 113 | 276) {
-                issue.push("Nieobsługiwany typ łącza lub warstwy")
-            }
-            if s.undated > 0 || s.unit == 0 {
-                issue.push("Brak czasu części danych")
-            }
-            if s.dropped.is_some_and(|v| v > 0) {
-                issue.push("Odrzucenia rejestratora")
-            }
-            if s.frames == 0 {
-                issue.push("Pusta próbka")
-            }
-            let quality = if issue.is_empty() {
-                "Nagłówki odczytane. Ograniczony punkt obserwacji.".into()
-            } else {
-                source.complete = false;
-                source.issues.push(format!("{id} • {}", issue.join(", ")));
-                issue.join(", ")
-            };
-            let duration = s.end_ms().saturating_sub(s.start_ms());
-            let tags = s
-                .vlan
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; ");
-            let mut desc = fields([
-                ("name", &s.label),
-                ("quality", &quality),
-                ("interface_id", &id),
-                ("vlan", &tags),
-                ("scope", "Ruch widoczny dla tej karty"),
-                ("link_type", &s.link.to_string()),
-                ("ts_unit", &s.unit.to_string()),
-                ("ts_offset", &s.offset_s.to_string()),
-                ("snaplen", &s.snap.to_string()),
-                ("duration_ms", &duration.to_string()),
-                ("first", &s.start_ms().to_string()),
-                ("last", &s.end_ms().to_string()),
-                (
-                    "recorder_drops",
-                    &s.dropped.map(|v| v.to_string()).unwrap_or_default(),
-                ),
-            ]);
-            for (k, v) in [
-                ("count", s.frames),
-                ("volume", s.bytes),
-                ("captured", s.captured),
-                ("invalid", s.invalid),
-                ("short", s.short),
-                ("unsupported", s.unsupported),
-                ("undated", s.undated),
-                ("broadcast", s.broadcast),
-                ("multicast", s.multicast),
-                ("arp_query", s.requests),
-                ("arp_reply", s.replies),
-                ("ns", s.ns),
-                ("na", s.na),
-                ("dns_query", s.dns_queries),
-                ("dns_reply", s.dns_responses),
-                ("dns_error", s.dns_errors),
-                ("rst", s.rst),
-                ("repeat", s.repeated),
-                ("lldp", s.lldp),
-            ] {
-                desc.insert(k.into(), v.to_string());
-            }
-            let mut add = |mut r: Record| {
-                r.domain = domain.clone();
-                r.source = Some(source.id);
-                r.id = stable(source.id, &format!("pcap/{id}/{}", records.len()));
-                r.data.insert("interface_id".into(), id.clone());
-                r.data
-                    .insert("window".into(), format!("{}-{id}", source.id));
-                records.push(r);
-            };
-            for (i, timeline) in s.tl.iter().collect::<Vec<_>>().chunks(300).enumerate() {
-                let mut chunk = Record::new(
-                    "traffic_series",
-                    &domain,
-                    fields([
-                        ("series", &serde_json::to_string(timeline)?),
-                        ("page", &i.to_string()),
-                    ]),
-                );
-                chunk.at = s.start_ms();
-                add(chunk);
-            }
-            let mut r = Record::new("capture", &domain, desc);
-            r.at = s.end_ms();
-            add(r);
-            for event in s.events.drain(..) {
-                add(event)
-            }
-            let keys: BTreeMap<_, _> = s.flows.iter().map(|(k, f)| (k.clone(), f.count)).collect();
-            for (key, mut f) in s.flows {
-                let reverse = keys.get(&key.reverse()).copied().unwrap_or_default();
-                let gap = intervals(&mut f.times);
-                let start = f.times.first().map_or(0, |t| t / 1_000_000);
-                let end = f.times.last().map_or(0, |t| t / 1_000_000);
-                let apps = f.apps.into_iter().collect::<Vec<_>>().join(" / ");
-                let mut data = fields([
-                    ("from", &key.src),
-                    ("to", &key.dst),
-                    ("protocol", key.transport),
-                    ("application", &apps),
-                    ("vlan", &key.tags),
-                    ("direction", "A → B"),
-                    ("count", &f.count.to_string()),
-                    ("volume", &f.bytes.to_string()),
-                    ("first", &start.to_string()),
-                    ("last", &end.to_string()),
-                    ("reverse", &reverse.to_string()),
-                    ("rst", &f.rst.to_string()),
-                    ("repeat", &f.repeated.to_string()),
-                    ("intervals", &gap.count.to_string()),
-                ]);
-                if matches!(key.transport, "UDP" | "TCP") {
-                    data.insert("port_a".into(), key.sport.to_string());
-                    data.insert("port_b".into(), key.dport.to_string());
-                }
-                if gap.count > 0 {
-                    data.insert("median_ms".into(), format!("{:.6}", gap.median_ms));
-                    data.insert("p95_ms".into(), format!("{:.6}", gap.p95_ms));
-                    data.insert("gap_ms".into(), format!("{:.6}", gap.longest_ms));
-                    data.insert("gap_end".into(), (gap.gap_end_ns / 1_000_000).to_string());
-                }
-                if !apps.is_empty() {
-                    data.insert(
-                        "method".into(),
-                        "Nagłówek zgodny ze wzorcem. Nie potwierdza funkcji ani stanu usługi."
-                            .into(),
-                    );
-                }
-                let mut r = Record::new("flow", &domain, data);
-                r.at = end as i64;
-                add(r);
-            }
-        }
-        let mut out = Import::new(p, source);
-        out.preview.new.extend(records.iter().map(|r| r.id));
-        out.records = records;
-        Ok(out)
-    }
-}
-pub fn prepare(
-    p: &Project,
-    name: &str,
-    bytes: &[u8],
-    domain: &str,
-    selected: Option<&BTreeSet<(u32, u32)>>,
-    cancel: impl Fn() -> bool,
-) -> Result<Import> {
-    ensure!(
-        !domain.trim().is_empty() && bytes.len() as u64 <= super::MAX_FILE,
-        "Wymagana domena. Limit pliku wynosi 128 MiB."
-    );
-    let mut source = Source::new(
-        p.id,
-        domain,
-        &catalog::safe_text(name),
-        "PCAP / PCAPNG",
-        bytes,
-    );
-    if let Some(set) = selected {
-        source.id = stable(source.id, &format!("{set:?}"))
-    }
-    if p.data.sources.contains_key(&source.id) {
-        return Ok(Import::new(p, source));
-    }
-    Analysis::parse(bytes, selected, cancel)?.into_import(p, source)
 }

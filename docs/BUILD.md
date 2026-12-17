@@ -21,6 +21,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
+cargo machete
 cargo build --release --locked
 cargo clippy --workspace --all-targets --no-default-features --features dx12 -- -D warnings
 cargo test --workspace --locked --no-default-features --features dx12
@@ -31,7 +32,7 @@ cargo audit
 
 The application selects exactly one graphics backend. Cargo's default is glow. The alternative uses wgpu with DX12 and the Windows FXC compiler. Combining the features is rejected. The checks in `deny.toml` resolve the union of both Windows dependency graphs.
 
-The direct developer build uses a conventional Microsoft static runtime for testing. Do not copy that executable into a Portable package. The linker map of the comparison build contained Microsoft CRT objects. The dedicated script below builds the binary intended for distribution. It preserves Rust's MSVC target and unwind ABI, uses rust-lld and the C ABI for the C portions of ring and SQLite, embeds a Windows icon, manifest and version, and links specific MinGW-w64 runtime objects. See [runtime licensing](LICENCJE_PL.md). The source of the small ABI descriptor is `native/runtime.cpp`.
+The direct developer build uses a conventional Microsoft static runtime for testing. Do not copy that executable into a Portable package. The linker map of the comparison build contained Microsoft CRT objects. The dedicated script below builds the binary intended for distribution. It preserves Rust's MSVC target and unwind ABI, uses rust-lld and the C ABI for SQLite, embeds a Windows icon, manifest and version, and links specific MinGW-w64 runtime objects. See [runtime licensing](LICENCJE_PL.md). The source of the small ABI descriptor is `native/runtime.cpp`.
 
 ## Portable build
 
@@ -45,7 +46,7 @@ $gl
 $dx
 ```
 
-The script checks the archive, the extracted compiler files and the crates for the selected target. It builds with a lockfile, strips debug sections through [llvm-strip](https://llvm.org/docs/CommandGuide/llvm-strip.html), then verifies the PE headers, imports, ASLR, NX, runtime object list, execution level, DPI and local paths. The executable runs isolated thread, unwinding and UTF-16 path checks. Its embedded SBOM and text files must match the independent output in `Legal`. The build directory contains private compiler and linker logs with absolute paths. Only the files explicitly listed by the packaging process belong in the distribution.
+The script checks the archive, the extracted compiler files and the crates for the selected target. It builds with a lockfile, strips debug sections through [llvm-strip](https://llvm.org/docs/CommandGuide/llvm-strip.html), then verifies the PE headers, imports, ASLR, NX, runtime object list, execution level, DPI and local paths. The offline executable must have no direct imports of Winsock or IP Helper. The validator checks the named MinGW runtime components, ABI descriptor, stack probe and a single SQLite object. The executable runs isolated thread, unwinding and UTF-16 path checks. Its embedded SBOM and text files must match the independent output in `Legal`. The build directory contains private compiler and linker logs with absolute paths. Only the files explicitly listed by the packaging process belong in the distribution.
 
 The application depends on [Windows API sets](https://learn.microsoft.com/en-us/windows/win32/apiindex/windows-apisets) including `api-ms-win-crt-private-l1-1-0.dll` for functions used by the MSVC ABI. The UCRT is supplied by [supported Windows systems](https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment). The use of a private interface is a compatibility risk. Successful import resolution on one build of Windows is insufficient for release acceptance. Verify both clean Windows 10 and 11 targets including the graphics driver and actual dynamic library loads. Never copy libraries from the build machine to work around an import failure.
 
@@ -62,7 +63,7 @@ Check new license texts and native object sources before committing. A new expor
 
 ## Optional Authenticode
 
-Signing is an explicit build choice. Use a current-user certificate with a private key protected by the certificate store or hardware. Supply `-SigningThumbprint` and an organization-approved HTTPS `-TimestampServer` to `Build.ps1`. The thumbprint identifies the certificate. [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) signs and timestamps with SHA-256, then verifies the signature. That step requires an online authorized build environment for the timestamp. Never put a private key or a password in the tree. Perform every final check on the resulting signed binary if signing is used. Signing an already tested EXE changes its file hash. The current candidate is unsigned.
+Signing is an explicit build choice. Use a current-user certificate with a private key protected by the certificate store or hardware. Supply `-SigningThumbprint` and an organization-approved HTTPS `-TimestampServer` to `Build.ps1`. The thumbprint identifies the certificate. [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) signs and timestamps with SHA-256, then verifies the signature. That step requires an online authorized build environment for the timestamp. Never put a private key or a password in the tree. Perform every final check on the resulting signed binary if signing is used. Signing an already tested EXE changes its file hash. The current 2.0.0 offline candidate is unsigned and retains the Windows prerelease flag.
 
 ## Package the portable build
 

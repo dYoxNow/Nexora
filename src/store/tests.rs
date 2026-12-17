@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    domain as old,
-    storage::{self, Key, Purpose},
-};
+use crate::domain as old;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -265,55 +262,11 @@ fn future_version_and_unrelated_files_are_unchanged() -> Result<()> {
     Ok(())
 }
 
-fn legacy_project() -> old::Project {
-    let mut p = old::Project::new("Stary projekt", "Łódź", "TEST");
-    let mut src = old::Source::new(p.id, "A", "old.xml", "Nmap XML", b"old");
-    src.hosts.push(old::Host {
-        id: Uuid::new_v4(),
-        at: 123,
-        names: vec!["Host A".into()],
-        addresses: vec![("ipv4".into(), "192.0.2.7".into())],
-        ports: vec![old::Port {
-            protocol: "udp".into(),
-            number: 4599,
-            state: "open|filtered".into(),
-            ..Default::default()
-        }],
-        ..Default::default()
-    });
-    let id = src.hosts[0].id;
-    p.reg().attach_xml(src);
-    p.reg()
-        .assets
-        .get_mut(&id)
-        .unwrap()
-        .data
-        .insert("note".into(), "ważne".into());
-    let mut observed = old::Asset::new("A", "Host B", "test");
-    observed.lifecycle = "observed".into();
-    observed
-        .data
-        .insert("mac".into(), "00:11:22:33:44:55".into());
-    observed.data.insert("firmware".into(), "v2.1".into());
-    observed.data.insert("owner".into(), "EXCLUDED".into());
-    p.reg().assets.insert(observed.id, observed);
-    let extra = old::Asset::new("A", "EXCLUDED", "test");
-    p.reg().assets.insert(extra.id, extra);
-    let mut csv = old::Source::new(p.id, "A", "EXCLUDED", "CSV", b"table");
-    csv.hosts.push(old::Host {
-        id: Uuid::new_v4(),
-        ..Default::default()
-    });
-    p.reg().sources.insert(csv.id, csv);
-    p
-}
-
 #[test]
 fn legacy_action_imports_only_eligible_records_without_touching_original() -> Result<()> {
     let tmp = tempdir()?;
     let path = tmp.path().join("old.nexora");
-    let p = legacy_project();
-    storage::save(&path, &p, &Key::default(), None, Purpose::Project)?;
+    fs::write(&path, include_bytes!("../../fixtures/legacy/project.bin"))?;
     let mut target = Store::create(&tmp.path().join("new.nexora"), "A")?;
     for v in [0, 2] {
         if v == 2 {
@@ -364,17 +317,10 @@ fn legacy_action_imports_only_eligible_records_without_touching_original() -> Re
 fn inconsistent_legacy_project_cannot_produce_a_partial_import() -> Result<()> {
     let tmp = tempdir()?;
     let source = tmp.path().join("damaged.nexora");
-    let mut project = legacy_project();
-    project
-        .reg()
-        .sources
-        .values_mut()
-        .find(|s| s.kind == "Nmap XML")
-        .unwrap()
-        .hosts[0]
-        .ports[0]
-        .state = "unrecognized".into();
-    storage::save(&source, &project, &Key::default(), None, Purpose::Project)?;
+    fs::write(
+        &source,
+        include_bytes!("../../fixtures/legacy/inconsistent.bin"),
+    )?;
     let mut target = Store::create(&tmp.path().join("new.nexora"), "A")?;
     let error = target.import_legacy(&source).unwrap_err();
     assert!(error.to_string().contains("stanu portu"));
@@ -388,16 +334,30 @@ fn inconsistent_legacy_project_cannot_produce_a_partial_import() -> Result<()> {
 }
 
 #[test]
+fn damaged_legacy_manifest_and_item_never_commit_a_review() -> Result<()> {
+    let tmp = tempdir()?;
+    let path = tmp.path().join("damaged.nexora");
+    let mut target = Store::create(&tmp.path().join("new.nexora"), "B")?;
+    for sql in [
+        "UPDATE meta SET payload=zeroblob(length(payload))",
+        "UPDATE item SET body=zeroblob(length(body))",
+    ] {
+        fs::write(&path, include_bytes!("../../fixtures/legacy/project.bin"))?;
+        assert!(Connection::open(&path)?.execute(sql, [])? > 0);
+        let before = fs::read(&path)?;
+        assert!(target.import_legacy(&path).is_err());
+        assert_eq!(before, fs::read(&path)?);
+        assert!(target.scans()?.is_empty());
+        assert!(target.hosts()?.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn encrypted_legacy_has_only_a_message_and_cannot_be_imported() -> Result<()> {
     let tmp = tempdir()?;
     let path = tmp.path().join("locked.nexora");
-    storage::save(
-        &path,
-        &legacy_project(),
-        &Key::create("Łódź przykładowy klucz 456")?,
-        None,
-        Purpose::Project,
-    )?;
+    fs::write(&path, include_bytes!("../../fixtures/legacy/encrypted.bin"))?;
     let before = fs::read(&path)?;
     let mut target = Store::create(&tmp.path().join("new.nexora"), "B")?;
     for error in [

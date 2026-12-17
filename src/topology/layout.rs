@@ -1,31 +1,18 @@
 use super::*;
 use std::collections::{HashSet, VecDeque};
-use std::f32::consts::TAU;
 mod compact;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Layout {
-    Tree,
     #[default]
     Layered,
-    Radial,
-    Force,
     Manual,
 }
 impl Layout {
-    pub const ALL: [Layout; 5] = [
-        Self::Layered,
-        Self::Tree,
-        Self::Radial,
-        Self::Force,
-        Self::Manual,
-    ];
+    pub const ALL: [Layout; 2] = [Self::Layered, Self::Manual];
     pub fn title(self) -> &'static str {
         match self {
-            Self::Tree => "Drzewo",
             Self::Layered => "Warstwy",
-            Self::Radial => "Radialny",
-            Self::Force => "Siłowy",
             Self::Manual => "Ręczny",
         }
     }
@@ -209,36 +196,24 @@ pub fn positions(g: &Topology, layout: Layout, pins: &IdMap<[f32; 2]>) -> IdMap<
                     }
                 }
             }
-            if breadth.len() >= 42 && matches!(layout, Layout::Tree | Layout::Layered) {
-                groups.push(compact::tree(&breadth, children, layout));
-                continue;
-            }
-            if breadth.len() >= 42 && layout == Layout::Radial {
-                groups.push(compact::rings(&levels));
+            if breadth.len() >= 42 {
+                groups.push(compact::tree(&breadth, children));
                 continue;
             }
             let max_count = levels.iter().map(Vec::len).max().unwrap_or_default();
             let vertical = layout == Layout::Layered && max_count >= levels.len();
-            let mut ring = 0f32;
             let mut local = Vec::new();
             let mut col = 0f32;
-            for (depth, layer) in levels.iter().enumerate() {
+            for layer in &levels {
                 let count = layer.len();
                 let wrap = ((count as f32).sqrt() * if vertical { 1.8 } else { 1.12 })
                     .ceil()
                     .max(8.) as usize;
-                if depth > 0 {
-                    ring = (ring + 236.).max(count as f32 * 206. / TAU)
-                }
                 for (i, id) in layer.iter().enumerate() {
                     let lane = (i % wrap) as f32 - (wrap.min(count) - 1) as f32 / 2.;
                     let offset = (i / wrap) as f32;
                     let p = match layout {
                         Layout::Layered if vertical => [lane * 222., col + offset * 126.],
-                        Layout::Radial if count <= 240 => {
-                            let angle = TAU * (i as f32 / count as f32) - TAU / 4.;
-                            [angle.cos() * ring, angle.sin() * ring]
-                        }
                         Layout::Layered => [col + offset * 244., lane * 105.],
                         _ => [col + offset * 226., lane * 116.],
                     };
@@ -273,71 +248,8 @@ pub fn positions(g: &Topology, layout: Layout, pins: &IdMap<[f32; 2]>) -> IdMap<
             result.insert(id, xy);
         }
     }
-    if layout == Layout::Force {
-        relax(&mut result, g, pins)
-    }
     result
 }
-fn relax(p: &mut IdMap<[f32; 2]>, g: &Topology, pins: &IdMap<[f32; 2]>) {
-    let iterations = if p.len() > 1000 { 6 } else { 28 };
-    let mut forces = HashMap::with_capacity(p.len());
-    for iteration in 0..iterations {
-        forces.clear();
-        let mut bins: HashMap<_, Vec<_>> = HashMap::new();
-        for (&id, &pt) in p.iter() {
-            bins.entry(cell(pt)).or_default().push((id, pt));
-        }
-        for (&id, &[x, y]) in p.iter() {
-            let (cx, cy) = cell([x, y]);
-            let mut f = [0f32; 2];
-            for i in cx - 1..=cx + 1 {
-                for j in cy - 1..=cy + 1 {
-                    if let Some(bin) = bins.get(&(i, j)) {
-                        for &(other, [a, b]) in bin.iter().take(128) {
-                            if id == other {
-                                continue;
-                            }
-                            let dx = x - a;
-                            let dy = y - b;
-                            let d2 = (dx * dx + dy * dy).max(0.01);
-                            if d2 < 360. * 360. {
-                                let amount = (23500. / d2.sqrt() - 65.).max(0.) / d2.sqrt() * 0.32;
-                                f[0] += dx * amount;
-                                f[1] += dy * amount;
-                            }
-                        }
-                    }
-                }
-            }
-            forces.insert(id, f);
-        }
-        for l in &g.links {
-            let (Some([x, y]), Some([a, b])) = (p.get(&l.a), p.get(&l.b)) else {
-                continue;
-            };
-            let dx = x - a;
-            let dy = y - b;
-            let d = dx.hypot(dy).max(0.1);
-            let f = 0.052 * (d - 230.) / d;
-            for (id, sign) in [(l.a, -1.), (l.b, 1.)] {
-                if let Some(v) = forces.get_mut(&id) {
-                    v[0] += sign * dx * f;
-                    v[1] += sign * dy * f;
-                }
-            }
-        }
-        let limit = 32. * (1. - iteration as f32 / iterations as f32);
-        for (id, pt) in p.iter_mut() {
-            if !pins.contains_key(id) {
-                let f = forces[id];
-                for i in 0..2 {
-                    pt[i] += f[i].clamp(-limit, limit)
-                }
-            }
-        }
-    }
-}
-
 // Keep disconnected components apart and fill shelves deterministically. Each
 // component has its own bounds and padding, also when a domain has no edges.
 struct Block {

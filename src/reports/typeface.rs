@@ -1,14 +1,21 @@
 //! Only bundled Lato and Unifont faces are accepted. Use the same character map,
-//! advances and outline coordinates for print metrics, PDF and the raster view.
+//! advances for PDF. Tests rasterize glyphs to verify the embedded fonts.
 use super::{BOLD, REGULAR};
+#[cfg(test)]
 use ab_glyph_rasterizer::{Rasterizer, point};
-use skrifa::{DrawMemory, Font, GlyphId, ScalerFont, font::glyph::outline::PathElement};
-use std::sync::{LazyLock, OnceLock};
+#[cfg(test)]
+use skrifa::{DrawMemory, font::glyph::outline::PathElement};
+use skrifa::{Font, GlyphId, ScalerFont};
+use std::sync::LazyLock;
+#[cfg(test)]
+use std::sync::OnceLock;
 
+#[cfg(test)]
 struct Outline {
     path: Vec<PathElement>,
     bounds: [f32; 4],
 }
+#[cfg(test)]
 impl Outline {
     fn collect(scaler: &ScalerFont, id: GlyphId) -> Option<Self> {
         use PathElement::*;
@@ -54,6 +61,7 @@ pub(super) struct Face {
     scaler: ScalerFont,
     latin: Vec<u16>,
     widths: Vec<f32>,
+    #[cfg(test)]
     outlines: Vec<OnceLock<Option<Outline>>>,
     pub units: f32,
     pub cap: f32,
@@ -89,6 +97,7 @@ impl Face {
             scaler,
             latin,
             widths,
+            #[cfg(test)]
             outlines: (0..count).map(|_| OnceLock::new()).collect(),
             units,
             cap,
@@ -114,6 +123,7 @@ impl Face {
     pub fn advance(&self, id: u16) -> f32 {
         self.widths[id as usize] / self.units
     }
+    #[cfg(test)]
     pub fn draw(
         &self,
         raster: &mut Rasterizer,

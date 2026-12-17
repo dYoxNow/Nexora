@@ -26,19 +26,27 @@ pub fn bounded_read(path: &Path, max: u64) -> Result<Vec<u8>> {
     );
     Ok(bytes)
 }
-pub fn stabilized(path: &Path) -> Result<Vec<u8>> {
-    let meta = path.metadata()?;
-    let start = meta.modified()?;
-    std::thread::sleep(std::time::Duration::from_millis(450));
-    let bytes = bounded_read(path, MAX_FILE)?;
-    ensure!(
-        meta.len() == bytes.len() as u64 && path.metadata()?.modified()? == start,
-        "Plik jest jeszcze zapisywany. Ponów po zakończeniu zapisu."
-    );
-    Ok(bytes)
-}
-
 pub mod capture;
-pub mod config;
 pub mod feed;
 pub mod tables;
+use regex::Regex;
+use std::sync::LazyLock;
+static SECRET_FIELD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:^|[\s._/-])(?:passwords?|passwd|passw|pwd|has[łl][oa]|passphrase|pin[12]?|puk[12]?|private[-_ ]?key|pre[-_ ]?shared[-_ ]?key|secret|psk|token|access[-_ ]?token|community|api[-_ ]?key|auth[-_ ]?key|credentials?|bearer|cookie)(?:$|[\s._/-])").unwrap()
+});
+static SECRET_VALUE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)(?:-----BEGIN [^\n]{0,40}PRIVATE KEY|://[^/\s:]+:[^/@\s]+@|(?:bearer|authorization:\s*basic)\s+\S+|(?:password|passwd|passphrase|has[łl]o|p[ui][nk][12]?|pwd|secret|psk|token|api[-_ ]?key|private[-_ ]?key|community|signature|x-amz-credential|sig)["']?\s*[:=]\s*["']?[^;\s,'"]+|(?:^|\s)eyJ[\w\-]{8,}\.[\w\-]{8,}\.)"#).unwrap()
+});
+pub fn secret_key(s: &str) -> bool {
+    SECRET_FIELD.is_match(s)
+}
+pub fn secret_value(s: &str) -> bool {
+    SECRET_VALUE.is_match(s)
+}
+pub fn safe_key(k: &str) -> bool {
+    !k.trim().is_empty()
+        && k.len() <= 192
+        && !k.chars().any(|c| c.is_control())
+        && !secret_key(k)
+        && !k.trim_start().starts_with(['=', '+', '-', '@', '\''])
+}

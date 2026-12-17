@@ -1,5 +1,5 @@
 //! Synthetic offline capture files only. No sockets, privileges, or packet transmission.
-use nexora::{domain::*, sources::capture::*, storage::exchange::Resolution, topology};
+use nexora::sources::capture::*;
 use std::collections::BTreeSet;
 fn ethernet(kind: u16, body: &[u8]) -> Vec<u8> {
     let mut f = vec![255; 6];
@@ -261,29 +261,9 @@ fn separation_and_time() {
     assert_eq!(s[2].start_ms(), 12500);
     assert_eq!(s[2].lldp, 1);
     assert_eq!(s[2].short, 1);
-    let p = Project::new("Test", "Site", "Ops");
-    let a = prepare(
-        &p,
-        "x.pcapng",
-        &bytes,
-        "A",
-        Some(&BTreeSet::from([(2, 0)])),
-        || false,
-    )
-    .unwrap();
-    let p = a.apply(&p, Resolution::Keep).unwrap();
-    let txt = serde_json::to_string(&p).unwrap();
-    assert!(
-        !txt.contains("192.0.2.7")
-            && !txt.contains("canary-dns")
-            && !txt.contains("02:00:00:00:00:FA")
-    );
-    assert_eq!(p.data.rows("capture").count(), 1);
-    assert!(
-        p.data
-            .rows("lldp")
-            .any(|r| r.get("port_b") == "P7" && r.get("vlan") == "25")
-    );
+    let selected = Analysis::parse(&bytes[..], Some(&BTreeSet::from([(2, 0)])), || false).unwrap();
+    assert_eq!(selected.samples.len(), 1);
+    assert_eq!(selected.samples[0].lldp, 1);
 }
 #[test]
 fn metadata_only() {
@@ -305,55 +285,14 @@ fn metadata_only() {
         .remove(0);
     assert_eq!((s.requests, s.replies, s.ns, s.na), (1, 1, 0, 1));
     assert_eq!(s.vlan, BTreeSet::from([25]));
-    assert_eq!(
-        (
-            s.frames,
-            s.dns_queries,
-            s.dns_responses,
-            s.dns_errors,
-            s.repeated,
-            s.rst
-        ),
-        (9, 1, 1, 1, 1, 1)
-    );
-    assert_eq!(s.flow_count(), 4);
-    let p = Project::new("Test", "Site", "Ops");
-    let a = prepare(&p, "x.pcap", &bytes, "A", None, || false).unwrap();
-    let p = a.apply(&p, Resolution::Keep).unwrap();
-    let txt = serde_json::to_string(&p).unwrap();
-    assert!(!txt.contains("canary") && !txt.contains("PASSWORD"));
-    assert_eq!(p.data.rows("arp").count(), 3);
-    assert_eq!(
-        p.data
-            .rows("flow")
-            .find(|r| r.get("protocol") == "TCP")
-            .unwrap()
-            .get("application"),
-        ""
-    );
-    assert!(p.data.rows("flow").any(|r| r.get("application") == "DNS"));
-    assert!(
-        p.data
-            .rows("flow")
-            .any(|r| r.get("protocol") == "IEC 61850 GOOSE")
-    );
-    let graph = topology::derive(p.id, &p.data, &Local::default(), 1_700_000_008_000);
-    assert!(graph.links.iter().all(|l| !l.is_cable()));
-    if let Some(dir) = std::env::var_os("OT_VALIDATION") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("metadata.pcap"), bytes).unwrap();
-        std::fs::write(dir.join("sections.pcapng"), ng()).unwrap();
-    }
+    let scan =
+        nexora::sources::offline::parse("lab.pcap", &bytes, "arp", &Default::default()).unwrap();
+    let txt = serde_json::to_string(&scan).unwrap();
+    assert!(!txt.contains("canary-dns") && !txt.contains("canary-payload"));
+    assert!(txt.contains("IEC 61850 GOOSE") && txt.contains("192.0.2.7"));
 }
 #[test]
-fn intervals_and_invalid_data() {
-    let v = intervals(&mut [5_000_000, 1_000_000, 2_000_000, 10_000_000, 7_000_000]);
-    assert_eq!(
-        (v.count, v.median_ms, v.p95_ms, v.longest_ms),
-        (4, 2.5, 3., 3.)
-    );
-    assert_eq!(intervals(&mut [0]).count, 0);
+fn invalid_data() {
     let a = Ng(false);
     let bytes = [
         a.header(),
@@ -385,7 +324,6 @@ fn intervals_and_invalid_data() {
 
 #[test]
 fn assigned_capture_obeys_selected_descriptors() {
-    use nexora::sources::feed::{self, Mapping};
     let bytes = ng();
     let dir = Analysis::directory(&bytes[..], || false).unwrap();
     assert_eq!(
@@ -398,28 +336,4 @@ fn assigned_capture_obeys_selected_descriptors() {
         })
         .is_err()
     );
-    let p = Project::new("A", "Test", "O&M");
-    let mut m = Mapping::new("auto", "D");
-    m.interfaces.push(dir[2].0.clone());
-    let prepared = feed::prepare(&p, "a.pcapng", &bytes, &m, || false).unwrap();
-    let next = prepared.apply(&p, Resolution::Keep).unwrap();
-    assert_eq!(next.data.rows("capture").count(), 1);
-    assert_eq!(
-        next.data
-            .rows("capture")
-            .next()
-            .unwrap()
-            .get("interface_id"),
-        "2/0"
-    );
-    assert_eq!(next.data.rows("arp").count(), 0);
-    assert_eq!(next.data.rows("lldp").count(), 1);
-    assert!(
-        feed::prepare(&next, "a.pcapng", &bytes, &m, || false)
-            .unwrap()
-            .preview
-            .duplicate
-    );
-    m.interfaces[0].label = "Changed".into();
-    assert!(feed::prepare(&next, "a.pcapng", &bytes, &m, || false).is_err());
 }

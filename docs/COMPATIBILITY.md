@@ -1,5 +1,7 @@
 # Windows x64 · zakres weryfikacji
 
+> Dokument dotyczy archiwalnej wersji 1.x. Bieżące działanie opisuje [instrukcja 2.0](INSTRUKCJA_PL.md).
+
 16 grudnia 2026 · 1.0.0-rc.1 · D3D12 · SHA-256 `d16d62dc779d33f64acbc3877246dc102c3e7c37cdd6b1accd33190c06f06075`
 
 Wykonano testy procesu na używanym Windows 11 Pro x64 10.0.26300.9974, na uprawnieniach zwykłego użytkownika. Do [budowania](BUILD.md) i walidacji na tym komputerze przygotowano narzędzia deweloperskie. Wymagania uruchomienia na czystych Windows 10 i 11 mają status **BLOCKED**.
