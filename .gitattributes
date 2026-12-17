@@ -1,8 +1,8 @@
 * text=auto eol=lf
 *.ttf binary
-assets/JetBrainsMono-OFL.txt -text -whitespace
+assets/jetbrainsmono-ofl.txt -text -whitespace
 assets/oui.bin binary
-assets/Unifont-OFL-1.1.txt -text
+assets/unifont-ofl-1.1.txt -text
 native/app.manifest -text
 *.png binary
 *.jpg binary
@@ -14,6 +14,4 @@ native/app.manifest -text
 *.zlib binary
 *.zip binary
 licensing/upstream/** -text
-docs/SPEC_PL.md -text
-docs/SPEC_V2_PL.md -text
 fixtures/** -text

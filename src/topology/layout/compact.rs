@@ -1,5 +1,3 @@
-//! Pack a large breadth-first forest without mixing up siblings from different
-//! branches. These indices are local to placement and never become evidence.
 use super::{Block, Id};
 #[derive(Clone, Copy, Default)]
 struct Tile {
@@ -57,12 +55,9 @@ fn assign(ids: &mut [usize], tiles: &mut [Tile], goal: f64, rows: &mut Vec<Shelf
             ..Default::default()
         };
     }
-    // Equal-height siblings keep their input order, sorted by location/name.
     ids.sort_by_key(|i| std::cmp::Reverse((tiles[*i].h, tiles[*i].w)));
     let split = ids.partition_point(|&i| tiles[i].w > 1 || tiles[i].h > 1);
     let (branches, leaves) = ids.split_at(split);
-    // Keep direct endpoints in one band around the parent instead of
-    // scattering them in empty slots on the far side of deeper subtrees.
     let count = leaves.len();
     let columns = (((count as f64 * goal).sqrt().ceil() as usize).min(count)).max(1);
     let depth = count.div_ceil(columns);
@@ -81,7 +76,6 @@ fn assign(ids: &mut [usize], tiles: &mut [Tile], goal: f64, rows: &mut Vec<Shelf
     let ideal = (area as f64 * goal).sqrt();
     let mut limit = max_w;
     let mut best = f64::INFINITY;
-    // A small fixed search balances empty slots, long links and aspect ratio.
     if !branches.is_empty() {
         for factor in [0.65, 0.82, 1., 1.15, 1.30, 1.6, 2., 2.6] {
             let trial = ((factor * ideal).round() as usize).max(max_w);
@@ -146,8 +140,6 @@ pub(super) fn tree(order: &[Id], mut children: Vec<Vec<usize>>) -> Block {
     }
     let root = tiles[0];
     let mut positions = Vec::with_capacity(order.len());
-    // Deep chains should not become an off-screen column millions of points tall.
-    // Preserve adjacency in a meander without recursion, including long chains.
     if root.h > root.w * 12 || root.w * root.h > order.len() * 8 {
         let width = (1.34 * order.len() as f32).sqrt().ceil() as usize;
         let mut stack = vec![0];

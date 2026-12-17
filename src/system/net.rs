@@ -29,7 +29,6 @@ fn text(p: *const u16) -> String {
         return String::new();
     }
     let mut n = 0;
-    // SAFETY: IP Helper strings are NUL-terminated; the scan is bounded.
     unsafe {
         while n < 512 && *p.add(n) != 0 {
             n += 1;
@@ -43,7 +42,6 @@ fn socket_ip(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
         return None;
     }
     let size = a.iSockaddrLength as usize;
-    // SAFETY: the family and length are checked before the matching read.
     unsafe {
         match (*a.lpSockaddr).sa_family {
             AF_INET if size >= size_of::<SOCKADDR_IN>() => {
@@ -62,7 +60,6 @@ fn socket_ip(a: &SOCKET_ADDRESS) -> Option<IpAddr> {
 }
 
 fn inet_ip(a: &SOCKADDR_INET) -> Option<IpAddr> {
-    // SAFETY: the family tag selects the union member.
     unsafe {
         match a.si_family {
             AF_INET => Some(IpAddr::V4(Ipv4Addr::from(
@@ -113,7 +110,6 @@ pub fn cards() -> Result<Vec<Adapter>> {
         ensure!(size <= 32 * 1024 * 1024, "Za duża lista kart sieciowych.");
         let mut arena = vec![0u64; (size as usize).div_ceil(8)];
         let head = arena.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
-        // SAFETY: the aligned arena stays alive for the whole traversal.
         let rc = unsafe {
             GetAdaptersAddresses(u32::from(AF_UNSPEC), flags, ptr::null(), head, &mut size)
         };
@@ -126,11 +122,9 @@ pub fn cards() -> Result<Vec<Adapter>> {
         ensure!(rc == 0, "Nie odczytano kart sieciowych (kod Windows {rc}).");
         let mut out = Vec::new();
         let mut cursor = head.cast_const();
-        // SAFETY: linked list owned by the arena above.
         while let Some(row) = unsafe { cursor.as_ref() } {
             cursor = row.Next;
             let mut g = GUID::default();
-            // SAFETY: plain value conversion.
             if unsafe { ConvertInterfaceLuidToGuid(&row.Luid, &mut g) } != 0 {
                 continue;
             }
@@ -140,9 +134,7 @@ pub fn cards() -> Result<Vec<Adapter>> {
             let len = (row.PhysicalAddressLength as usize).min(8);
             let mut card = Adapter {
                 guid: guid(&g),
-                // SAFETY: Value is the integral form of NET_LUID.
                 luid: unsafe { row.Luid.Value },
-                // SAFETY: the union holds the IPv4 interface index.
                 index: unsafe { row.Anonymous1.Anonymous.IfIndex },
                 v6_index: row.Ipv6IfIndex,
                 physical: matches!(kind, "Ethernet" | "Wi-Fi" | "Komórkowa"),
@@ -164,7 +156,6 @@ pub fn cards() -> Result<Vec<Adapter>> {
                 ..Default::default()
             };
             let mut p = row.FirstUnicastAddress.cast_const();
-            // SAFETY: lists owned by the arena.
             while let Some(a) = unsafe { p.as_ref() } {
                 if let Some(ip) = socket_ip(&a.Address) {
                     card.ips.push(format!("{ip}/{}", a.OnLinkPrefixLength));
@@ -204,7 +195,6 @@ pub fn cards() -> Result<Vec<Adapter>> {
 
 pub fn neighbors(luid: u64) -> Result<Vec<(IpAddr, Option<[u8; 6]>)>> {
     let mut table: *mut MIB_IPNET_TABLE2 = ptr::null_mut();
-    // SAFETY: the table is copied and freed before returning.
     unsafe {
         let rc = GetIpNetTable2(AF_UNSPEC, &mut table);
         ensure!(

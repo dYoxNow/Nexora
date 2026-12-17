@@ -1,4 +1,3 @@
-//! One set of rows for the PDF, spreadsheet and JSON views of a review.
 use super::{
     Page, Paper,
     pages::{fit, wrap},
@@ -43,7 +42,6 @@ pub struct Report {
     pub adapter: String,
     pub ranges: String,
     pub profile: String,
-    pub demo: bool,
     pub sections: Vec<Section>,
 }
 
@@ -139,13 +137,7 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
     rows
 }
 pub fn csv_hosts(r: &Review, filter: &BTreeSet<Uuid>) -> Result<Vec<u8>> {
-    let mut table = host_table(r, Some(filter));
-    if r.scan.is_demo() {
-        table.columns.insert(0, "Źródło".into());
-        for row in &mut table.rows {
-            row.insert(0, "DEMO".into());
-        }
-    }
+    let table = host_table(r, Some(filter));
     encode(std::iter::once(table.columns).chain(table.rows))
 }
 
@@ -159,7 +151,6 @@ impl Report {
             adapter: s.iface_name.clone(),
             ranges: s.ranges.join(", "),
             profile: s.profile.clone(),
-            demo: s.is_demo(),
             sections: vec![],
         }
     }
@@ -207,9 +198,6 @@ impl Report {
         }
         let mut limits = Section::new("Ograniczenia", &["Pochodzenie i zakres danych"]);
         limits.push([match r.scan.status {
-            ScanStatus::Complete if doc.demo => {
-                "DEMO · dane przykładowe. Nie wykonano pomiaru sieci."
-            }
             ScanStatus::Complete => "Wyniki odnoszą się do zakresu i czasu przeglądu.",
             ScanStatus::Import => {
                 "Import offline. Brak wpisu w pliku nie potwierdza nieobecności hosta."
@@ -231,7 +219,7 @@ impl Report {
             anyhow::bail!("Raport zmian wymaga dwóch przeglądów.")
         };
         ensure!(
-            old.scan.id != r.scan.id && old.scan.is_demo() == r.scan.is_demo(),
+            old.scan.id != r.scan.id,
             "Wybierz dwa różne przeglądy tego samego obiektu."
         );
         let mut report = Self::new("Zmiany od poprzedniego przeglądu", site, operator, &r.scan);
@@ -260,14 +248,7 @@ impl Report {
         Ok(serde_json::to_vec_pretty(self)?)
     }
     pub fn csv(&self) -> Result<Vec<u8>> {
-        let mut rows = vec![vec![
-            self.title.clone(),
-            if self.demo {
-                "DEMO".into()
-            } else {
-                String::new()
-            },
-        ]];
+        let mut rows = vec![vec![self.title.clone(), String::new()]];
         rows.extend(self.meta().map(|(k, v)| vec![k.into(), v.into()]));
         for section in &self.sections {
             rows.push(vec![section.title.clone()]);
@@ -333,11 +314,7 @@ impl Report {
     fn sheet(&self, title: &str) -> Page {
         let mut page = Page::blank(Paper::Landscape, title);
         page.rect([0., 0.], [page.width, 6.], ACCENT);
-        let badge = if self.demo {
-            "NEXORA   /   DEMO   /   DANE PRZYKŁADOWE"
-        } else {
-            "NEXORA   /   PRZEGLĄDY"
-        };
+        let badge = "NEXORA   /   PRZEGLĄDY";
         page.text([32., 32.], 9., true, ACCENT, badge);
         page.text(
             [410., 32.],
@@ -457,8 +434,6 @@ impl Report {
                 let count = lines.iter().map(Vec::len).max().unwrap_or_default().max(1);
                 let height = count as f32 * LINE;
                 for line in 0..count {
-                    // Keep a row together if it fits on a fresh page. Only
-                    // taller rows can continue underneath a repeated header.
                     let needed = if line == 0 && height <= BOTTOM - TOP {
                         height
                     } else {
@@ -505,7 +480,7 @@ impl Report {
 mod tests {
     use super::*;
     use crate::scan::{Fixture, ScanEvent, replay};
-    fn demo(f: Fixture) -> Result<Review> {
+    fn sample(f: Fixture) -> Result<Review> {
         let mut rows = vec![];
         let mut services = vec![];
         let mut links = vec![];
@@ -524,11 +499,11 @@ mod tests {
                 }
             }
         }
-        anyhow::bail!("Brak wyników DEMO.")
+        anyhow::bail!("Brak wyników testowych.")
     }
     #[test]
     fn wrapped_host_stays_together_at_the_last_line_of_a_page() -> Result<()> {
-        let mut report = Report::network("Łódź", "", &demo(Fixture::First)?);
+        let mut report = Report::network("Łódź", "", &sample(Fixture::First)?);
         for (before, expected) in [(24, 1), (25, 2)] {
             let mut table = Section::new("Usługi", &["Host"]);
             for i in 0..before {
@@ -545,9 +520,9 @@ mod tests {
     }
 
     #[test]
-    fn both_demo_reviews_and_their_changes_share_exports() -> Result<()> {
-        let mut a = demo(Fixture::First)?;
-        let b = demo(Fixture::Second)?;
+    fn both_sample_reviews_and_their_changes_share_exports() -> Result<()> {
+        let mut a = sample(Fixture::First)?;
+        let b = sample(Fixture::Second)?;
         assert!(Report::changes("", "", None, &a).is_err());
         let delta = diff(&a, &b);
         assert_eq!(
@@ -560,7 +535,7 @@ mod tests {
             Report::changes("Łódź", "Anna", Some(&a), &b)?,
         ] {
             let pages = doc.pages()?;
-            assert!(pages.iter().all(|p| p.contains("DEMO")));
+            assert!(pages.iter().all(|p| p.contains("PRZEGLĄDY")));
             let pdf = doc.pdf()?;
             assert!(pdf.starts_with(b"%PDF-1.7") && pdf.ends_with(b"%%EOF\n"));
             let json: serde_json::Value = serde_json::from_slice(&doc.json()?)?;
@@ -570,7 +545,7 @@ mod tests {
         a.hosts[0].label = " =1+1".into();
         let data = csv_hosts(&a, &[a.hosts[0].id].into())?;
         let text = String::from_utf8(data)?;
-        assert!(text.starts_with("\u{feff}Źródło;IP;MAC;Nazwa;"));
+        assert!(text.starts_with("\u{feff}IP;MAC;Nazwa;"));
         assert!(text.contains("' =1+1"));
         assert_eq!(text.lines().count(), 2);
         Ok(())

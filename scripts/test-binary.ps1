@@ -10,8 +10,8 @@ param(
     [string]$ExpectedSha256
 )
 $ErrorActionPreference='Stop'
-. "$PSScriptRoot/Resolve-Packages.ps1"
-. "$PSScriptRoot/Invoke-Nexora.ps1"
+. "$PSScriptRoot/resolve-packages.ps1"
+. "$PSScriptRoot/invoke-nexora.ps1"
 $file=Get-Item -LiteralPath $Exe
 $hash=Get-Sha256File $file.FullName
 if($ExpectedSha256 -and $hash -ne $ExpectedSha256){throw 'Executable digest mismatch'}
@@ -46,8 +46,7 @@ foreach($dll in 'kernel32.dll','user32.dll','api-ms-win-crt-private-l1-1-0.dll',
     if($dll -notin $imports){throw "Missing expected DLL $dll"}
 }
 $info=$file.VersionInfo
-if($info.ProductName -ne 'Nexora' -or ($info.FileVersion -notmatch '^\d+\.\d+\.\d+(-rc\.\d+)?$') -or !$info.IsPreRelease){throw 'Unrecognised candidate file version'}
-# Check for build and local account paths as both UTF-8/ASCII and UTF-16LE.
+if($info.ProductName -ne 'Nexora' -or ($info.FileVersion -notmatch '^\d+\.\d+\.\d+(-rc\.\d+)?$') -or $info.IsPreRelease){throw 'Unrecognised release file version'}
 $bytes=[IO.File]::ReadAllBytes($file.FullName)
 $text=[Text.Encoding]::Latin1.GetString($bytes)
 foreach($dir in @($env:USERPROFILE,$env:CARGO_HOME,$env:RUSTUP_HOME,$env:CARGO_TARGET_DIR,$LlvmRoot,$PWD.Path)){
@@ -86,7 +85,6 @@ foreach($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $LinkMap))){
         throw "Unexpected native object $name"
     }
 }
-# The map lists symbols. The crtbegin and crtend boundary objects carry no named symbols.
 foreach($part in $reviewed) {
     if($part -cnotin @('crtbegin','crtend') -and !$parts.Contains($part)){throw "Missing runtime object $part"}
 }

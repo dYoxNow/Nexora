@@ -3,7 +3,7 @@ use std::io::{Cursor, Write};
 
 #[test]
 fn operator_guide_csv_imports_two_hosts_without_claiming_coverage() -> anyhow::Result<()> {
-    let csv = include_str!("../docs/INSTRUKCJA_PL.md")
+    let csv = include_str!("../docs/instrukcja.md")
         .split_once("```csv")
         .unwrap()
         .1

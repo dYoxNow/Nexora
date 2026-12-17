@@ -1,5 +1,4 @@
 #requires -Version 7.4
-# Generate the embedded set and the matching external notices. Run at workspace root.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('glow','dx12')][string]$Backend,
@@ -8,7 +7,7 @@ param(
     [string]$Output
 )
 $ErrorActionPreference='Stop'
-. "$PSScriptRoot/Resolve-Packages.ps1"
+. "$PSScriptRoot/resolve-packages.ps1"
 $target='x86_64-pc-windows-msvc'
 $utf8=[Text.UTF8Encoding]::new($false,$true)
 $lf=[string][char]10
@@ -109,31 +108,29 @@ foreach($key in (Get-OrderedStrings @($data.Packages.Keys))){
 }
 
 $fontBase='https://raw.githubusercontent.com/google/fonts/15e8fc68b03a0214ace8b52ca0153e1b597345ec/ofl/lato'
-if((Get-Sha256File 'assets/OFL.txt') -ne '74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e'){throw 'Verify Lato license'}
-$fontText=Add-Text 'OFL.txt' (Read-Plain 'assets/OFL.txt') "$fontBase/OFL.txt"
+if((Get-Sha256File 'assets/ofl.txt') -ne '74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e'){throw 'Verify Lato license'}
+$fontText=Add-Text 'ofl.txt' (Read-Plain 'assets/ofl.txt') "$fontBase/OFL.txt"
 $fonts=[ordered]@{
     'Lato-Bold'='8a0aace75d33794eece4b28187bfc1df0bbd2888b5d8a56e01788c8d65d16be1'
     'Lato-Regular'='d636e4683231f931eda222d588e944d082bfd3bdba02f928bee461c0f185b251'
 }
 foreach($name in $fonts.Keys) {
-    if((Get-Sha256File "assets/$name.ttf") -ne $fonts[$name]){throw "Modified font $name"}
-    Add-Entry $name '2.015' 'resource' 'OFL-1.1' "$fontBase/$name.ttf" $fonts[$name] "$name.ttf" @($fontText) 'Original, unmodified font'
+    if((Get-Sha256File "assets/$($name.ToLowerInvariant()).ttf") -ne $fonts[$name]){throw "Modified font $name"}
+    Add-Entry $name '2.015' 'resource' 'OFL-1.1' "$fontBase/$name.ttf" $fonts[$name] "$($name.ToLowerInvariant()).ttf" @($fontText) 'Original, unmodified font'
 }
-# The original TrueType file is stored compressed, without glyph substitution,
-# subsetting or modification. The SBOM identifies the uncompressed work.
 $mono='https://raw.githubusercontent.com/JetBrains/JetBrainsMono/v2.304'
 $monoHash='a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f'
-if ((Get-Sha256File 'assets/JetBrainsMono-Regular.ttf') -ne $monoHash -or
-    (Get-Sha256File 'assets/JetBrainsMono-OFL.txt') -ne '30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad') {throw 'Verify JetBrains Mono font and license'}
-$monoText=Add-Text 'JetBrainsMono-OFL.txt' (Read-Plain 'assets/JetBrainsMono-OFL.txt') "$mono/OFL.txt"
-Add-Entry 'JetBrainsMono-Regular' '2.304' 'resource' 'OFL-1.1' "$mono/fonts/ttf/JetBrainsMono-Regular.ttf" $monoHash 'JetBrainsMono-Regular.ttf' @($monoText) 'Original, unmodified font'
+if ((Get-Sha256File 'assets/jetbrainsmono-regular.ttf') -ne $monoHash -or
+    (Get-Sha256File 'assets/jetbrainsmono-ofl.txt') -ne '30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad') {throw 'Verify JetBrains Mono font and license'}
+$monoText=Add-Text 'jetbrainsmono-ofl.txt' (Read-Plain 'assets/jetbrainsmono-ofl.txt') "$mono/OFL.txt"
+Add-Entry 'JetBrainsMono-Regular' '2.304' 'resource' 'OFL-1.1' "$mono/fonts/ttf/JetBrainsMono-Regular.ttf" $monoHash 'jetbrainsmono-regular.ttf' @($monoText) 'Original, unmodified font'
 $assignments='https://deb.debian.org/debian/pool/main/i/ieee-data/ieee-data_20260625.tar.xz'
 $notice=Add-Text 'IEEE-assignments.txt' "Public IEEE Registration Authority listings for MA-L, MA-M and MA-S. The redistribution notice in ieee-data, debian/copyright, records that IEEE does not restrict distribution of the public listing. IEEE recommends regular updates from the original registry. Only assignment prefixes and organization names are included." $assignments
-Add-Entry 'IEEE-RA' '20260625' 'resource' 'LicenseRef-IEEE-Public-Listing' $assignments (Get-Sha256File 'assets/oui.bin') 'oui.bin' @($notice) 'Generated offline with Build-Oui.ps1 from ieee-data 20260625'
+Add-Entry 'IEEE-RA' '20260625' 'resource' 'LicenseRef-IEEE-Public-Listing' $assignments (Get-Sha256File 'assets/oui.bin') 'oui.bin' @($notice) 'Generated offline with build-oui.ps1 from ieee-data 20260625'
 $unifont='unifont-15.0.06.ttf.zlib'
 $original='9282b6eff54eeca2e7f58c9a40a91049bd219f3e6a45fbee8eba013379b9af3a'
 if((Get-Sha256File "assets/$unifont") -ne '135af96ac5d9892cd3ec94dd7bbfa61a88fbd02e4587f81b7a4e4f2d339b81d9' -or
-   (Get-Sha256File 'assets/Unifont-OFL-1.1.txt') -ne '869692af094c57fb7258c57fe26820c759319603321d0ffeb278de3651763ded'){throw 'Verify Unifont resource and license'}
+   (Get-Sha256File 'assets/unifont-ofl-1.1.txt') -ne '869692af094c57fb7258c57fe26820c759319603321d0ffeb278de3651763ded'){throw 'Verify Unifont resource and license'}
 $stream=[IO.File]::OpenRead((Resolve-Path -LiteralPath "assets/$unifont"))
 try{
     $decoded=[IO.Compression.ZLibStream]::new($stream,[IO.Compression.CompressionMode]::Decompress)
@@ -142,7 +139,7 @@ try{
     }finally{$decoded.Dispose()}
 }finally{$stream.Dispose()}
 $credit='Copyright © 1998-2023 Roman Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, Johnnie Weaver, David Corbett, Nils Moskopp, Rebecca Bettencourt, Minseo Lee, et al.'
-$ofl=Add-Text 'Unifont-OFL-1.1.txt' ($credit+$lf+$lf+(Read-Plain 'assets/Unifont-OFL-1.1.txt')) 'https://www.unifoundry.com/OFL-1.1.txt'
+$ofl=Add-Text 'unifont-ofl-1.1.txt' ($credit+$lf+$lf+(Read-Plain 'assets/unifont-ofl-1.1.txt')) 'https://www.unifoundry.com/OFL-1.1.txt'
 Add-Entry 'Unifont' '15.0.06' 'resource' 'OFL-1.1' 'https://www.unifoundry.com/pub/unifont/unifont-15.0.06/font-builds/unifont-15.0.06.ttf' $original $unifont @($ofl) 'Unmodified compiled font. SIL OFL option selected. Stored as a zlib stream.'
 $sysroot=rustc --print sysroot
 if($LASTEXITCODE -or (rustc -Vv) -notcontains 'commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf'){throw 'Verify new Rust toolchain before distribution'}
@@ -168,8 +165,6 @@ $crt+=Add-Text 'MinGW-w64 runtime source list' ((Read-Plain 'licensing/mingw-run
 Add-Entry 'MinGW-w64' $mingwRev 'native' 'ZPL-2.1 AND LicenseRef-Public-Domain' $toolchain $archiveHash 'LLVM-MinGW distribution archive' $crt 'Selected startup and runtime objects only. Windows UCRT and OS libraries are provided by Windows.'
 Add-Entry 'compiler-rt' '23.1.8' 'native' 'Apache-2.0 WITH LLVM-exception' 'https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/compiler-rt' '6e704ccb52db1994fe4d8df72cfb7c6664556002156b6f16c459a9b4a92f2061' 'libclang_rt.builtins-x86_64.a' @(Add-Upstream 'llvm') 'Selected x64 builtins only'
 
-# Use an explicit graph with the application root, the declared build-only
-# closure and the runtime closure. No file:/// URIs or local paths go in the BOM.
 $refs=@{}
 $components=[Collections.Generic.List[object]]::new()
 $deps=[Collections.Generic.List[object]]::new()

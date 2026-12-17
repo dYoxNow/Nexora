@@ -1,5 +1,3 @@
-// Header-independent Microsoft C++ ABI for the single type descriptor table
-// referenced by Rust panic_unwind. No C++ exception objects cross the Rust FFI.
 extern "C" void free(void *) noexcept;
 extern "C" int _fltused = 0x9875;
 class type_info {

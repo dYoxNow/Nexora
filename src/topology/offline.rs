@@ -1,4 +1,3 @@
-//! Network views of a single review. L3 is a grouping, never a cable graph.
 use crate::{
     classify::{Review, index},
     model::*,
@@ -199,8 +198,6 @@ pub fn relation(l: &Link) -> String {
     }
 }
 
-/// Keep the existing LLDP/CDP reciprocity and FDB path/ambiguity checks.
-/// Unknown intermediate segments are relationships, never invented hosts.
 pub fn from_switches(scan: &mut Scan, rows: &crate::domain::Register, at: i64) {
     use crate::{
         domain::{Local, Strength},

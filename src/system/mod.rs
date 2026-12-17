@@ -1,4 +1,3 @@
-//! Windows boundary for local file checks and startup.
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, ptr};
 use windows_sys::Win32::Storage::FileSystem::*;
 mod net;
@@ -27,7 +26,6 @@ pub fn is_remote(p: &Path) -> bool {
         Some(Component::Prefix(v)) => match v.kind() {
             Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => {
                 let root = wide(format!("{}:\\", letter as char));
-                // SAFETY: root is terminated and kept alive through the call.
                 unsafe { GetDriveTypeW(root.as_ptr()) == 4 }
             }
             _ => true,
@@ -35,8 +33,6 @@ pub fn is_remote(p: &Path) -> bool {
         _ => false,
     }
 }
-/// Unattended sources must be ordinary paths. Inspect ancestors from the root
-/// before querying a child so a directory junction cannot silently change scope.
 pub(crate) fn check_local_input(path: &Path) -> std::io::Result<()> {
     use std::os::windows::fs::MetadataExt;
     let absolute = std::path::absolute(path)?;
@@ -80,7 +76,6 @@ pub fn startup_message() {
         "Nexora could not open a window. Check access to your Windows profile, the graphics driver and the application SHA-256 digest. The project was not opened."
     ));
     let title = wide("Nexora");
-    // SAFETY: valid UTF-16 strings remain alive until MessageBoxW returns.
     unsafe {
         MessageBoxW(
             ptr::null_mut(),

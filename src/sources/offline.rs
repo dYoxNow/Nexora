@@ -1,4 +1,3 @@
-//! Constrained import into a single new review. No external references are followed.
 use super::{
     MAX_FILE, bounded_read,
     capture::Analysis,

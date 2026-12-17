@@ -16,7 +16,7 @@ fn frame(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> usize {
 fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     let ctx = egui::Context::default();
     let mut app = App::default();
-    app.show_demo()?;
+    app.show_sample()?;
     assert!(app.project.db.is_none());
     assert_eq!(app.rows.len(), 29);
     assert_eq!(app.delta.changed.len(), 3);

@@ -1,4 +1,3 @@
-//! File-only ingestion. File names never become commands or extraction paths.
 pub mod offline;
 use anyhow::{Result, ensure};
 use std::path::Path;
@@ -13,7 +12,6 @@ pub fn bounded_read(path: &Path, max: u64) -> Result<Vec<u8>> {
         max / 1024 / 1024
     );
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    // Do not ingest a file held open by a writer even if it shares read access.
     crate::system::open_shared_read(path)?
         .take(max + 1)
         .read_to_end(&mut bytes)?;

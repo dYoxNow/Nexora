@@ -1,4 +1,3 @@
-# Rebuild from local IEEE RA CSV files only.
 #Requires -Version 7.4
 param([Parameter(Mandatory)][string]$InputDirectory,
       [string]$Output = (Join-Path $PSScriptRoot '../assets/oui.bin'))
@@ -19,7 +18,6 @@ foreach ($file in 'oui.csv', 'mam.csv', 'oui36.csv') {
             throw "Malformed $registry entry $key"
         }
         if ($owners.ContainsKey($key) -and $owners[$key] -cne $name -or $name -in @('Private','IEEE Registration Authority')) {
-            # Explicitly mask any less specific assignment.
             $name = ''
         }
         $owners[$key] = $name

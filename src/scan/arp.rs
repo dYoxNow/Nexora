@@ -1,20 +1,14 @@
-//! L2 discovery with `ResolveIpNetEntry2` on the selected card only.
 use super::api::{Mac, NetApi};
 use super::rate::Slot;
 use std::{io, net::Ipv4Addr, time::Duration};
 
-/// Windows sends at most this many ARP requests per resolution
-/// (`MAX_MULTICAST_SOLICIT`). The call returns as soon as one is answered.
 pub const SOLICITS: u32 = 3;
 
-/// Packets Windows may send for one resolution, relative to the call.
 pub fn schedule(retransmit: Duration) -> Vec<Duration> {
     let step = retransmit.clamp(Duration::from_millis(100), Duration::from_secs(5));
     (0..SOLICITS).map(|i| step * i).collect()
 }
 
-/// One resolution. The operating system's own retransmissions are the
-/// retries, so there is no second call: that would double the packets.
 pub fn probe(
     api: &dyn NetApi,
     slot: &Slot<'_>,
@@ -26,12 +20,10 @@ pub fn probe(
         .then(|| api.resolve_arp(luid, source, target))
 }
 
-/// Locally administered (randomised) MAC: unusable for correlation.
 pub fn is_random(mac: &Mac) -> bool {
     mac[0] & 0x02 != 0
 }
 
-/// VRRP virtual router MAC `00:00:5E:00:01:xx`.
 pub fn is_vrrp(mac: &Mac) -> bool {
     mac[..5] == [0x00, 0x00, 0x5E, 0x00, 0x01]
 }

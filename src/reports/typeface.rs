@@ -1,5 +1,3 @@
-//! Only bundled Lato and Unifont faces are accepted. Use the same character map,
-//! advances for PDF. Tests rasterize glyphs to verify the embedded fonts.
 use super::{BOLD, REGULAR};
 #[cfg(test)]
 use ab_glyph_rasterizer::{Rasterizer, point};
@@ -116,8 +114,6 @@ impl Face {
         })
     }
     pub fn lacks(&self, c: char) -> bool {
-        // The two primary faces map missing characters to their question mark.
-        // Never reinterpret a literal question mark as missing.
         !c.is_ascii() && self.glyph(c) == self.latin[b'?' as usize]
     }
     pub fn advance(&self, id: u16) -> f32 {

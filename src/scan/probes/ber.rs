@@ -1,6 +1,3 @@
-//! Minimal BER for SNMP and LDAP: definite lengths only, no recursion
-//! beyond what the caller asks for.
-
 pub fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];
     let n = content.len();
@@ -85,7 +82,6 @@ pub fn uint(body: &[u8]) -> Option<u64> {
     Some(body.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b)))
 }
 
-/// Sequential reader over concatenated TLVs.
 pub struct Reader<'a> {
     rest: &'a [u8],
 }
@@ -127,7 +123,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// True once `b` holds one whole outer TLV.
 pub fn complete(b: &[u8]) -> bool {
     Reader::new(b).read().is_some()
 }

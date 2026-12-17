@@ -1,5 +1,3 @@
-//! Schema 3. Times are UTC milliseconds. A scan owns its findings, while
-//! identities and the four operator fields belong to the whole project.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -65,7 +63,6 @@ pub enum PortState {
 }
 
 impl PortState {
-    /// Shared wording for the Polish host view and exported reports.
     pub fn label_pl(self) -> &'static str {
         match self {
             Self::Open => "otwarty",
@@ -75,8 +72,6 @@ impl PortState {
         }
     }
 
-    /// Only suppress changes when the caller can attribute the difference
-    /// solely to a missing protocol reply on one of the two visits.
     pub fn changed_from(self, previous: Self, response_only: bool) -> bool {
         use PortState::{Open, OpenOrFiltered};
         if response_only
