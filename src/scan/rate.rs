@@ -167,17 +167,38 @@ impl Slot<'_> {
         Some(start)
     }
 
+    fn release(&self, start: Instant, offsets: &[Duration]) {
+        if let Ok(mut state) = self.owner.state.lock() {
+            for o in offsets {
+                state.booked.remove(&(start + *o));
+            }
+            self.owner
+                .booked
+                .fetch_sub(offsets.len() as u64, Ordering::Relaxed);
+        }
+    }
+
     pub fn wait(&self, offsets: &[Duration]) -> bool {
-        let Some(start) = self.reserve(offsets) else {
-            return false;
-        };
+        match self.reserve(offsets) {
+            Some(start) => self.settle(start, offsets).is_some(),
+            None => false,
+        }
+    }
+
+    fn settle(&self, mut start: Instant, offsets: &[Duration]) -> Option<Instant> {
         loop {
             if self.owner.cancelled.load(Ordering::Acquire) {
-                return false;
+                self.release(start, offsets);
+                return None;
             }
             let now = Instant::now();
             if now >= start {
-                return true;
+                if now - start <= LATE {
+                    return Some(now);
+                }
+                self.release(start, offsets);
+                start = self.reserve_from(now, offsets)?;
+                continue;
             }
             std::thread::sleep((start - now).min(STEP));
         }
@@ -185,6 +206,7 @@ impl Slot<'_> {
 }
 
 pub const STEP: Duration = Duration::from_millis(50);
+const LATE: Duration = Duration::from_millis(1);
 
 fn conflict(booked: &BTreeSet<Instant>, at: Instant, period: Duration) -> Option<Instant> {
     let low = at.checked_sub(period).unwrap_or(at);
@@ -220,6 +242,20 @@ impl Drop for Slot<'_> {
 mod tests {
     use super::*;
     use std::{sync::Barrier, thread};
+
+    #[test]
+    fn a_late_sender_books_a_new_time_instead_of_crowding_the_next() {
+        let budget = SafetyLimits::new(Profile::OtSafe, Arc::default());
+        let a = budget.try_acquire(Uuid::from_u128(1)).unwrap();
+        let b = budget.try_acquire(Uuid::from_u128(2)).unwrap();
+        let first = a.reserve(&[Duration::ZERO]).unwrap();
+        let second = b.reserve(&[Duration::ZERO]).unwrap();
+        assert_eq!(second - first, Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(70));
+        let sent = a.settle(first, &[Duration::ZERO]).unwrap();
+        assert!(sent >= second + Duration::from_millis(50));
+        assert_eq!(budget.booked.load(Ordering::Relaxed), 2);
+    }
 
     #[test]
     fn one_budget_per_window_including_idle_and_boundary_times() {

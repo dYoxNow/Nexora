@@ -155,6 +155,8 @@ pub struct Adapter {
     pub ips: Vec<String>,
     pub gateways: Vec<String>,
     pub dns: Vec<String>,
+    pub routes: Vec<String>,
+    pub no_arp: bool,
     pub metric4: u32,
     pub metric6: u32,
     pub compartment: u32,
@@ -163,6 +165,16 @@ pub struct Adapter {
     pub at: Time,
 }
 impl Adapter {
+    pub fn point_to_point(&self) -> bool {
+        self.no_arp
+            || matches!(self.if_type, 23 | 131)
+            || (self.kind == "VPN" && self.gateways.is_empty())
+            || self
+                .ips
+                .iter()
+                .filter_map(|s| s.parse::<ipnet::Ipv4Net>().ok())
+                .any(|n| n.prefix_len() == 32)
+    }
     pub fn active(&self) -> bool {
         self.status == 1
     }

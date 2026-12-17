@@ -81,6 +81,7 @@ struct Ctx {
     sources6: Vec<Ipv6Addr>,
     on_link: Vec<Ipv4Net>,
     gateway: Option<Ipv4Addr>,
+    point_to_point: bool,
     ports: Vec<u16>,
     full_tcp: Vec<IpAddr>,
     assume_up: bool,
@@ -134,6 +135,7 @@ pub fn start(
             .filter_map(|g| g.parse::<Ipv4Addr>().ok())
             .find(|g| on_link.iter().any(|n| n.contains(g))),
         on_link,
+        point_to_point: card.point_to_point(),
         ports,
         full_tcp: plan.full_tcp.clone(),
         assume_up: plan.assume_up,
@@ -292,9 +294,10 @@ impl Ctx {
     fn discover(&self, limits: &SafetyLimits, targets: &[IpAddr]) -> Vec<IpAddr> {
         let live = Mutex::new(Vec::new());
         let macs: Mutex<BTreeMap<Mac, Vec<IpAddr>>> = Mutex::default();
-        let off_link = targets
-            .iter()
-            .any(|ip| matches!(ip, IpAddr::V4(v4) if !self.on_link(*v4)));
+        let off_link = !self.point_to_point
+            && targets
+                .iter()
+                .any(|ip| matches!(ip, IpAddr::V4(v4) if !self.on_link(*v4)));
         let gateway = match (off_link, self.gateway, self.source4) {
             (false, ..) => None,
             (true, None, _) | (true, _, None) => {
@@ -341,7 +344,13 @@ impl Ctx {
             let Some(slot) = limits.try_acquire(host_key(ip)) else {
                 return;
             };
-            if self.on_link(v4) {
+            if self.point_to_point {
+                match icmp::probe(&*self.api, &slot, src, v4) {
+                    Some(Ok(Some(reply))) => up(None, Source::Icmp, Some(reply.ttl), None),
+                    Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
+                    _ => {}
+                }
+            } else if self.on_link(v4) {
                 match arp::probe(&*self.api, &slot, self.luid, src, v4) {
                     Some(Ok(Some(mac))) => up(Some(mac), Source::Arp, None, None),
                     Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
@@ -633,10 +642,11 @@ impl Ctx {
         let Some(src) = self.source4 else {
             return Vec::new();
         };
-        let local = self
-            .targets
-            .iter()
-            .any(|ip| matches!(ip, IpAddr::V4(v4) if self.on_link(*v4)));
+        let local = !self.point_to_point
+            && self
+                .targets
+                .iter()
+                .any(|ip| matches!(ip, IpAddr::V4(v4) if self.on_link(*v4)));
         if !local {
             return Vec::new();
         }
