@@ -180,3 +180,31 @@ fn passive_mode_reports_zero_and_rejects_active_overrides() {
     plan.egress = true;
     assert!(check(&plan).is_err());
 }
+
+#[test]
+fn targets_skip_own_network_and_broadcast_addresses_once() {
+    let plan = ScanPlan {
+        ranges: vec![
+            "192.0.2.0/24".into(),
+            "192.0.2.250-192.0.2.255".into(),
+            "198.51.100.7-198.51.100.8".into(),
+        ],
+        ..ScanPlan::from_adapter(&adapter())
+    };
+    let targets = plan.targets(&adapter(), &Ipv6Evidence::default()).unwrap();
+    assert_eq!(targets.len(), 253 + 2);
+    for skipped in ["192.0.2.0", "192.0.2.9", "192.0.2.255"] {
+        assert!(!targets.contains(&skipped.parse().unwrap()));
+    }
+    assert!(targets.windows(2).all(|w| w[0] < w[1]));
+    let passive = ScanPlan {
+        profile: Profile::PassiveOnly,
+        ..ScanPlan::from_adapter(&adapter())
+    };
+    assert!(
+        passive
+            .targets(&adapter(), &Ipv6Evidence::default())
+            .unwrap()
+            .is_empty()
+    );
+}

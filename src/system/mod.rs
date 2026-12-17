@@ -4,10 +4,12 @@ mod net;
 mod nmap;
 pub mod online;
 pub mod printing;
+mod scan_net;
 pub(crate) mod scope;
 use anyhow::{Result, bail, ensure};
 pub use net::{cards, counter, read_tables};
 pub use nmap::{detect_candidate, detect_nmap};
+pub use scan_net::WindowsNet;
 pub use scope::select_sockets;
 use std::{
     ffi::{OsStr, OsString},
