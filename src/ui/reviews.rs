@@ -126,6 +126,25 @@ impl App {
         let p = self.p;
         theme::card(&p).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if let Some(result) = self.project.reviews.get(self.current).and_then(|r| {
+                r.scan
+                    .observations
+                    .iter()
+                    .find(|o| o.key == crate::model::ObservationKey::Egress)
+            }) {
+                let mut lines = result.value.split(" · ");
+                ui.collapsing(
+                    format!(
+                        "Test wyjścia do Internetu · {}",
+                        lines.next().unwrap_or_default()
+                    ),
+                    |ui| {
+                        for line in lines {
+                            ui.label(line);
+                        }
+                    },
+                );
+            }
             ui.label(Text::new("Raporty").font(bold(16.)));
             ui.add_space(8.);
             let saved = self.can_export();

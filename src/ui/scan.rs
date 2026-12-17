@@ -695,8 +695,6 @@ impl App {
             Profile::ItStandard => "it",
             Profile::PassiveOnly => "passive",
         };
-        // Zapytania OT i test wyjścia do Internetu celowo nie są zapisywane: po otwarciu
-        // projektu albo ponownym uruchomieniu zawsze są wyłączone.
         serde_json::json!({
             "range": self.range,
             "span": self.span,
@@ -710,6 +708,7 @@ impl App {
             "ot_ports": self.ot_ports.iter().filter(|(_,v)| !v.is_empty()).collect::<BTreeMap<_,_>>(),
             "assume_up": self.assume_up,
             "snmp": self.snmp,
+            "egress": self.egress,
         })
         .to_string()
     }
@@ -770,7 +769,9 @@ impl App {
                 self.ot_ports.insert(key.into(), text.to_owned());
             }
         }
-        self.egress = false;
+        if let Some(value) = v["egress"].as_bool() {
+            self.egress = value;
+        }
     }
 
     fn evidence(&self, card: &Adapter, ipv6: bool) -> Ipv6Evidence {
@@ -874,7 +875,6 @@ impl App {
         ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
         let planned = self.plan();
         self.full_tcp = None;
-        self.egress = false;
         let (plan, card, evidence) = planned?;
         let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet);
         let handle = match crate::scan::start(api, &plan, &card, &evidence) {
@@ -1737,7 +1737,7 @@ impl App {
                         &p,
                         ui,
                         &mut self.egress,
-                        "Test wyjścia do Internetu (tylko najbliższy skan)",
+                        "Test wyjścia do Internetu",
                     );
                     if self.egress {
                         Frame::new()
@@ -1748,7 +1748,7 @@ impl App {
                                 ui.set_width(inner - 20.);
                                 ui.label(
                                     Text::new(format!(
-                                        "Wysyła poza sieć zakładu: zapytanie DNS o {} przez serwer DNS karty, połączenia TCP 443 do {} i {} oraz do {} pakietów ICMP z rosnącym TTL. Systemy IDS mogą to zgłosić. Uruchamiaj w uzgodnieniu z właścicielem sieci.",
+                                        "Ustawienie jest zapamiętywane. Test wysyła zapytania DNS o {} do serwera karty oraz do {} i {}. Sprawdza TCP 443 dla obu adresów i nazw one.one.one.one oraz dns.quad9.net. Wysyła do {} pakietów ICMP z rosnącym TTL. Systemy IDS mogą to zgłosić. Uruchamiaj w uzgodnieniu z właścicielem sieci.",
                                         crate::scan::egress::DNS_NAME,
                                         crate::scan::egress::TCP_TARGETS[0],
                                         crate::scan::egress::TCP_TARGETS[1],
@@ -2121,6 +2121,7 @@ mod tests {
             status: ScanStatus::Complete,
             at,
         })?;
+        app.egress = true;
         app.term.command("nexora-scan --iface TEST");
         app.live = Some(Live {
             handle: ScanHandle::recorded(events),
@@ -2140,6 +2141,7 @@ mod tests {
             last: String::new(),
         });
         app.poll_scan(&egui::Context::default());
+        assert!(app.egress);
         let log = app.term.text();
         assert!(log.contains("udp-probe snmp,netbios"));
         assert!(log.contains("PLC-1"));

@@ -175,7 +175,13 @@ impl Report {
             profile: s.profile.clone(),
             sections: vec![],
             blocks: vec![],
-            notes: vec![],
+            notes: s
+                .observations
+                .iter()
+                .filter(|o| o.key == ObservationKey::Egress)
+                .flat_map(|o| o.value.split(" · "))
+                .map(|line| format!("Wyjście do Internetu · {line}"))
+                .collect(),
             logo: None,
             exported: crate::domain::local(crate::domain::now()),
         }
