@@ -1,4 +1,5 @@
 //! Transactional SQLite project store. Only the creation path initializes a file.
+mod baseline;
 mod legacy;
 #[cfg(test)]
 mod tests;
@@ -117,6 +118,7 @@ impl Store {
         ensure!(mode == "wal", "Nie udało się włączyć WAL.");
         let tx = db.transaction()?;
         tx.execute_batch(SCHEMA_SQL)?;
+        tx.execute_batch(baseline::TABLES)?;
         tx.pragma_update(None, "user_version", SCHEMA)?;
         tx.execute(
             "INSERT INTO meta(key,value) VALUES ('site',?1),('app_version',?2)",

@@ -6,6 +6,7 @@ pub mod sources;
 pub mod system;
 
 pub mod audit;
+pub mod baseline;
 pub mod batch;
 pub mod catalog;
 pub mod classify;
