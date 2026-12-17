@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 pub mod image;
+#[path = "../../native/mark.rs"]
+pub(crate) mod mark;
 pub mod offline;
 pub mod pages;
 pub mod pdf;
@@ -25,4 +27,26 @@ pub(crate) fn fallback_ttf() -> &'static [u8] {
         bytes
     });
     DATA.as_slice()
+}
+
+/// Znak aplikacji do stopki raportu (ten sam co ikona .exe).
+pub(crate) fn app_mark() -> std::sync::Arc<image::Image> {
+    use std::sync::{Arc, LazyLock};
+    static MARK: LazyLock<Arc<image::Image>> = LazyLock::new(|| {
+        let size = 48;
+        let data = mark::rgba(size);
+        let mut rgb = Vec::with_capacity(size * size * 3);
+        let mut alpha = Vec::with_capacity(size * size);
+        for px in data.chunks_exact(4) {
+            rgb.extend_from_slice(&px[..3]);
+            alpha.push(px[3]);
+        }
+        Arc::new(image::Image::Raw {
+            w: size as u32,
+            h: size as u32,
+            rgb,
+            alpha: Some(alpha),
+        })
+    });
+    Arc::clone(&MARK)
 }

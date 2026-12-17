@@ -55,6 +55,8 @@ pub struct Report {
     /// Logo firmy na stronie tytułowej (z ustawień aplikacji).
     #[serde(skip)]
     pub logo: Option<std::sync::Arc<super::image::Image>>,
+    /// Data i godzina eksportu (stopka każdej strony).
+    pub exported: String,
 }
 
 pub fn identities(r: &Review) -> BTreeMap<Uuid, String> {
@@ -169,6 +171,7 @@ impl Report {
             blocks: vec![],
             notes: vec![],
             logo: None,
+            exported: crate::domain::local(crate::domain::now()),
         }
     }
 
@@ -571,13 +574,7 @@ impl Report {
             }
             y += 30.;
         }
-        page.center(
-            806.,
-            8.5,
-            false,
-            MUTED,
-            format!("Wygenerowano w Nexora {}", env!("CARGO_PKG_VERSION")),
-        );
+
         page
     }
 
@@ -599,7 +596,7 @@ impl Report {
         for row in cards.chunks(2) {
             let laid = row
                 .iter()
-                .map(|c| c.lay(col - 16., BOTTOM - TOP))
+                .map(|c| c.lay(col - 20., BOTTOM - TOP))
                 .collect::<Vec<_>>();
             let height = laid.iter().map(|l| l.1).fold(0., f32::max);
             if y + height > BOTTOM {
@@ -610,19 +607,23 @@ impl Report {
             }
             for (n, (lines, _)) in laid.iter().enumerate() {
                 let x = MARGIN + n as f32 * (col + GAP);
-                let cx = x + col / 2.;
                 page.rect([x, y], [col, height], CARD);
                 page.rect([x, y], [col, 2.], ACCENT);
                 let mut ly = y + 8.;
                 for l in lines {
                     ly += l.pt * 1.32;
                     if l.rule {
-                        page.line([cx - 40., ly - 2.], [cx + 40., ly - 2.], 0.5, RULE, false);
+                        page.line(
+                            [x + 10., ly - 2.],
+                            [x + col - 10., ly - 2.],
+                            0.5,
+                            RULE,
+                            false,
+                        );
                         continue;
                     }
-                    let w = super::pages::width(&l.text, l.pt, l.bold);
                     page.text(
-                        [cx - w / 2., ly - l.pt * 0.25],
+                        [x + 10., ly - l.pt * 0.25],
                         l.pt,
                         l.bold,
                         l.rgb,
@@ -671,8 +672,37 @@ impl Report {
         }
         self.cards(heading, &list, empty, &mut pages)?;
         let count = pages.len();
-        for (i, page) in pages.iter_mut().enumerate().skip(1) {
-            page.center(826., 7.5, true, MUTED, format!("{}  /  {count}", i + 1));
+        let mark = super::app_mark();
+        let label = "Wygenerowane przez";
+        let lw = super::pages::width(label, 7.5, false);
+        for (i, page) in pages.iter_mut().enumerate() {
+            let y = 826.;
+            page.line(
+                [MARGIN, y - 12.],
+                [page.width - MARGIN, y - 12.],
+                0.5,
+                RULE,
+                false,
+            );
+            page.text([MARGIN, y], 7.5, false, MUTED, label);
+            page.image(
+                [MARGIN + lw + 4., y - 7.5],
+                [9., 9.],
+                std::sync::Arc::clone(&mark),
+            );
+            page.text([MARGIN + lw + 16., y], 7.5, true, INK, "Nexora");
+            let date = &self.exported;
+            let dw = super::pages::width(date, 7.5, false);
+            page.text(
+                [page.width - MARGIN - dw, y],
+                7.5,
+                false,
+                MUTED,
+                date.clone(),
+            );
+            if i > 0 {
+                page.center(y, 7.5, true, MUTED, format!("{}  /  {count}", i + 1));
+            }
         }
         Ok(pages)
     }

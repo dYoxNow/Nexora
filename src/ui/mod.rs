@@ -1,7 +1,5 @@
 mod hosts;
 mod map;
-#[path = "../../native/mark.rs"]
-mod mark;
 mod reviews;
 mod scan;
 mod state;
@@ -928,7 +926,7 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
             .with_min_inner_size([1040., 640.])
             .with_app_id("Nexora")
             .with_icon(Arc::new(egui::IconData {
-                rgba: mark::rgba(64),
+                rgba: crate::reports::mark::rgba(64),
                 width: 64,
                 height: 64,
             })),
