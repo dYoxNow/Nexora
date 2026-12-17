@@ -84,7 +84,7 @@ W **Historii przeglądów** wybierz bieżący przegląd i przegląd do porównan
 | Zniknął | Kompletny przegląd objął poprzedni adres i urządzenie nie odpowiedziało. Port, który zniknął, jest raportowany tylko wtedy, gdy skan go sprawdził. |
 
 
-**Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV i JSON.
+**Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV i JSON. PDF ma zawsze układ pionowy A4: stronę tytułową (z logo firmy, jeśli je ustawisz w **Ustawienia → Logo firmy w raporcie**, PNG albo JPEG), a potem listę hostów z otwartymi portami albo listę zmian, z tekstem wyśrodkowanym. Raport zawiera tylko porty otwarte.
 
 ## 7. Skróty
 

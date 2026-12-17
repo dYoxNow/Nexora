@@ -8,7 +8,6 @@ use crate::{
     diff::{Changes, diff, values},
     domain::iso,
     model::*,
-    topology::offline::Map,
 };
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -33,8 +32,15 @@ impl Section {
         self.rows.push(row.into())
     }
 }
+#[derive(Debug, Serialize, PartialEq, Eq, Clone, Copy)]
+pub enum Kind {
+    Network,
+    Changes,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Report {
+    pub kind: Kind,
     pub title: String,
     pub site: String,
     pub operator: String,
@@ -43,6 +49,12 @@ pub struct Report {
     pub ranges: String,
     pub profile: String,
     pub sections: Vec<Section>,
+    /// Bloki PDF: hosty z otwartymi portami albo hosty ze zmianami.
+    pub blocks: Vec<Card>,
+    pub notes: Vec<String>,
+    /// Logo firmy na stronie tytułowej (z ustawień aplikacji).
+    #[serde(skip)]
+    pub logo: Option<std::sync::Arc<super::image::Image>>,
 }
 
 pub fn identities(r: &Review) -> BTreeMap<Uuid, String> {
@@ -143,8 +155,9 @@ pub fn csv_hosts(r: &Review, filter: &BTreeSet<Uuid>) -> Result<Vec<u8>> {
 }
 
 impl Report {
-    fn new(title: &str, site: &str, operator: &str, s: &Scan) -> Self {
+    fn new(kind: Kind, title: &str, site: &str, operator: &str, s: &Scan) -> Self {
         Self {
+            kind,
             title: title.into(),
             site: site.into(),
             operator: operator.into(),
@@ -153,38 +166,27 @@ impl Report {
             ranges: s.ranges.join(", "),
             profile: s.profile.clone(),
             sections: vec![],
+            blocks: vec![],
+            notes: vec![],
+            logo: None,
         }
     }
 
     pub fn network(site: &str, operator: &str, r: &Review) -> Self {
-        let mut doc = Self::new("Przegląd sieci", site, operator, &r.scan);
-        let mut summary = Section::new("Podsumowanie", &["Podsieć", "Liczba hostów"]);
-        summary.push(["Wszystkie".into(), r.hosts.len().to_string()]);
+        use ObservationKey::*;
+        let mut doc = Self::new(Kind::Network, "Przegląd sieci", site, operator, &r.scan);
         let ids = identities(r);
-        let mut map = Section::new("Mapa L3", &["Podsieć", "Brama", "Host"]);
-        for g in Map::from_review(r).groups {
-            summary.push([g.subnet.clone(), g.hosts.len().to_string()]);
-            let gateway = g
-                .gateways
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            for id in g.hosts {
-                map.push([g.subnet.clone(), gateway.clone(), ids[&id].clone()]);
-            }
-        }
+        let open = |s: &&Service| s.state == PortState::Open;
         let mut services = Section::new(
-            "Usługi",
-            &["Host", "Protokół", "Port", "Stan", "Usługa", "Baner"],
+            "Otwarte porty",
+            &["Host", "Protokół", "Port", "Usługa", "Baner"],
         );
-        for s in &r.scan.services {
+        for s in r.scan.services.iter().filter(open) {
             services.push([
                 ids[&s.host_id].clone(),
                 s.proto.clone(),
                 s.port.to_string(),
-                s.state.label_pl().into(),
-                if s.state == PortState::Open && s.name.is_empty() {
+                if s.name.is_empty() {
                     "Usługa nieustalona".into()
                 } else {
                     s.name.clone()
@@ -192,21 +194,90 @@ impl Report {
                 s.banner.clone(),
             ]);
         }
-        let mut limits = Section::new("Ograniczenia", &["Pochodzenie i zakres danych"]);
-        limits.push([match r.scan.status {
-            ScanStatus::Complete => "Wyniki odnoszą się do zakresu i czasu przeglądu.",
-            ScanStatus::Import => {
-                "Import offline. Brak wpisu w pliku nie potwierdza nieobecności hosta."
+        let mut summary = Section::new("Podsumowanie", &["Pozycja", "Liczba"]);
+        summary.push(["Hosty".into(), r.hosts.len().to_string()]);
+        summary.push(["Otwarte porty".into(), services.rows.len().to_string()]);
+        let evidence = index(&r.scan);
+        let mut hosts = r.hosts.iter().collect::<Vec<_>>();
+        let first_ip = |h: &Host| {
+            evidence[&h.id]
+                .values(Ip)
+                .filter_map(|v| v.parse::<std::net::IpAddr>().ok())
+                .min()
+        };
+        hosts.sort_by_key(|h| (first_ip(h).is_none(), first_ip(h)));
+        for h in hosts {
+            let e = &evidence[&h.id];
+            let pick = |k| h.manual(k).map_or_else(|| values(e, k), str::to_owned);
+            let name = if h.label.is_empty() {
+                values(e, Name)
+            } else {
+                h.label.clone()
+            };
+            let ip = values(e, Ip);
+            let title = [name.as_str(), ip.as_str()]
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            let device = [pick(Vendor), pick(Model), pick(Firmware)]
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            let mut ports = e
+                .services
+                .iter()
+                .filter(|s| s.state == PortState::Open)
+                .collect::<Vec<_>>();
+            ports.sort_by_key(|s| (s.proto.clone(), s.port));
+            ports.dedup_by_key(|s| (s.proto.clone(), s.port));
+            doc.blocks.push(Card {
+                title: if title.is_empty() {
+                    h.id.to_string()
+                } else {
+                    title
+                },
+                details: vec![values(e, Mac), device],
+                items: if ports.is_empty() {
+                    vec!["Brak otwartych portów".into()]
+                } else {
+                    ports
+                        .iter()
+                        .map(|s| {
+                            let name = if s.name.is_empty() {
+                                "usługa nieustalona"
+                            } else {
+                                &s.name
+                            };
+                            format!("{} {}  ·  {name}", s.proto.to_uppercase(), s.port)
+                        })
+                        .collect()
+                },
+                tag: String::new(),
+            });
+        }
+        doc.notes.push(
+            match r.scan.status {
+                ScanStatus::Complete => "Wyniki odnoszą się do zakresu i czasu przeglądu.",
+                ScanStatus::Import => {
+                    "Import offline. Brak wpisu w pliku nie potwierdza nieobecności hosta."
+                }
+                ScanStatus::Stopped => "Przegląd zatrzymany. Wyniki częściowe.",
+                ScanStatus::Interrupted => "Przegląd przerwany. Wyniki częściowe.",
             }
-            ScanStatus::Stopped => "Przegląd zatrzymany. Wyniki częściowe.",
-            ScanStatus::Interrupted => "Przegląd przerwany. Wyniki częściowe.",
-        }
-        .into()]);
-        limits.push(["Mapa L3 grupuje adresy według dostępnych prefiksów. FDB nie potwierdza przebiegu kabli.".into()]);
+            .into(),
+        );
+        doc.notes
+            .push("Raport pokazuje tylko porty, które odpowiedziały jako otwarte.".into());
         for i in &r.scan.imports {
-            limits.push([format!("{} · SHA-256 {}", i.name, i.sha256)]);
+            doc.notes.push(format!("{} · SHA-256 {}", i.name, i.sha256));
         }
-        doc.sections = vec![summary, host_table(r, None), services, map, limits];
+        let mut limits = Section::new("Ograniczenia", &["Pochodzenie i zakres danych"]);
+        for n in &doc.notes {
+            limits.push([n.clone()]);
+        }
+        doc.sections = vec![summary, host_table(r, None), services, limits];
         doc
     }
 
@@ -218,7 +289,13 @@ impl Report {
             old.scan.id != r.scan.id,
             "Wybierz dwa różne przeglądy tego samego obiektu."
         );
-        let mut report = Self::new("Zmiany od poprzedniego przeglądu", site, operator, &r.scan);
+        let mut report = Self::new(
+            Kind::Changes,
+            "Zmiany od poprzedniego przeglądu",
+            site,
+            operator,
+            &r.scan,
+        );
         let mut ids = identities(old);
         ids.extend(identities(r));
         let changes = diff(old, r);
@@ -227,6 +304,42 @@ impl Report {
             &changes,
             &ids,
         );
+        for block in rows.rows.chunk_by(|a, b| a[0] == b[0]) {
+            let mut card = Card {
+                title: block[0][0].clone(),
+                details: vec![],
+                items: vec![],
+                tag: block[0][1].clone(),
+            };
+            for row in block {
+                if !row[3].is_empty() || !row[4].is_empty() {
+                    let dash = |v: &str| {
+                        if v.is_empty() {
+                            "—".to_owned()
+                        } else {
+                            v.to_owned()
+                        }
+                    };
+                    card.items.push(format!(
+                        "{}:  {}  →  {}",
+                        row[2],
+                        dash(&row[3]),
+                        dash(&row[4])
+                    ));
+                } else if !row[2].is_empty() {
+                    card.details.push(row[2].clone());
+                }
+                if row[1] != card.tag && !card.tag.contains(&row[1]) {
+                    card.tag = format!("{} · {}", card.tag, row[1]);
+                }
+            }
+            report.blocks.push(card);
+        }
+        report.notes.push(format!(
+            "Porównanie przeglądu z {} z przeglądem z {}.",
+            iso(r.scan.started),
+            iso(old.scan.started)
+        ));
         report.sections.push(rows);
         Ok(report)
     }
@@ -301,169 +414,225 @@ pub fn change_section(title: &str, d: &Changes, names: &BTreeMap<Uuid, String>) 
     rows
 }
 
-const INK: [u8; 3] = [19, 43, 60];
-const ACCENT: [u8; 3] = [0, 105, 106];
-const WHITE: [u8; 3] = [255; 3];
-const TINT: [u8; 3] = [234, 245, 245];
+const INK: [u8; 3] = [24, 24, 28];
+const MUTED: [u8; 3] = [112, 112, 120];
+const ACCENT: [u8; 3] = [214, 36, 42];
+const CARD: [u8; 3] = [245, 245, 247];
+const RULE: [u8; 3] = [222, 222, 228];
+const MARGIN: f32 = 56.;
+const TOP: f32 = 118.;
+const BOTTOM: f32 = 780.;
+
+/// Blok raportu: host z otwartymi portami albo host ze zmianami.
+#[derive(Debug, Serialize)]
+pub struct Card {
+    pub title: String,
+    pub details: Vec<String>,
+    pub items: Vec<String>,
+    pub tag: String,
+}
+
+struct Laid {
+    title: Vec<String>,
+    details: Vec<String>,
+    items: Vec<String>,
+    height: f32,
+}
+
+impl Card {
+    fn lay(&self, width: f32) -> Laid {
+        let title = wrap(&self.title, width, 12.5, true);
+        let details = self
+            .details
+            .iter()
+            .filter(|d| !d.is_empty())
+            .flat_map(|d| wrap(d, width, 9., false))
+            .collect::<Vec<_>>();
+        let items = self
+            .items
+            .iter()
+            .flat_map(|d| wrap(d, width, 10., false))
+            .collect::<Vec<_>>();
+        let tag = if self.tag.is_empty() { 0. } else { 20. };
+        let height = 18.
+            + tag
+            + title.len() as f32 * 16.
+            + details.len() as f32 * 13.
+            + if items.is_empty() {
+                0.
+            } else {
+                12. + items.len() as f32 * 15.
+            }
+            + 14.;
+        Laid {
+            title,
+            details,
+            items,
+            height,
+        }
+    }
+}
 
 impl Report {
-    fn sheet(&self, title: &str) -> Page {
-        let mut page = Page::blank(Paper::Landscape, title);
-        page.rect([0., 0.], [page.width, 6.], ACCENT);
-        let badge = "NEXORA   /   PRZEGLĄDY";
-        page.text([32., 32.], 9., true, ACCENT, badge);
-        page.text(
-            [410., 32.],
-            9.,
-            false,
-            INK,
-            fit(
-                &format!("{}    ·    {}", self.site, self.date),
-                395.,
-                9.,
-                false,
-            ),
-        );
-        page.text([32., 66.], 21., true, INK, fit(title, 770., 21., true));
+    fn sheet(&self, section: &str) -> Page {
+        let mut page = Page::blank(Paper::Portrait, section);
+        let head = format!("{}  ·  {}", self.site, self.title);
+        page.center(44., 8.5, false, MUTED, fit(&head, 480., 8.5, false));
+        let mid = page.width / 2.;
+        page.line([mid - 18., 54.], [mid + 18., 54.], 1.5, ACCENT, false);
+        page.center(92., 17., true, INK, fit(section, 480., 17., true));
         page
     }
-    pub fn pages(&self) -> Result<Vec<Page>> {
-        let mut cover = self.sheet("");
-        cover.rect([32., 76.], [777., 107.], INK);
-        cover.text([54., 141.], 30., true, WHITE, &self.title);
-        for (i, (key, val)) in self.meta().into_iter().enumerate() {
-            let y = 231. + 46. * i as f32;
-            cover.text([54., y], 12., true, ACCENT, key);
-            cover.text(
-                [178., y],
-                13.,
-                false,
-                INK,
-                fit(if val.is_empty() { "—" } else { val }, 602., 13., false),
-            );
-            cover.line([54., y + 15.], [788., y + 15.], 0.5, TINT, false);
+
+    fn cover(&self) -> Page {
+        let mut page = Page::blank(Paper::Portrait, "");
+        let mid = page.width / 2.;
+        let mut y = 150.;
+        if let Some(logo) = &self.logo {
+            let (w, h) = logo.size();
+            let scale = (220. / w as f32).min(100. / h as f32);
+            let (w, h) = (w as f32 * scale, h as f32 * scale);
+            page.image([mid - w / 2., 110.], [w, h], std::sync::Arc::clone(logo));
+            y = 110. + h + 70.;
         }
-        let mut pages = vec![cover];
-        for table in &self.sections {
-            ensure!(!table.columns.is_empty(), "Brak kolumn.");
-            if table.title == "Mapa L3" && !table.rows.is_empty() {
-                let mut page = self.sheet(&table.title);
-                let mut y = 86.;
-                for block in table.rows.chunk_by(|a, b| a.first() == b.first()) {
-                    ensure!(block.iter().all(|row| row.len() == 3), "Niepełne dane L3.");
-                    for part in block.chunks(36) {
-                        let height = 40. + part.len().div_ceil(3) as f32 * 32.;
-                        if y + height > 550. {
-                            pages.push(page);
-                            ensure!(pages.len() < 10000, "Zbyt wiele stron.");
-                            page = self.sheet(&table.title);
-                            y = 86.;
-                        }
-                        page.rect([32., y], [777., 29.], INK);
-                        page.text(
-                            [44., y + 19.],
-                            11.,
-                            true,
-                            WHITE,
-                            fit(&part[0][0], 370., 11., true),
-                        );
-                        let gateway = if part[0][1].is_empty() {
-                            "nieustalona"
-                        } else {
-                            &part[0][1]
-                        };
-                        page.text(
-                            [445., y + 19.],
-                            10.,
-                            true,
-                            WHITE,
-                            fit(&format!("Brama · {gateway}"), 348., 10., true),
-                        );
-                        for (i, row) in part.iter().enumerate() {
-                            let x = 32. + (i % 3) as f32 * 260.;
-                            let top = y + 33. + (i / 3) as f32 * 32.;
-                            page.rect([x, top], [257., 29.], TINT);
-                            page.rect([x, top], [2.5, 29.], ACCENT);
-                            page.text(
-                                [x + 9., top + 18.],
-                                8.5,
-                                false,
-                                INK,
-                                fit(&row[2], 239., 8.5, false),
-                            );
-                        }
-                        y += height;
-                    }
-                }
-                pages.push(page);
+        let y = y.max(250.);
+        page.center(y, 11., true, ACCENT, "NEXORA");
+        let title = wrap(&self.title, 470., 30., true);
+        let mut y = y + 46.;
+        for line in &title {
+            page.center(y, 30., true, INK, line);
+            y += 36.;
+        }
+        if !self.site.is_empty() {
+            for line in wrap(&self.site, 470., 18., false) {
+                page.center(y + 4., 18., false, INK, line);
+                y += 24.;
+            }
+        }
+        y += 22.;
+        page.line([mid - 30., y], [mid + 30., y], 2., ACCENT, false);
+        y += 46.;
+        for (key, val) in self.meta().into_iter().skip(1) {
+            if val.is_empty() {
                 continue;
             }
-            let col = 777. / table.columns.len() as f32;
-            let make = || {
-                let mut page = self.sheet(&table.title);
-                page.rect([32., 84.], [777., 24.], ACCENT);
-                for (i, k) in table.columns.iter().enumerate() {
-                    page.text(
-                        [37. + col * i as f32, 100.],
-                        9.,
-                        true,
-                        WHITE,
-                        fit(k, col - 9., 9., true),
-                    );
-                }
-                page
-            };
-            let mut page = make();
-            if table.rows.is_empty() {
-                page.text([37., 135.], 11., false, INK, "Brak pozycji.");
+            page.center(y, 8.5, true, MUTED, key.to_uppercase());
+            for line in wrap(val, 440., 12., false).into_iter().take(3) {
+                page.center(y + 17., 12., false, INK, line);
+                y += 16.;
             }
-            const TOP: f32 = 108.;
-            const BOTTOM: f32 = 550.;
-            const LINE: f32 = 17.;
-            let mut y = TOP;
-            for (n, row) in table.rows.iter().enumerate() {
-                ensure!(row.len() == table.columns.len(), "Niespójna liczba kolumn.");
-                let lines = row
-                    .iter()
-                    .map(|v| wrap(&v.replace(['\r', '\t'], " "), col - 11., 8.5, false))
-                    .collect::<Vec<_>>();
-                let count = lines.iter().map(Vec::len).max().unwrap_or_default().max(1);
-                let height = count as f32 * LINE;
-                for line in 0..count {
-                    let needed = if line == 0 && height <= BOTTOM - TOP {
-                        height
-                    } else {
-                        LINE
-                    };
-                    if y + needed > BOTTOM {
+            y += 30.;
+        }
+        page.center(
+            806.,
+            8.5,
+            false,
+            MUTED,
+            format!("Wygenerowano w Nexora {}", env!("CARGO_PKG_VERSION")),
+        );
+        page
+    }
+
+    fn cards(
+        &self,
+        title: &str,
+        cards: &[&Card],
+        empty: &str,
+        pages: &mut Vec<Page>,
+    ) -> Result<()> {
+        let width = 595.276 - 2. * MARGIN;
+        let inner = width - 40.;
+        let mut page = self.sheet(title);
+        let mut y = TOP;
+        if cards.is_empty() {
+            page.center(TOP + 20., 11., false, MUTED, empty);
+        }
+        for card in cards {
+            let laid = card.lay(inner);
+            if y + laid.height > BOTTOM && y > TOP {
+                pages.push(page);
+                ensure!(pages.len() < 10000, "Zbyt wiele stron. Zawęź zakres.");
+                page = self.sheet(title);
+                y = TOP;
+            }
+            // Bardzo długi blok dzielimy na strony wiersz po wierszu.
+            page.rect([MARGIN, y], [width, laid.height.min(BOTTOM - y)], CARD);
+            page.rect([MARGIN, y], [width, 2.5], ACCENT);
+            let mut line_y = y + 30.;
+            if !card.tag.is_empty() {
+                page.center(line_y - 4., 8.5, true, ACCENT, card.tag.to_uppercase());
+                line_y += 20.;
+            }
+            for t in &laid.title {
+                page.center(line_y, 12.5, true, INK, t);
+                line_y += 16.;
+            }
+            for d in &laid.details {
+                page.center(line_y, 9., false, MUTED, d);
+                line_y += 13.;
+            }
+            if !laid.items.is_empty() {
+                let mid = page.width / 2.;
+                page.line(
+                    [mid - 60., line_y - 3.],
+                    [mid + 60., line_y - 3.],
+                    0.6,
+                    RULE,
+                    false,
+                );
+                line_y += 12.;
+                for item in &laid.items {
+                    if line_y > BOTTOM {
                         pages.push(page);
                         ensure!(pages.len() < 10000, "Zbyt wiele stron. Zawęź zakres.");
-                        page = make();
-                        y = TOP;
+                        page = self.sheet(title);
+                        line_y = TOP + 20.;
                     }
-                    if n % 2 == 0 {
-                        page.rect([32., y], [777., LINE], TINT);
-                    }
-                    for (i, cell) in lines.iter().enumerate() {
-                        if let Some(value) = cell.get(line) {
-                            page.text([37. + col * i as f32, y + 12.], 8.5, false, INK, value);
-                        }
-                    }
-                    y += LINE;
+                    page.center(line_y, 10., false, INK, item);
+                    line_y += 15.;
                 }
             }
-            pages.push(page);
+            y = (line_y + 4.).max(y + laid.height) + 12.;
         }
+        pages.push(page);
+        Ok(())
+    }
+
+    pub fn pages(&self) -> Result<Vec<Page>> {
+        let mut pages = vec![self.cover()];
+        let empty = if self.kind == Kind::Changes {
+            "Brak zmian."
+        } else {
+            "Nie znaleziono hostów."
+        };
+        let heading = if self.kind == Kind::Changes {
+            "Zmiany"
+        } else {
+            "Hosty i otwarte porty"
+        };
+        let notes = Card {
+            title: "Uwagi".into(),
+            details: vec![],
+            items: self.notes.clone(),
+            tag: String::new(),
+        };
+        let none = Card {
+            title: empty.into(),
+            details: vec![],
+            items: vec![],
+            tag: String::new(),
+        };
+        let mut list = self.blocks.iter().collect::<Vec<_>>();
+        if list.is_empty() {
+            list.push(&none);
+        }
+        if !self.notes.is_empty() {
+            list.push(&notes);
+        }
+        self.cards(heading, &list, empty, &mut pages)?;
         let count = pages.len();
-        for (i, page) in pages.iter_mut().enumerate() {
-            page.text([32., 576.], 9., false, INK, &self.title);
-            page.text(
-                [724., 576.],
-                9.,
-                true,
-                ACCENT,
-                format!("{}   /   {count}", i + 1),
-            );
+        for (i, page) in pages.iter_mut().enumerate().skip(1) {
+            page.center(812., 8.5, true, MUTED, format!("{}  /  {count}", i + 1));
         }
         Ok(pages)
     }
@@ -498,19 +667,33 @@ mod tests {
         anyhow::bail!("Brak wyników testowych.")
     }
     #[test]
-    fn wrapped_host_stays_together_at_the_last_line_of_a_page() -> Result<()> {
+    fn host_card_moves_whole_to_the_next_portrait_page() -> Result<()> {
         let mut report = Report::network("Łódź", "", &sample(Fixture::First)?);
-        for (before, expected) in [(24, 1), (25, 2)] {
-            let mut table = Section::new("Usługi", &["Host"]);
-            for i in 0..before {
-                table.push([format!("Panel {i}")]);
-            }
-            table.push(["Sterownik\n00:00:5E:00:53:0C".into()]);
-            report.sections = vec![table];
-            let pages = report.pages()?;
-            assert_eq!(pages.len(), expected + 1);
-            assert!(pages[expected].contains("Sterownik"));
-            assert!(pages[expected].contains("00:00:5E:00:53:0C"));
+        let card = |i: usize| Card {
+            title: format!("Panel {i}"),
+            details: vec!["00:00:5E:00:53:0C".into()],
+            items: vec!["TCP 502  ·  Modbus".into()],
+            tag: String::new(),
+        };
+        report.blocks = (0..40).map(card).collect();
+        report.notes.clear();
+        let pages = report.pages()?;
+        assert!(pages.len() > 2);
+        for page in &pages {
+            assert_eq!((page.width, page.height), Paper::Portrait.size());
+        }
+        // Każdy panel w całości na jednej stronie: tytuł i jego port razem.
+        for i in 0..40 {
+            let title = format!("Panel {i}");
+            let page = pages
+                .iter()
+                .find(|p| {
+                    p.ops
+                        .iter()
+                        .any(|o| matches!(o, super::super::Op::Text { s, .. } if *s == title))
+                })
+                .expect("panel");
+            assert!(page.contains("TCP 502"));
         }
         Ok(())
     }
@@ -531,7 +714,8 @@ mod tests {
             Report::changes("Łódź", "Anna", Some(&a), &b)?,
         ] {
             let pages = doc.pages()?;
-            assert!(pages.iter().all(|p| p.contains("PRZEGLĄDY")));
+            assert!(pages[0].contains("NEXORA") && pages[0].contains("Łódź"));
+            assert!(pages[1..].iter().all(|p| p.contains("Łódź")));
             let pdf = doc.pdf()?;
             assert!(pdf.starts_with(b"%PDF-1.7") && pdf.ends_with(b"%%EOF\n"));
             let json: serde_json::Value = serde_json::from_slice(&doc.json()?)?;

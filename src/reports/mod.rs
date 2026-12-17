@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+pub mod image;
 pub mod offline;
 pub mod pages;
 pub mod pdf;

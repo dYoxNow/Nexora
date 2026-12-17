@@ -7,12 +7,13 @@ use crate::{
 impl App {
     fn make_report(&mut self, changes: bool, kind: &str) -> Result<()> {
         let r = &self.project.reviews[self.current];
-        let doc = if changes {
+        let mut doc = if changes {
             let prev = self.previous.and_then(|i| self.project.reviews.get(i));
             Report::changes(&self.project.site, &self.operator, prev, r)?
         } else {
             Report::network(&self.project.site, &self.operator, r)
         };
+        doc.logo = state::load_logo();
         let data = match kind {
             "csv" => doc.csv()?,
             "json" => doc.json()?,

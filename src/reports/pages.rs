@@ -40,6 +40,11 @@ pub enum Op {
         wh: [f32; 2],
         rgb: [u8; 3],
     },
+    Image {
+        xy: [f32; 2],
+        wh: [f32; 2],
+        image: std::sync::Arc<super::image::Image>,
+    },
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Page {
@@ -173,6 +178,20 @@ impl Page {
     }
     pub fn rect(&mut self, xy: [f32; 2], wh: [f32; 2], rgb: [u8; 3]) {
         self.ops.push(Op::Box { xy, wh, rgb })
+    }
+    pub fn image(
+        &mut self,
+        xy: [f32; 2],
+        wh: [f32; 2],
+        image: std::sync::Arc<super::image::Image>,
+    ) {
+        self.ops.push(Op::Image { xy, wh, image })
+    }
+    /// Tekst wyśrodkowany poziomo na stronie.
+    pub fn center(&mut self, y: f32, pt: f32, bold: bool, rgb: [u8; 3], s: impl Into<String>) {
+        let s = s.into();
+        let x = (self.width - width(&s, pt, bold)) / 2.;
+        self.text([x, y], pt, bold, rgb, s)
     }
     pub fn contains(&self, search: &str) -> bool {
         let query = search

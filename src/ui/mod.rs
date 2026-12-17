@@ -832,6 +832,27 @@ impl App {
                         .hint_text("Imię i nazwisko lub firma"),
                 );
                 ui.add_space(10.);
+                caption(&p, ui, "Logo firmy w raporcie");
+                ui.horizontal(|ui| {
+                    // Tylko sprawdzenie pliku: dekodowanie co klatkę byłoby zbyt kosztowne.
+                    let logo = state::logo_path();
+                    let text = match &logo {
+                        Some(path) => format!(
+                            "Ustawione · {}",
+                            path.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                        None => "Brak · PNG albo JPEG na stronie tytułowej".into(),
+                    };
+                    ui.label(Text::new(text).color(p.muted));
+                    ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                        if logo.is_some() && ui.add(ghost(&p, "Usuń")).clicked() {
+                            self.action(Self::remove_logo);
+                        }
+                        if ui.add(ghost(&p, "Wybierz plik…")).clicked() {
+                            self.action(Self::pick_logo);
+                        }
+                    });
+                });
                 ui.add_space(10.);
                 ui.separator();
                 ui.label(

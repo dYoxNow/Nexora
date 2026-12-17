@@ -17,7 +17,6 @@ pub(super) fn home_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
-/// Usuwa z nazwy znaki niedozwolone w nazwach plików Windows.
 /// „Review_Hala A_2026-12-17_1627”: czas bez dwukropków, nazwa projektu bez znaków
 /// zabronionych w Windows.
 pub(super) fn export_file_name(kind: &str, project: &str, time: &str) -> String {
@@ -38,6 +37,23 @@ pub(super) fn export_file_name(kind: &str, project: &str, time: &str) -> String 
     }
 }
 
+/// Logo firmy do raportów: plik „logo-raportu.png” albo „.jpg” w Dokumenty\Nexora.
+pub(super) fn logo_path() -> Option<PathBuf> {
+    let dir = home_dir()?;
+    ["png", "jpg"]
+        .iter()
+        .map(|e| dir.join(format!("logo-raportu.{e}")))
+        .find(|p| p.is_file())
+}
+
+pub(super) fn load_logo() -> Option<Arc<crate::reports::image::Image>> {
+    let bytes = std::fs::read(logo_path()?).ok()?;
+    crate::reports::image::Image::decode(&bytes)
+        .ok()
+        .map(Arc::new)
+}
+
+/// Usuwa z nazwy znaki niedozwolone w nazwach plików Windows.
 pub(super) fn file_name(text: &str) -> String {
     let clean: String = text
         .chars()
@@ -357,6 +373,36 @@ impl App {
             self.last_dir = Some(dir.to_path_buf());
         }
         Some(path)
+    }
+
+    pub(super) fn pick_logo(&mut self) -> Result<()> {
+        let Some(path) = self.ask_open("Obraz PNG lub JPEG", &["png", "jpg", "jpeg"]) else {
+            return Ok(());
+        };
+        let bytes = std::fs::read(&path)?;
+        ensure!(
+            bytes.len() <= 8 * 1024 * 1024,
+            "Logo może mieć najwyżej 8 MB."
+        );
+        let image = crate::reports::image::Image::decode(&bytes)?;
+        let ext = match image {
+            crate::reports::image::Image::Jpeg { .. } => "jpg",
+            crate::reports::image::Image::Raw { .. } => "png",
+        };
+        let dir = home_dir().context("Brak folderu Dokumenty\\Nexora.")?;
+        self.remove_logo()?;
+        write_file(&dir.join(format!("logo-raportu.{ext}")), &bytes, true)?;
+        let (w, h) = image.size();
+        self.message = format!("Logo raportu: {w}×{h} px.");
+        Ok(())
+    }
+
+    pub(super) fn remove_logo(&mut self) -> Result<()> {
+        while let Some(path) = logo_path() {
+            std::fs::remove_file(path)?;
+        }
+        self.message = "Usunięto logo raportu.".into();
+        Ok(())
     }
 
     fn start_dir(&self) -> Option<PathBuf> {

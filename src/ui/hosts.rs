@@ -418,6 +418,8 @@ impl App {
                             egui::TextEdit::singleline(&mut self.query)
                                 .min_size(egui::vec2(0., theme::FIELD_H))
                                 .frame(Frame::NONE)
+                                .margin(Margin::ZERO)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width(260.)
                                 .hint_text("Szukaj: IP, MAC, nazwa, producent, port"),
                         )
