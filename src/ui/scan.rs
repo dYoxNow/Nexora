@@ -726,6 +726,19 @@ impl App {
                     }
                 }
                 ScanEvent::Port { target, state, .. } => {
+                    if live.phase == Phase::Discovery {
+                        live.phase = Phase::Ports;
+                        live.done = 0;
+                        live.total = live.found.len().max(1);
+                        live.update_progress();
+                    }
+                    if live.announced != Some(Phase::Ports) {
+                        live.announced = Some(Phase::Ports);
+                        term.command(format!(
+                            "tcp-connect -p {} --banner",
+                            ports_arg(&live.ports)
+                        ));
+                    }
                     let open = *state == PortState::Open;
                     term.push(
                         if open { Tone::Open } else { Tone::Quiet },

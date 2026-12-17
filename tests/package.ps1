@@ -30,6 +30,7 @@ try {
         'Nexora.exe'="$build/Nexora.exe"
         'SBOM.cdx.json'="$build/Legal/SBOM.cdx.json"
         'THIRD_PARTY_NOTICES.txt'="$build/Legal/THIRD_PARTY_NOTICES.txt"
+        'LICENSE'="$PSScriptRoot/../LICENSE"
         'readme.md'="$PSScriptRoot/../readme.md"
         'docs/instrukcja.md'="$PSScriptRoot/../docs/instrukcja.md"
         $license="$build/Legal/$license"

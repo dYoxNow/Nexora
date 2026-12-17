@@ -1,4 +1,4 @@
-# Nexora 2.0
+# Nexora 2.1
 
 Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami, a kolejne przeglądy porównuje ze sobą i ze wzorcem obiektu. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
 

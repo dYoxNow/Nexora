@@ -1,4 +1,4 @@
-# Nexora 2.0 · instrukcja
+# Nexora 2.1 · instrukcja
 
 ## 1. Projekt
 

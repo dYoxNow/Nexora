@@ -17,6 +17,7 @@ $files=[ordered]@{
     'Nexora.exe'              = Join-Path $buildDir 'Nexora.exe'
     'SBOM.cdx.json'           = Join-Path $legal 'SBOM.cdx.json'
     'THIRD_PARTY_NOTICES.txt' = Join-Path $legal 'THIRD_PARTY_NOTICES.txt'
+    'LICENSE'                 = Join-Path $PSScriptRoot '../LICENSE'
     'readme.md'               = Join-Path $PSScriptRoot '../readme.md'
     'docs/instrukcja.md'   = Join-Path $PSScriptRoot '../docs/instrukcja.md'
 }
