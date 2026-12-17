@@ -1,4 +1,4 @@
-# Nexora Scan 2.1 · instrukcja
+# Nexora Scan 2.2.0 · instrukcja
 
 ## 1. Projekt
 
@@ -7,7 +7,7 @@ Rozpakuj paczkę na lokalnym dysku i uruchom **nexora-scan.exe**. Program dział
 - Nazwę obiektu wpisujesz bezpośrednio w górnym pasku, w dowolnym widoku. Po pierwszym zapisie zmiana nazwy trafia do pliku projektu.
 - Menu **Projekt** zawiera **Nowy projekt**, **Otwórz** i **Zapisz kopię**. Projekt tylko do odczytu pozwala przeglądać historię. Aby dopisać nowy przegląd, wybierz **Zapisz kopię**.
 - Wyniki skanu bez otwartego projektu zapiszesz przyciskiem **Zapisz projekt** (Ctrl+S).
-- Okna zapisu i otwierania startują w folderze **Dokumenty\nexora-scan** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_…”), z czasem przeglądu. Istniejący plik projektu nigdy nie jest nadpisywany.
+- Okna zapisu i otwierania startują w folderze **Dokumenty\nexora-scan** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.zip`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_Projekt_Filtr_RRRR-MM-DD_GGMM”), z czasem przeglądu. Istniejący plik projektu nigdy nie jest nadpisywany.
 - **Autozapis** jest dostępny po pierwszym zapisaniu projektu na dysk, wcześniej przełącznik jest wyszarzony. Gdy jest włączony, zmiany nazwy obiektu, opisów hostów i ustawień skanu zapisują się 1,5 s po ostatniej edycji oraz przy zamykaniu okna. Bez autozapisu zapisuje je **Zapisz** (Ctrl+S). Wyniki skanów zapisują się zawsze od razu.
 - Plik z Nexory 1.x otwórz przez **Otwórz** i wybierz **Importuj do nowego projektu**. Oryginał pozostaje bez zmian.
 
@@ -20,12 +20,12 @@ Projekt nie jest szyfrowany przez program. Trzymaj go na dysku chronionym przez 
 3. Wybierz profil:
    - **OT**: 20 pakietów/s, 4 hosty naraz, 1 połączenie na host, porty typowe dla automatyki i CCTV.
    - **IT**: 200 pakietów/s, 32 hosty naraz, 4 połączenia na host, dodatkowe porty usług biurowych.
-   - **Własny**: tempo jak OT, jak IT albo pasywnie (bez wysyłania pakietów) i własna lista portów TCP. Puste pole portów oznacza listę wybranego tempa.
+   - **Własny** pozwala ustawić 1–100 pakietów/s, 1–32 hosty naraz i 1–4 połączenia na host. Wpisz od 1 do 4096 portów TCP, np. `22, 80, 443, 8000-8010`. Przyciski **Wczytaj OT** i **Wczytaj IT** kopiują ustawienia i porty. Przy wczytywaniu IT tempo zostaje ograniczone do 100 pakietów/s. Powyżej 20 pakietów/s korzystaj z profilu tylko w sieciach bez sterowników. Przełącznik **Tylko nasłuch** blokuje wysyłanie pakietów, także test wyjścia.
 4. Opcje:
    - **Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP** pomaga przy hostach, które nie odpowiadają na ping.
    - **Odczyt SNMP** wysyła zapytania GET z podaną community (domyślnie `public`). Community nie trafia do projektu. Przełączniki z odczytem SNMP dostarczają danych do mapy L2.
-   - **Zapytania do sterowników OT** są widoczne od razu, ale każde jest domyślnie wyłączone. Każde jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch. Włączaj je po uzgodnieniu z właścicielem instalacji.
-   - **Test wyjścia do Internetu** działa tylko w najbliższym skanie. Sprawdza, czy z gniazda, do którego jesteś podłączony, da się wyjść do internetu. Wysyła zapytanie DNS przez serwer DNS karty, połączenia TCP 443 do 1.1.1.1 i 9.9.9.9 oraz pakiety ICMP z rosnącym TTL do 8 skoków. Wynik to „Wyjście: jest”, „brak”, „tylko DNS” albo „nieustalone”. Systemy IDS mogą ten ruch zgłosić.
+   - **Zapytania do sterowników OT** są widoczne od razu, ale każde jest domyślnie wyłączone. Każde jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch. Włączaj je po uzgodnieniu z właścicielem instalacji. Puste pole przy usłudze oznacza wyłącznie domyślny port. Pola przyjmują liczby oddzielone przecinkami. Ograniczają zapytania do portów już objętych skanem. Dla UDP dostępne są tylko porty domyślne. Program zapamiętuje listy portów, ale wyłącza przełączniki OT po otwarciu projektu.
+   - **Test wyjścia do Internetu** pozostaje włączony po skanie i ponownym uruchomieniu, jeśli go włączysz. Przed zmianą sieci sprawdź to ustawienie. Test sprawdza bramę, DNS karty, DNS i TCP 443 do 1.1.1.1 oraz 9.9.9.9, a także ścieżkę ICMP do 8 skoków. Karta rozwiązuje nazwy one.one.one.one i dns.quad9.net, po czym program sprawdza TCP 443 pod uzyskanymi publicznymi adresami IPv4. Bez bramy program ogranicza się do DNS karty. Szczegóły i czasy odpowiedzi znajdziesz w terminalu, w przeglądach i w raporcie. Systemy IDS mogą zgłosić ten ruch.
 5. Naciśnij **Skanuj** w górnym pasku (F5). Pasek obok przycisku pokazuje postęp całego skanu, a terminal po lewej stronie widoku Skan wypisuje na żywo każdą komendę Nexory i jej wynik (wykryte hosty, porty, usługi, ostrzeżenia). **Kopiuj** zapisuje dziennik do schowka. **Esc** zatrzymuje skan w ciągu sekundy i zachowuje wyniki częściowe. Odłączenie kabla przerywa skan.
 
 ### Skan przez VPN
@@ -60,11 +60,17 @@ W kolumnie `at` możesz podać czas UTC w milisekundach od początku 1970 r. Nie
 
 Widok **Sieć** pokazuje listę hostów z wyszukiwarką (Ctrl+F).
 
-Kliknij wiersz, aby otworzyć panel hosta. W sekcji Opis możesz po skanie wpisać ręcznie producenta, model i firmware; ręczne wartości mają pierwszeństwo przed wykrytymi, trafiają do raportów i zostają w projekcie po kolejnych skanach. Panel pokazuje identyfikację, położenie w sieci, opis, historię i źródła danych, a na dole usługi: najpierw rozpoznane, potem otwarte porty bez rozpoznanej usługi. Zamknięte porty są tylko policzone. Szerokość panelu można zmieniać.
+Kliknij nagłówek, aby posortować kolumnę. Kolejne kliknięcie odwraca kierunek. Przeciągnij prawą krawędź nagłówka, aby zmienić szerokość. Dwuklik przywraca domyślną szerokość.
 
-**Pełny skan TCP 1–65535** sprawdza wszystkie porty jednego hosta. Przycisk podaje szacowany czas dla wybranego profilu.
+Kliknij wiersz, aby rozwinąć kartę hosta. Możesz otworzyć kilka kart naraz. W **Opisie** uzupełnisz nazwę, rolę, lokalizację, firmware, producenta, model i notatkę. Dane ręczne mają pierwszeństwo przed wykrytymi. **Porty** są pogrupowane według stanu. **Usługi** pokazują najpierw wyniki rozpoznane. Podpowiedź przy przycisku **Pełny skan TCP** podaje szacowany czas dla jednego hosta.
 
-Ctrl+E eksportuje widoczne hosty do CSV (średnik, UTF-8 ze znacznikiem BOM).
+W **Historii** zobaczysz porównanie wybranych przeglądów oraz zdarzenia od najnowszego. Kolejne przeglądy bez zmian mają jeden wspólny wpis. Rozwiń **Skąd to wiemy**, aby sprawdzić źródła danych.
+
+Otwórz **Filtry**, aby połączyć tekst, zmianę, otwarte porty, usługę, producenta, stan pól, podsieć, MAC i obecność w przeglądzie. Host musi spełniać wszystkie wybrane warunki. Przy portach wybierz **Dowolny z** lub **Wszystkie z**. Kliknij ✕ przy warunku, aby usunąć tylko ten warunek, albo **Wyczyść**, aby usunąć wszystkie.
+
+Wybierz **Zapisz filtr…** i nadaj nazwę. Kliknij zakładkę, aby zastosować filtr. Liczba w nawiasie pokazuje liczbę pasujących hostów. Prawy przycisk myszy na własnej zakładce pozwala ją przemianować, nadpisać lub usunąć. Wbudowane zakładki są dostępne w każdym projekcie.
+
+Ctrl+E zapisuje tylko widoczne hosty w pojedynczym pliku CSV z nazwą filtra.
 
 ## 5. Połączenia L2
 
@@ -74,7 +80,7 @@ Jeśli żaden przełącznik nie odpowiedział na SNMP, mapa pokazuje komunikat �
 
 ## 6. Przeglądy i raporty
 
-W **Historii przeglądów** wybierz bieżący przegląd i przegląd do porównania. Karta zmian pokazuje nowe, zmienione, nieobecne i niesprawdzone urządzenia.
+Nad historią wybierz **Przegląd A** i **Przegląd B**. Kliknięcie wiersza ustawia B, a **Porównaj** ustawia A. Przycisk ⇄ zamienia wybór. Jeżeli A jest późniejszy, program pokaże komunikat i przycisk **Zamień**. Zmiany zawsze liczone są od wcześniejszego do późniejszego przeglądu. Projekt zapamiętuje obie pozycje.
 
 | Wynik | Jak go odczytać |
 |---|---|
@@ -84,16 +90,16 @@ W **Historii przeglądów** wybierz bieżący przegląd i przegląd do porównan
 | Zniknął | Kompletny przegląd objął poprzedni adres i urządzenie nie odpowiedziało. Port, który zniknął, jest raportowany tylko wtedy, gdy skan go sprawdził. |
 
 
-**Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV i JSON. PDF ma zawsze układ pionowy A4: stronę tytułową (z logo firmy, jeśli je ustawisz w **Ustawienia → Logo firmy w raporcie**, PNG albo JPEG), a potem listę hostów z otwartymi portami albo listę zmian, z wyśrodkowaną stroną tytułową. Raport zawiera tylko porty otwarte. Przy każdym hoście są MAC, producent, model, firmware, rola, lokalizacja i notatka (wartości wpisane ręcznie mają pierwszeństwo). Te same pola są w raporcie zmian i w eksporcie CSV hostów.
+**Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV (ZIP) i JSON. Archiwum zawiera `hosty.csv`, `porty.csv` i `meta.csv`, a raport zmian dodatkowo `zmiany.csv`. Każdy plik ma jeden nagłówek, separator średnik, kodowanie UTF-8 z BOM i zakończenia CRLF. Daty w tabelach są w formacie ISO 8601 z przesunięciem strefy. PDF ma zawsze układ pionowy A4: stronę tytułową (z logo firmy, jeśli je ustawisz w **Ustawienia → Logo firmy w raporcie**, PNG albo JPEG), a potem listę hostów z otwartymi portami albo listę zmian, z wyśrodkowaną stroną tytułową. Raport zawiera tylko porty otwarte. Przy każdym hoście są MAC, producent, model, firmware, rola, lokalizacja i notatka (wartości wpisane ręcznie mają pierwszeństwo). Te same pola są w raporcie zmian i w eksporcie CSV hostów.
 
-**Zapamiętane ustawienia**: Nexora Scan zapisuje w `%APPDATA%\nexora-scan\ustawienia.json` ostatnią kartę sieciową, zakres, profil, porty, motyw, wykonawcę raportów i ostatni folder. Zapytania do sterowników OT i test wyjścia do Internetu nie są zapisywane i po każdym uruchomieniu są wyłączone.
+**Zapamiętane ustawienia**: Nexora Scan zapisuje w `%APPDATA%\nexora-scan\ustawienia.json` ostatnią kartę sieciową, zakres, profil, porty, motyw, wykonawcę raportów i ostatni folder. Program pamięta też szerokości kolumn i stan testu wyjścia. Zapytania do sterowników OT są po każdym uruchomieniu wyłączone.
 
 ## 7. Skróty
 
 | Klawisz | Działanie |
 |---|---|
 | F5 | Skanuj |
-| Esc | Zatrzymaj skan lub import, zamknij panel |
+| Esc | Zatrzymaj skan lub import, zwiń karty hostów |
 | Ctrl+1–3 | Skan, Sieć, Przeglądy |
 | Ctrl+F | Szukaj hosta |
 | Ctrl+S | Zapisz projekt lub niezapisane zmiany |
