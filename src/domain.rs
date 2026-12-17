@@ -26,6 +26,25 @@ pub fn iso(t: Time) -> String {
         })
         .unwrap_or_default()
 }
+pub fn offset() -> time::UtcOffset {
+    static OFFSET: std::sync::OnceLock<time::UtcOffset> = std::sync::OnceLock::new();
+    *OFFSET.get_or_init(|| time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC))
+}
+pub fn local(t: Time) -> String {
+    if t <= 0 {
+        return "—".into();
+    }
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(t) * 1_000_000)
+        .ok()
+        .and_then(|d| {
+            d.to_offset(offset())
+                .format(time::macros::format_description!(
+                    "[year]-[month]-[day] [hour]:[minute]"
+                ))
+                .ok()
+        })
+        .unwrap_or_default()
+}
 pub fn day(t: Time) -> String {
     iso(t).chars().take(10).collect()
 }

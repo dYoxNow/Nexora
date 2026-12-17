@@ -1,10 +1,10 @@
 use super::*;
+#[cfg(test)]
 use crate::{
     correlate::correlate,
     scan::{Fixture, ScanEvent, replay},
-    sources::offline,
-    store::LegacyProject,
 };
+use crate::{diff::diff, sources::offline, store::LegacyProject};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::atomic::Ordering;
@@ -24,6 +24,7 @@ pub(super) fn save_file(suggested: &str, bytes: &[u8]) -> Result<String> {
     Ok(format!("Zapisano {}", file.display()))
 }
 
+#[cfg(test)]
 pub(super) fn demo(stop: &AtomicBool) -> Result<Vec<Review>> {
     let mut reviews = vec![];
     for f in [Fixture::First, Fixture::Second] {
@@ -69,6 +70,7 @@ impl Project {
             versions,
         })
     }
+    #[cfg(test)]
     pub(super) fn demo() -> Result<Self> {
         Ok(Self {
             site: "DEMO · Zakład pokazowy".into(),
@@ -81,6 +83,7 @@ impl Project {
     pub(super) fn locked(&self) -> bool {
         self.db.as_ref().is_some_and(Store::is_read_only)
     }
+    #[cfg(test)]
     pub(super) fn simulated(&self) -> bool {
         self.reviews.first().is_some_and(|r| r.scan.is_demo())
     }
@@ -99,6 +102,7 @@ impl App {
         } else {
             1
         };
+        self.last = None;
         self.query.clear();
         self.class = None;
         self.pins.clear();
@@ -134,14 +138,14 @@ impl App {
             } else {
                 diff(prev, now)
             };
-            let mut gone = table::rows(prev, &self.delta);
+            let mut gone = hosts::rows(prev, &self.delta);
             gone.retain(|row| {
                 self.delta.missing.contains(&row.h.id) || self.delta.unchecked.contains(&row.h.id)
             });
             self.rows.extend(gone);
         }
         self.map = Map::from_review(now);
-        self.rows.extend(table::rows(now, &self.delta));
+        self.rows.extend(hosts::rows(now, &self.delta));
         self.rows.sort_by_key(|r| (r.address, r.h.id));
         if self.descending {
             self.rows.reverse();
@@ -165,6 +169,10 @@ impl App {
     }
 
     pub(super) fn create(&mut self, legacy: Option<PathBuf>) -> Result<()> {
+        ensure!(
+            self.project.db.is_some() || self.project.reviews.is_empty(),
+            "Najpierw zapisz bieżące wyniki (Ctrl+S)."
+        );
         let Some(path) = rfd::FileDialog::new()
             .set_file_name("Obiekt.nexora")
             .save_file()
@@ -211,9 +219,6 @@ impl App {
             self.job.is_none() && self.pending.is_none(),
             "Najpierw zakończ poprzedni import."
         );
-        if self.project.db.is_none() || self.project.simulated() {
-            return self.show_demo();
-        }
         ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
         let Some(path) = rfd::FileDialog::new()
             .add_filter("Dane offline", &["csv", "xlsx", "pcap", "pcapng", "cap"])
@@ -235,6 +240,7 @@ impl App {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn show_demo(&mut self) -> Result<()> {
         self.replace(Project::demo()?);
         Ok(())
@@ -256,24 +262,55 @@ impl App {
         self.job = None;
         ensure!(!cancelled, "Anulowano import. Projekt bez zmian.");
         let scan = result?;
-        let db = self.project.db.as_mut().context("Otwórz projekt.")?;
-        let r = correlate(scan, &self.project.reviews, &db.hosts()?);
-        if let Err(e) = db.save_scan(&r.scan, &r.hosts) {
-            self.pending = Some(r);
-            return Err(e.context("Nie udało się zapisać. Wybierz „Zapisz kopię”."));
+        self.finish_review(scan);
+        if self.pending.is_none() {
+            self.message = "Dodano przegląd z pliku.".into();
+            self.page = 1;
         }
-        self.project.reviews.push(r);
-        self.current = self.project.reviews.len() - 1;
-        self.previous = self.current.checked_sub(1);
-        self.query.clear();
-        self.class = None;
-        self.draft = None;
-        self.message = "Zapisano przegląd.".into();
-        self.page = if self.template { 3 } else { 1 };
-        self.template = false;
-        self.refresh();
         Ok(())
     }
+
+    pub(super) fn save_project(&mut self) -> Result<()> {
+        if self.project.db.is_some() {
+            return Ok(());
+        }
+        ensure!(
+            !self.project.reviews.is_empty(),
+            "Brak wyników do zapisania."
+        );
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Nexora", &["nexora"])
+            .set_file_name("Obiekt.nexora")
+            .save_file()
+        else {
+            return Ok(());
+        };
+        let site = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let mut db = Store::create(&path, &site)?;
+        for r in &self.project.reviews {
+            db.save_scan(&r.scan, &r.hosts)?;
+        }
+        let mut parent = None;
+        for b in &self.project.versions {
+            db.save_baseline(b, parent)?;
+            parent = Some(b.id);
+        }
+        let current = self.current;
+        let previous = self.previous;
+        let page = self.page;
+        self.replace(Project::read(db, path)?);
+        self.current = current.min(self.project.reviews.len().saturating_sub(1));
+        self.previous = previous;
+        self.page = page;
+        self.refresh();
+        self.message = format!("Zapisano projekt „{site}”.");
+        Ok(())
+    }
+
     pub(super) fn edit(&mut self, h: Host) -> Result<()> {
         if let Some(db) = &mut self.project.db {
             db.edit_host(&h)?;

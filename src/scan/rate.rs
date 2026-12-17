@@ -10,7 +10,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -49,6 +49,7 @@ pub struct SafetyLimits {
     limits: Limits,
     cancelled: Arc<AtomicBool>,
     state: Mutex<State>,
+    booked: Arc<AtomicU64>,
 }
 
 #[must_use]
@@ -63,7 +64,13 @@ impl SafetyLimits {
             limits: profile.limits(),
             cancelled,
             state: Mutex::default(),
+            booked: Arc::default(),
         }
+    }
+
+    pub fn with_counter(mut self, booked: Arc<AtomicU64>) -> Self {
+        self.booked = booked;
+        self
     }
 
     pub fn limits(&self) -> Limits {
@@ -120,6 +127,7 @@ impl Slot<'_> {
         state.last = Some(now);
         prune(&mut state.booked, now);
         state.booked.insert(now);
+        self.owner.booked.fetch_add(1, Ordering::Relaxed);
         true
     }
 
@@ -169,6 +177,9 @@ impl Slot<'_> {
             break;
         }
         state.booked.extend(offsets.iter().map(|o| start + *o));
+        self.owner
+            .booked
+            .fetch_add(offsets.len() as u64, Ordering::Relaxed);
         Some(start)
     }
 
