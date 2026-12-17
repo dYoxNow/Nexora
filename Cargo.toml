@@ -24,7 +24,7 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = {version = "1", features = ["v4","v5","serde"]}
 sha2 = "0.10"
-time = {version = "0.3.55",features=["formatting","parsing","macros","local-offset"]}
+time = {version = "0.3.55",features=["formatting","parsing","macros"]}
 quick-xml = "0.42"
 rusqlite = {version = "0.44", features = ["bundled","backup","limits","hooks"]}
 petgraph = {version = "0.8", default-features = false, features = ["std","stable_graph"]}
@@ -45,7 +45,7 @@ etherparse = "0.21"
 windows-sys = {version="0.61",features=[
   "Win32_Foundation","Win32_Storage_FileSystem","Win32_UI_WindowsAndMessaging",
   "Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Networking_WinSock",
-  "Win32_System_IO"
+  "Win32_System_IO","Win32_System_Time"
 ]}
 
 [dev-dependencies]

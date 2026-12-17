@@ -28,7 +28,10 @@ pub fn iso(t: Time) -> String {
 }
 pub fn offset() -> time::UtcOffset {
     static OFFSET: std::sync::OnceLock<time::UtcOffset> = std::sync::OnceLock::new();
-    *OFFSET.get_or_init(|| time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC))
+    *OFFSET.get_or_init(|| {
+        time::UtcOffset::from_whole_seconds(crate::system::utc_offset_seconds())
+            .unwrap_or(time::UtcOffset::UTC)
+    })
 }
 pub fn local(t: Time) -> String {
     if t <= 0 {
