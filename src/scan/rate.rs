@@ -16,12 +16,23 @@ pub struct Limits {
     pub per_host: usize,
 }
 
+impl Limits {
+    pub fn bounded(self) -> Self {
+        Self {
+            per_second: self.per_second.clamp(1, 100),
+            hosts: self.hosts.clamp(1, 32),
+            per_host: self.per_host.clamp(1, 4),
+        }
+    }
+}
+
 impl Profile {
     pub fn limits(self) -> Limits {
         let (per_second, hosts, per_host) = match self {
             Self::OtSafe => (20, 4, 1),
             Self::ItStandard => (200, 32, 4),
             Self::PassiveOnly => (0, 0, 0),
+            Self::Custom(limits) => return limits.bounded(),
         };
         Limits {
             per_second,
@@ -242,6 +253,23 @@ impl Drop for Slot<'_> {
 mod tests {
     use super::*;
     use std::{sync::Barrier, thread};
+
+    #[test]
+    fn custom_limits_are_enforced_by_engine() {
+        for (values, expected) in [((200, 99, 10), (100, 32, 4)), ((0, 0, 0), (1, 1, 1))] {
+            let (per_second, hosts, per_host) = values;
+            let l = SafetyLimits::new(
+                Profile::Custom(Limits {
+                    per_second,
+                    hosts,
+                    per_host,
+                }),
+                Arc::default(),
+            )
+            .limits();
+            assert_eq!((l.per_second, l.hosts, l.per_host), expected);
+        }
+    }
 
     #[test]
     fn a_late_sender_books_a_new_time_instead_of_crowding_the_next() {

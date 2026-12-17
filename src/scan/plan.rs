@@ -13,6 +13,7 @@ pub enum Profile {
     OtSafe,
     ItStandard,
     PassiveOnly,
+    Custom(super::rate::Limits),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -187,6 +188,12 @@ impl ScanPlan {
                 && self.iface_luid == current.luid,
             "Wybrana karta jest niedostępna lub zmieniła tożsamość."
         );
+        if matches!(self.profile, Profile::Custom(_)) {
+            ensure!(
+                (1..=4096).contains(&self.tcp_ports.len()) && !self.tcp_ports.contains(&0),
+                "Wybierz od 1 do 4096 portów TCP."
+            );
+        }
         let primary = default_prefix(current);
         let isolated = (current.gateways.is_empty() && !current.point_to_point())
             || primary.is_some_and(|p| p.addr().is_link_local());

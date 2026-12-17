@@ -410,9 +410,25 @@ impl Terminal {
     }
 }
 
+pub(super) fn port_list(profile: Profile) -> String {
+    tcp::default_ports(profile)
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn custom_char(c: char) -> bool {
+    ot_char(c) || c == '-'
+}
+
 pub(super) fn parse_ports(text: &str) -> Result<Vec<u16>> {
     let mut out = BTreeSet::new();
-    for part in text.split([',', ' ', ';']).filter(|s| !s.trim().is_empty()) {
+    ensure!(
+        text.chars().all(custom_char),
+        "Wpisz numery portów lub zakresy oddzielone przecinkami."
+    );
+    for part in text.split([',', ' ']).filter(|s| !s.trim().is_empty()) {
         let part = part.trim();
         if let Some((a, b)) = part.split_once('-') {
             let (a, b): (u16, u16) = (
@@ -420,6 +436,7 @@ pub(super) fn parse_ports(text: &str) -> Result<Vec<u16>> {
                 b.trim().parse().context("Błędny port.")?,
             );
             ensure!(a > 0 && a <= b, "Błędny zakres portów {part}.");
+            ensure!(b - a < 4096, "Lista przekracza 4096 portów.");
             out.extend(a..=b);
         } else {
             let n: u16 = part.parse().context("Błędny numer portu.")?;
@@ -661,12 +678,19 @@ impl App {
         match preset {
             Preset::Ot => self.profile = Profile::OtSafe,
             Preset::It => self.profile = Profile::ItStandard,
-            Preset::Custom => {}
+            Preset::Custom => {
+                self.profile = if self.listen {
+                    Profile::PassiveOnly
+                } else {
+                    Profile::Custom(self.custom)
+                }
+            }
         }
     }
 
     pub(super) fn settings_json(&self) -> String {
         let tempo = match self.profile {
+            Profile::Custom(_) => "custom",
             Profile::OtSafe => "ot",
             Profile::ItStandard => "it",
             Profile::PassiveOnly => "passive",
@@ -680,6 +704,8 @@ impl App {
             "to": self.range_to,
             "preset": self.preset.key(),
             "tempo": tempo,
+            "custom": [self.custom.per_second as usize,self.custom.hosts,self.custom.per_host],
+            "listen": self.listen,
             "ports": self.ports,
             "ot_ports": self.ot_ports.iter().filter(|(_,v)| !v.is_empty()).collect::<BTreeMap<_,_>>(),
             "assume_up": self.assume_up,
@@ -715,10 +741,28 @@ impl App {
             Some("custom") => Preset::Custom,
             _ => Preset::Ot,
         };
+        let legacy = if self.profile == Profile::ItStandard {
+            Profile::ItStandard
+        } else {
+            Profile::OtSafe
+        };
+        self.listen = v["listen"]
+            .as_bool()
+            .unwrap_or(self.profile == Profile::PassiveOnly);
+        self.custom = serde_json::from_value::<(u32, usize, usize)>(v["custom"].clone())
+            .map(|(per_second, hosts, per_host)| crate::scan::rate::Limits {
+                per_second,
+                hosts,
+                per_host,
+            })
+            .unwrap_or_else(|_| legacy.limits())
+            .bounded();
+        self.ports = v["ports"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() || v["custom"].is_array())
+            .map(str::to_owned)
+            .unwrap_or_else(|| port_list(legacy));
         self.set_preset(self.preset);
-        if let Some(p) = v["ports"].as_str() {
-            self.ports = p.to_owned();
-        }
         self.assume_up = v["assume_up"].as_bool().unwrap_or(false);
         self.snmp = v["snmp"].as_bool().unwrap_or(true);
         for key in OT_KEYS {
@@ -1664,54 +1708,7 @@ impl App {
                 ) {
                     self.set_preset(preset);
                 }
-                if self.preset == Preset::Custom {
-                    ui.add_space(6.);
-                    ui.horizontal(|ui| {
-                        ui.label(Text::new("Tempo").size(13.).color(p.muted));
-                        let mut tempo = self.profile;
-                        if theme::segmented(
-                            &p,
-                            ui,
-                            &mut tempo,
-                            &[
-                                (Profile::OtSafe, "jak OT"),
-                                (Profile::ItStandard, "jak IT"),
-                                (Profile::PassiveOnly, "pasywnie"),
-                            ],
-                            ui.available_width(),
-                        ) {
-                            self.profile = tempo;
-                        }
-                    });
-                    ui.add_space(6.);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.ports)
-    .min_size(egui::vec2(0., theme::FIELD_H))
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(inner)
-                            .margin(Margin::symmetric(8, 7))
-                            .hint_text("Porty TCP, np. 22, 80, 443, 502, 8000-8010 (puste: lista tempa)"),
-                    );
-                }
-                let limits = self.profile.limits();
-                let ports = if self.preset == Preset::Custom && !self.ports.trim().is_empty() {
-                    parse_ports(&self.ports).map(|v| v.len()).unwrap_or(0)
-                } else {
-                    tcp::default_ports(self.profile).len()
-                };
-                ui.label(
-                    Text::new(match self.profile {
-                        Profile::PassiveOnly => {
-                            "Bez wysyłania pakietów. Użyj importu tabel lub zapisu ruchu.".to_owned()
-                        }
-                        _ => format!(
-                            "{} pakietów/s  ·  {} hostów naraz  ·  {} poł./host  ·  {ports} portów TCP",
-                            limits.per_second, limits.hosts, limits.per_host
-                        ),
-                    })
-                    .size(12.5)
-                    .color(p.muted),
-                );
+                self.profile_fields(ui,inner);
                 let active = self.profile != Profile::PassiveOnly;
                 ui.add_space(8.);
                 ui.add_enabled_ui(active, |ui| {
@@ -1767,6 +1764,112 @@ impl App {
                 self.ot_probes(ui, inner, active);
             });
         });
+    }
+
+    fn profile_fields(&mut self, ui: &mut Ui, width: f32) {
+        let p = self.p;
+        let custom = self.preset == Preset::Custom;
+        ui.add_space(6.);
+        if custom {
+            ui.columns(3, |cols| {
+                for (col, label) in
+                    cols.iter_mut()
+                        .zip(["Pakiety/s", "Hosty naraz", "Połączenia na host"])
+                {
+                    col.add(egui::Label::new(Text::new(label).size(12.)).truncate())
+                        .on_hover_text(label);
+                }
+                let l = &mut self.custom;
+                for (col, drag) in cols.iter_mut().zip([
+                    egui::DragValue::new(&mut l.per_second).range(1..=100),
+                    egui::DragValue::new(&mut l.hosts).range(1..=32),
+                    egui::DragValue::new(&mut l.per_host).range(1..=4),
+                ]) {
+                    col.add_sized([col.available_width(), theme::FIELD_H], drag);
+                }
+            });
+            if self.custom.per_second > 20 {
+                ui.colored_label(
+                    p.warn,
+                    "Powyżej tempa OT. Używaj tylko w sieciach bez sterowników.",
+                );
+            }
+            ui.horizontal(|ui| {
+                for (label, profile) in [
+                    ("Wczytaj OT", Profile::OtSafe),
+                    ("Wczytaj IT", Profile::ItStandard),
+                ] {
+                    if ui
+                        .add(ghost(&p, label).min_size(vec2(110., theme::BUTTON_H)))
+                        .clicked()
+                    {
+                        self.custom = profile.limits().bounded();
+                        self.ports = port_list(profile);
+                    }
+                }
+            });
+        }
+        caption(&p, ui, "Porty TCP");
+        let mut preset = port_list(self.profile);
+        let text = if custom { &mut self.ports } else { &mut preset };
+        let font = FontId::monospace(12.);
+        let line = ui
+            .painter()
+            .layout_no_wrap("0".into(), font.clone(), p.text)
+            .size()
+            .y;
+        ScrollArea::vertical()
+            .id_salt("tcp-list")
+            .max_height(line * 8. + 8.)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let response = ui.add_enabled(
+                    custom,
+                    egui::TextEdit::multiline(text)
+                        .font(font)
+                        .margin(Margin::symmetric(4, 4))
+                        .desired_rows(1)
+                        .desired_width(width.min(ui.available_width()) - 10.)
+                        .hint_text("22, 80, 443, 502"),
+                );
+                if response.changed() {
+                    *text = text.replace(['\n', '\r'], " ");
+                    text.retain(custom_char);
+                }
+            });
+        let ports = match parse_ports(text) {
+            Ok(ports) => ports.len(),
+            Err(e) => {
+                ui.colored_label(p.bad, e.to_string());
+                0
+            }
+        };
+        if custom {
+            self.set_preset(Preset::Custom);
+            if ports == 0 && !self.listen {
+                ui.colored_label(p.bad, "Wybierz od 1 do 4096 portów TCP.");
+            }
+        }
+        let l = self.profile.limits();
+        let minutes = self
+            .scope()
+            .map(|s| self.estimate_minutes(s.requested))
+            .unwrap_or_default();
+        let label = format!(
+            "{ports} portów · {} pakietów/s · {} hostów naraz · {} poł./host · szac. czas: ~{minutes} min",
+            l.per_second, l.hosts, l.per_host
+        );
+        ui.add(egui::Label::new(Text::new(&label).size(11.).color(p.muted)).truncate())
+            .on_hover_text(label);
+        if custom {
+            theme::switch_row(
+                &p,
+                ui,
+                &mut self.listen,
+                "Tylko nasłuch (bez wysyłania pakietów)",
+            );
+            self.set_preset(Preset::Custom);
+        }
     }
 
     fn ot_probes(&mut self, ui: &mut Ui, inner: f32, active: bool) {
@@ -1847,7 +1950,11 @@ impl App {
         }
         let arp = addresses * 3;
         let hosts = addresses / 6;
-        let ports = tcp::default_ports(self.profile).len() as u64;
+        let ports = if self.preset == Preset::Custom {
+            parse_ports(&self.ports).unwrap_or_default().len()
+        } else {
+            tcp::default_ports(self.profile).len()
+        } as u64;
         (arp + hosts * ports * 4) / u64::from(limits.per_second) / 60 + 1
     }
 
@@ -1896,6 +2003,7 @@ impl App {
 
 pub(super) fn profile_label(p: Profile) -> &'static str {
     match p {
+        Profile::Custom(_) => "Własny",
         Profile::OtSafe => "OT bezpieczny",
         Profile::ItStandard => "IT standard",
         Profile::PassiveOnly => "Tylko pasywnie",

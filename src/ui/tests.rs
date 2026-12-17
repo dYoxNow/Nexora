@@ -115,9 +115,12 @@ fn large_review_virtualizes_and_searches_all_addresses() {
 #[test]
 fn port_lists_parse_ranges_and_reject_zero() {
     assert_eq!(
-        scan::parse_ports("22, 80 443;8000-8002").unwrap(),
+        scan::parse_ports("22, 80 443,8000-8002").unwrap(),
         [22, 80, 443, 8000, 8001, 8002]
     );
+    assert_eq!(scan::parse_ports("22, 80 ,443").unwrap(), [22, 80, 443]);
+    assert!(scan::parse_ports("22;abc").is_err());
+    assert!(scan::parse_ports("22;80").is_err());
     assert!(scan::parse_ports("0").is_err());
     assert!(scan::parse_ports("90-80").is_err());
     assert!(scan::parse_ports("1-65535").is_err());
@@ -163,7 +166,8 @@ fn presets_map_to_engine_profiles_and_settings_round_trip() {
     };
     app.range = "10.20.1.0/24".into();
     app.preset = scan::Preset::Custom;
-    app.profile = Profile::ItStandard;
+    app.custom = Profile::ItStandard.limits().bounded();
+    app.profile = Profile::Custom(app.custom);
     app.ports = "22, 502".into();
     app.ot.modbus = true;
     app.snmp = false;
@@ -173,7 +177,8 @@ fn presets_map_to_engine_profiles_and_settings_round_trip() {
     other.restore_settings(&json);
     assert_eq!(other.range, "10.20.1.0/24");
     assert_eq!(other.preset, scan::Preset::Custom);
-    assert_eq!(other.profile, Profile::ItStandard);
+    assert_eq!(other.profile, Profile::Custom(app.custom));
+    assert_eq!(other.custom.per_second, 100);
     assert_eq!(other.ports, "22, 502");
     assert!(!other.snmp);
     assert!(
