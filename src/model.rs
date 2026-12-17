@@ -24,6 +24,7 @@ pub enum Source {
     Table,
     LegacyXml,
     LegacyAsset,
+    Oui,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
