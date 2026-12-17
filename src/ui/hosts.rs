@@ -123,7 +123,6 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             values(e, Ip),
             fields[2].clone(),
             fields[3].clone(),
-            h.class.label_pl().into(),
             fields[5].clone(),
             ports.join(" · "),
             values(e, Model),
@@ -183,7 +182,7 @@ const COLUMNS: [(&str, f32); 9] = [
 
 /// Kolumny dobierane według ważności i dostępnej szerokości; nadmiar trafia do kolumny „Nazwa”.
 fn columns(width: f32, changes: bool) -> Vec<(usize, f32)> {
-    let mut order = vec![1, 4, 5, 6, 3, 2];
+    let mut order = vec![1, 5, 6, 3, 2];
     if changes {
         order.insert(2, 0);
     }
@@ -229,11 +228,7 @@ impl App {
         self.rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| {
-                self.class.is_none_or(|c| c == r.h.class)
-                    && self.subnet.as_ref().is_none_or(|s| *s == r.scope)
-                    && r.search.contains(q.trim())
-            })
+            .filter(|(_, r)| r.search.contains(q.trim()))
             .map(|(i, _)| i)
             .collect::<Vec<_>>()
     }
@@ -245,7 +240,6 @@ impl App {
             "IP",
             "MAC",
             "Producent",
-            "Klasa",
             "Nazwa",
             "Usługi",
             "Model",
@@ -269,7 +263,7 @@ impl App {
     pub(super) fn network(&mut self, ui: &mut Ui) {
         let p = self.p;
         let width = ui.available_width();
-        let side = width >= 1060.;
+        let side = width >= 1060. && self.view == View::L2;
         let l2 = !self.map.links.is_empty();
         if !l2 {
             self.view = View::L3;
@@ -313,7 +307,7 @@ impl App {
         });
         ui.add_space(10.);
         if self.view == View::L3 {
-            self.filters(ui, side);
+            self.filters(ui);
             ui.add_space(10.);
         }
         let area = ui.available_rect_before_wrap();
@@ -325,18 +319,10 @@ impl App {
                 area.max,
             );
             ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-                if self.view == View::L3 {
-                    self.subnets(ui, sidebar, area.height());
-                } else {
-                    self.relations(ui, sidebar, area.height());
-                }
+                self.relations(ui, sidebar, area.height());
             });
             ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-                if self.view == View::L3 {
-                    self.table(ui);
-                } else {
-                    self.l2(ui);
-                }
+                self.l2(ui);
             });
             ui.allocate_rect(area, egui::Sense::hover());
         } else if self.view == View::L3 {
@@ -346,7 +332,7 @@ impl App {
         }
     }
 
-    fn filters(&mut self, ui: &mut Ui, side: bool) {
+    fn filters(&mut self, ui: &mut Ui) {
         let p = self.p;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8., 8.);
@@ -368,6 +354,7 @@ impl App {
                         );
                         ui.add(
                             egui::TextEdit::singleline(&mut self.query)
+                                .min_size(egui::vec2(0., theme::FIELD_H))
                                 .frame(Frame::NONE)
                                 .desired_width(260.)
                                 .hint_text("Szukaj: IP, MAC, nazwa, producent, port"),
@@ -379,69 +366,6 @@ impl App {
             if self.focus_search {
                 search.request_focus();
                 self.focus_search = false;
-            }
-            if !side {
-                let label = self
-                    .subnet
-                    .clone()
-                    .unwrap_or_else(|| "Wszystkie podsieci".into());
-                let mut pick = None;
-                egui::ComboBox::from_id_salt("subnet")
-                    .width(200.)
-                    .selected_text(label)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(self.subnet.is_none(), "Wszystkie podsieci")
-                            .clicked()
-                        {
-                            pick = Some(None);
-                        }
-                        for g in &self.map.groups {
-                            if ui
-                                .selectable_label(
-                                    self.subnet.as_ref() == Some(&g.subnet),
-                                    &g.subnet,
-                                )
-                                .clicked()
-                            {
-                                pick = Some(Some(g.subnet.clone()));
-                            }
-                        }
-                    });
-                if let Some(s) = pick {
-                    self.subnet = s;
-                }
-            }
-            let rows: Vec<&Row> = self
-                .rows
-                .iter()
-                .filter(|r| self.subnet.as_ref().is_none_or(|s| *s == r.scope))
-                .collect();
-            let count = |c: HostClass| rows.iter().filter(|r| r.h.class == c).count();
-            if theme::chip(
-                &p,
-                ui,
-                &format!("Wszystkie  {}", rows.len()),
-                self.class.is_none(),
-                None,
-            )
-            .clicked()
-            {
-                self.class = None;
-            }
-            for c in HostClass::ALL {
-                let n = count(c);
-                if theme::chip(
-                    &p,
-                    ui,
-                    &format!("{}  {n}", c.label_pl()),
-                    self.class == Some(c),
-                    Some(p.class(c)),
-                )
-                .clicked()
-                {
-                    self.class = if self.class == Some(c) { None } else { Some(c) };
-                }
             }
         });
     }
@@ -559,21 +483,6 @@ impl App {
                                             color,
                                         );
                                     }
-                                    4 => {
-                                        let color = p.class(row.h.class);
-                                        ui.painter().circle_filled(
-                                            egui::pos2(c.left() + 14., c.center().y),
-                                            4.5,
-                                            color,
-                                        );
-                                        cell(
-                                            ui,
-                                            c.translate(vec2(12., 0.)),
-                                            text,
-                                            bold(13.),
-                                            color,
-                                        );
-                                    }
                                     1 | 2 | 6 => cell(
                                         ui,
                                         c,
@@ -642,34 +551,16 @@ impl App {
             if n.is_empty() { values(ev, Ip) } else { n }
         };
         ui.horizontal(|ui| {
-            let color = p.class(h.class);
-            let (rect, _) = ui.allocate_exact_size(vec2(44., 44.), egui::Sense::hover());
-            ui.painter()
-                .circle_filled(rect.center(), 22., color.gamma_multiply(0.2));
-            ui.painter().text(
-                rect.center(),
-                egui::Align2::CENTER_CENTER,
-                if h.class.label_pl().chars().count() <= 4 {
-                    h.class.label_pl()
-                } else {
-                    "?"
-                },
-                bold(12.5),
-                color,
-            );
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.add(egui::Label::new(Text::new(&title).font(bold(17.))).truncate());
+                let vendor = values(ev, Vendor);
                 ui.label(
-                    Text::new(format!(
-                        "{}  ·  {}",
-                        h.class.label_pl(),
-                        if h.class_reason.is_empty() {
-                            "brak dowodu klasy"
-                        } else {
-                            &h.class_reason
-                        }
-                    ))
+                    Text::new(if vendor.is_empty() {
+                        values(ev, Ip)
+                    } else {
+                        format!("{}  ·  {vendor}", values(ev, Ip))
+                    })
                     .size(12.5)
                     .color(p.muted),
                 );
@@ -745,6 +636,7 @@ impl App {
                     edited |= ui
                         .add(
                             egui::TextEdit::singleline(v)
+.min_size(egui::vec2(0., theme::FIELD_H))
                                 .desired_width(f32::INFINITY)
                                 .margin(Margin::symmetric(8, 6)),
                         )

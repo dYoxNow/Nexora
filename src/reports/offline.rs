@@ -97,7 +97,6 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
             "MAC",
             "Nazwa",
             "Producent",
-            "Klasa",
             "Model",
             "Firmware",
             "Usługi",
@@ -127,7 +126,6 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
                 h.label.clone()
             },
             values(e, Vendor),
-            h.class.label_pl().into(),
             values(e, Model),
             values(e, Firmware),
             ports,
@@ -157,13 +155,8 @@ impl Report {
 
     pub fn network(site: &str, operator: &str, r: &Review) -> Self {
         let mut doc = Self::new("Przegląd sieci", site, operator, &r.scan);
-        let mut summary = Section::new("Podsumowanie", &["Klasa lub podsieć", "Liczba hostów"]);
-        for c in HostClass::ALL {
-            summary.push([
-                c.label_pl().into(),
-                r.hosts.iter().filter(|h| h.class == c).count().to_string(),
-            ]);
-        }
+        let mut summary = Section::new("Podsumowanie", &["Podsieć", "Liczba hostów"]);
+        summary.push(["Wszystkie".into(), r.hosts.len().to_string()]);
         let ids = identities(r);
         let mut map = Section::new("Mapa L3", &["Podsieć", "Brama", "Host"]);
         for g in Map::from_review(r).groups {

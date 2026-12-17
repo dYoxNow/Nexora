@@ -16,7 +16,7 @@ Projekt nie jest szyfrowany przez program. Trzymaj go na dysku chronionym przez 
 ## 2. Skan
 
 1. Wybierz kartę sieciową podłączoną do badanej sieci. **Odśwież karty** odczytuje je ponownie, na przykład po podłączeniu kabla.
-2. Sprawdź zakres. Domyślnie jest to podsieć karty. Możesz wpisać adresy, zakresy lub podsieci. Przy zakresie ponad 1024 adresów program pokazuje ostrzeżenie z szacowanym czasem, bez potrzeby potwierdzania. Twarde limity pozostają: najwyżej 65 536 adresów, a w sieci bez DHCP zakres mniejszy niż /16.
+2. Sprawdź zakres. Domyślnie jest to podsieć karty. Przełącznik pod polem wybiera tryb: **Według maski** (adresy, zakresy lub podsieci, np. 10.20.0.0/24) albo **Według adresów od–do** (dwa pola, np. od 10.1.2.1 do 10.3.10.254; adres „od” nie może być wyższy niż „do”). Przy zakresie ponad 1024 adresów program pokazuje ostrzeżenie z szacowanym czasem, bez potrzeby potwierdzania. Twarde limity pozostają: najwyżej 65 536 adresów, a w sieci bez DHCP zakres mniejszy niż /16.
 3. Wybierz profil:
    - **OT**: 20 pakietów/s, 4 hosty naraz, 1 połączenie na host, porty typowe dla automatyki i CCTV.
    - **IT**: 200 pakietów/s, 32 hosty naraz, 4 połączenia na host, dodatkowe porty usług biurowych.
@@ -32,7 +32,7 @@ Projekt nie jest szyfrowany przez program. Trzymaj go na dysku chronionym przez 
 
 Gdy łączysz się z siecią zdalnie, wybierz kartę VPN. Program rozpoznaje tunel po zachowaniu karty: łącze punkt-punkt (L2TP, PPTP, SSTP, IKEv2), adres /32, kartę bez ARP (WireGuard, OpenVPN) albo kartę klienta VPN bez bramy (np. GlobalProtect, AnyConnect, FortiClient). Domyślny zakres to sieć zdalna z tablicy tras tunelu. Hosty są wykrywane pingiem, a porty, usługi i SNMP działają tak samo jak w sieci lokalnej. Przez tunel nie widać adresów MAC ani urządzeń ogłaszających się przez WS-Discovery, SSDP i mDNS. Jeśli brama VPN blokuje ping, włącz **Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP**.
 
-Po zakończeniu skanu program dopasowuje hosty do poprzednich przeglądów i klasyfikuje je jako OT, CCTV, sieć lub IT na podstawie usług, producenta i odpowiedzi.
+Po zakończeniu skanu program dopasowuje hosty do poprzednich przeglądów po MAC, a gdy MAC jest administrowany lokalnie, po parze IP i MAC. W trakcie skanu terminal pokazuje bieżącą akcję i pasek postępu, a dolny pasek fazę i procent.
 
 ## 3. Import z pliku
 
@@ -58,7 +58,7 @@ W kolumnie `at` możesz podać czas UTC w milisekundach od początku 1970 r. Nie
 
 ## 4. Sieć
 
-Widok **Sieć** łączy listę hostów z mapą. Po lewej są podsieci (L3) z bramą, liczbą hostów i paskiem klas urządzeń. Kliknięcie podsieci zawęża listę, a filtry klas i wyszukiwarka (Ctrl+F) działają razem z nią. Na wąskim ekranie podsieć wybierasz z listy rozwijanej.
+Widok **Sieć** pokazuje listę hostów z wyszukiwarką (Ctrl+F).
 
 Kliknij wiersz, aby otworzyć panel hosta. Panel pokazuje identyfikację, położenie w sieci, opis, historię i źródła danych, a na dole usługi: najpierw rozpoznane, potem otwarte porty bez rozpoznanej usługi. Zamknięte porty są tylko policzone. Szerokość panelu można zmieniać.
 
@@ -79,11 +79,10 @@ W **Historii przeglądów** wybierz bieżący przegląd i przegląd do porównan
 | Wynik | Jak go odczytać |
 |---|---|
 | Nowy | Brak dopasowania we wcześniejszych danych. |
-| Zmieniony | Różnią się adresy, nazwy, usługi, model, firmware lub klasa. |
+| Zmieniony | Różnią się adresy, nazwy, usługi, model lub firmware. |
 | Nie sprawdzono | Bieżący przegląd nie objął tego urządzenia. |
 | Zniknął | Kompletny przegląd objął poprzedni adres i urządzenie nie odpowiedziało. Port, który zniknął, jest raportowany tylko wtedy, gdy skan go sprawdził. |
 
-**Wzorzec obiektu**: zapisz wybrany przegląd jako wzorzec, zaznacz oczekiwane urządzenia i **Zapisz wybór**. **Przegląd według wzorca** pokazuje odstępstwa. Uzgodnioną zmianę zaakceptuj z uzasadnieniem. Powstaje nowa wersja wzorca, a poprzednie zostają w historii.
 
 **Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV i JSON.
 

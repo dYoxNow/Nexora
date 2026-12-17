@@ -16,6 +16,9 @@ struct Identity {
     scope: Scope,
     ips: BTreeSet<IpAddr>,
     macs: Addresses,
+    /// Pary IP i MAC, także z adresami MAC administrowanymi lokalnie („losowymi”).
+    /// Taki adres nie identyfikuje urządzenia sam, ale razem z tym samym IP tak.
+    pairs: BTreeSet<(IpAddr, [u8; 6])>,
     traits: BTreeSet<(u8, String)>,
     warnings: BTreeSet<&'static str>,
     routed: bool,
@@ -38,6 +41,11 @@ fn identities(scan: &Scan) -> BTreeMap<Uuid, Identity> {
             item.warnings.insert("za bramą");
         }
         for address in e.values(Mac).filter_map(mac) {
+            let shared =
+                address.starts_with(&[0, 0, 94, 0, 1]) || address.starts_with(&[0, 0, 94, 0, 2]);
+            if !item.routed && !shared {
+                item.pairs.extend(item.ips.iter().map(|&ip| (ip, address)));
+            }
             if address[0] & 2 != 0 {
                 item.warnings.insert("losowy");
             } else if address.starts_with(&[0, 0, 94, 0, 1])
@@ -102,6 +110,7 @@ fn identities(scan: &Scan) -> BTreeMap<Uuid, Identity> {
 struct Lookup {
     by_mac: BTreeMap<(Scope, [u8; 6]), Ids>,
     by_ip: BTreeMap<(Scope, IpAddr), Ids>,
+    by_pair: BTreeMap<(Scope, IpAddr, [u8; 6]), Ids>,
     macs: BTreeMap<Uuid, Addresses>,
 }
 impl Lookup {
@@ -109,6 +118,12 @@ impl Lookup {
         for &ip in &i.ips {
             self.by_ip
                 .entry((i.scope.clone(), ip))
+                .or_default()
+                .insert(id);
+        }
+        for &(ip, m) in &i.pairs {
+            self.by_pair
+                .entry((i.scope.clone(), ip, m))
                 .or_default()
                 .insert(id);
         }
@@ -127,6 +142,17 @@ impl Lookup {
             return None;
         }
         let ids = self.by_mac.get(&(i.scope.clone(), *i.macs.first()?))?;
+        (ids.len() == 1).then(|| *ids.first().unwrap())
+    }
+    /// Jedyny wcześniejszy host z tą samą parą IP i MAC (także MAC lokalnym).
+    fn matching_pair(&self, i: &Identity) -> Option<Uuid> {
+        let ids = i
+            .pairs
+            .iter()
+            .filter_map(|(ip, m)| self.by_pair.get(&(i.scope.clone(), *ip, *m)))
+            .flatten()
+            .copied()
+            .collect::<Ids>();
         (ids.len() == 1).then(|| *ids.first().unwrap())
     }
     fn related(&self, i: &Identity) -> Ids {
@@ -184,7 +210,11 @@ pub fn correlate(mut scan: Scan, history: &[Review], known: &[Host]) -> Review {
     order.sort_by_key(|(_, i)| i.macs.is_empty());
     let mut claims = BTreeMap::<Uuid, Vec<Uuid>>::new();
     for (id, i) in &order {
-        if i.conflict || i.traits.is_empty() || lookup.matching_mac(i).is_some() {
+        if i.conflict
+            || i.traits.is_empty()
+            || lookup.matching_mac(i).is_some()
+            || lookup.matching_pair(i).is_some()
+        {
             continue;
         }
         let matches = lookup
@@ -210,6 +240,7 @@ pub fn correlate(mut scan: Scan, history: &[Review], known: &[Host]) -> Review {
         let candidate = local
             .matching_mac(i)
             .or_else(|| lookup.matching_mac(i))
+            .or_else(|| (!i.conflict).then(|| lookup.matching_pair(i)).flatten())
             .or_else(|| unique.get(&id).copied())
             .unwrap_or(id);
         let chosen = if local
@@ -269,6 +300,26 @@ mod tests {
         Scan::new(1, ScanStatus::Import)
     }
     #[test]
+    fn same_ip_and_local_mac_is_the_same_host_across_reviews() {
+        // Regresja: host z MAC administrowanym lokalnie (np. 16:FE:BF:…) i tym samym IP
+        // był w przeglądzie jednocześnie „Nowy” i „Zniknął”.
+        const LOCAL: &str = "16:FE:BF:DA:98:3B";
+        let mut old = empty();
+        let a = add(&mut old, 31, LOCAL, "", "", "");
+        let history = [Review::new(old, &[])];
+        let mut s = empty();
+        let b = add(&mut s, 31, LOCAL, "", "", "");
+        let now = correlate(s, &history, &[]);
+        assert_eq!(now.hosts.len(), 1);
+        assert_eq!(now.hosts[0].id, a);
+        assert!(now.scan.observations.iter().all(|o| o.host_id != b));
+        // Ten sam lokalny MAC pod innym IP nie wystarcza do połączenia.
+        let mut s = empty();
+        let c = add(&mut s, 32, LOCAL, "", "", "");
+        let now = correlate(s, &history, &[]);
+        assert_eq!(now.hosts[0].id, c);
+    }
+    #[test]
     fn mac_keeps_dhcp_and_manual_fields_and_replacement_is_separate() {
         let mut old = empty();
         let a = add(&mut old, 1, A, "unit", "", "");
@@ -307,7 +358,9 @@ mod tests {
     }
     #[test]
     fn weak_evidence_never_collapses() {
-        for m in ["02:11:22:33:44:55", "00:00:5E:00:01:07", ""] {
+        // Wirtualny MAC VRRP jest współdzielony przez routery, a samo IP to za mało.
+        // Lokalny MAC z tym samym IP łączy test same_ip_and_local_mac_is_the_same_host….
+        for m in ["00:00:5E:00:01:07", ""] {
             let mut s = empty();
             let a = add(&mut s, 1, m, "", "", "");
             let mut next = empty();

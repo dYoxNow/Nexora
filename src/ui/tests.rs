@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::HostClass;
 
 fn frame(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> usize {
     let mut output = ctx.run_ui(
@@ -39,7 +40,6 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
                 } else {
                     View::L3
                 };
-                app.subnet = app.map.groups.first().map(|g| g.subnet.clone());
             }
             if page == 2 {
                 app.draft = Some(app.rows[0].h.clone());
@@ -176,6 +176,14 @@ fn atomic_write_refuses_to_replace_unconfirmed_files() -> Result<()> {
     assert_eq!(std::fs::read(&path)?, b"3");
     assert_eq!(std::fs::read_dir(d.path())?.count(), 1);
     Ok(())
+}
+
+#[test]
+fn terminal_progress_bar_is_fixed_width_and_clamped() {
+    use super::scan::progress_bar;
+    assert_eq!(progress_bar(0.5, 3, 6, 10), "[#####.....]  50%  3/6");
+    assert_eq!(progress_bar(0., 0, 0, 4), "[....]   0%");
+    assert_eq!(progress_bar(2., 9, 9, 4), "[####] 100%  9/9");
 }
 
 #[test]

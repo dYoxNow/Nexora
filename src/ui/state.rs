@@ -176,7 +176,6 @@ impl App {
     pub(super) fn replace(&mut self, project: Project) {
         self.project = project;
         self.history.clear();
-        self.editing_template = false;
         self.legacy = None;
         self.current = self.project.reviews.len().saturating_sub(1);
         self.previous = self.current.checked_sub(1);
@@ -187,15 +186,10 @@ impl App {
         };
         self.last = None;
         self.query.clear();
-        self.class = None;
         self.pins.clear();
-        self.exclude.clear();
         self.draft = None;
-        self.note.clear();
         self.view = View::L3;
-        self.subnet = None;
         self.pending = None;
-        self.template = false;
         self.message.clear();
         self.dirty = Dirty::default();
         self.host_edits.clear();
@@ -599,18 +593,6 @@ impl App {
         }
         self.refresh();
         self.message = "Zapisano opis hosta.".into();
-        Ok(())
-    }
-    pub(super) fn save_version(&mut self, b: Baseline) -> Result<()> {
-        if let Some(db) = &mut self.project.db {
-            db.save_baseline(&b, self.project.versions.last().map(|b| b.id))?;
-        }
-        self.project.versions.push(b);
-        self.note.clear();
-        self.exclude.clear();
-        self.template = false;
-        self.refresh();
-        self.message = "Zapisano wersję wzorca.".into();
         Ok(())
     }
 }

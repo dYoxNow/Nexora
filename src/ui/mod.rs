@@ -1,5 +1,7 @@
 mod hosts;
 mod map;
+#[path = "../../native/mark.rs"]
+mod mark;
 mod reviews;
 mod scan;
 mod state;
@@ -9,7 +11,7 @@ use crate::{
     classify::Review,
     diff::Changes,
     domain::{Adapter, local},
-    model::{Host, HostClass, Scan},
+    model::{Host, Scan},
     reports::{self, offline::Report},
     scan::plan::{OtOptions, Profile},
     store::Store,
@@ -74,17 +76,11 @@ struct App {
     history: Vec<Changes>,
     deviations: Changes,
     query: String,
-    class: Option<HostClass>,
     descending: bool,
-    subnet: Option<String>,
     draft: Option<Host>,
     view: View,
     layout: Layout,
     pins: BTreeMap<Uuid, [f32; 2]>,
-    note: String,
-    exclude: BTreeSet<Uuid>,
-    template: bool,
-    editing_template: bool,
     focus_search: bool,
     wide: bool,
     settings: bool,
@@ -92,6 +88,10 @@ struct App {
     cards: Vec<Adapter>,
     card: usize,
     range: String,
+    /// Zakres jako dwa adresy „od–do” zamiast prefiksu z maską.
+    span: bool,
+    range_from: String,
+    range_to: String,
     preset: scan::Preset,
     profile: Profile,
     ot: OtOptions,
@@ -134,17 +134,11 @@ impl Default for App {
             history: vec![],
             deviations: Changes::default(),
             query: String::new(),
-            class: None,
             descending: false,
-            subnet: None,
             draft: None,
             view: View::L3,
             layout: Layout::Layered,
             pins: BTreeMap::new(),
-            note: String::new(),
-            exclude: BTreeSet::new(),
-            template: false,
-            editing_template: false,
             focus_search: false,
             wide: true,
             settings: false,
@@ -152,6 +146,9 @@ impl Default for App {
             cards: vec![],
             card: 0,
             range: String::new(),
+            span: false,
+            range_from: String::new(),
+            range_to: String::new(),
             preset: scan::Preset::Ot,
             profile: Profile::OtSafe,
             ot: OtOptions::default(),
@@ -261,7 +258,7 @@ impl App {
             let name_w = (text_w + 34.).clamp(150., if compact { 220. } else { 320. });
             let name = Frame::new()
                 .corner_radius(8)
-                .inner_margin(Margin::symmetric(6, 3))
+                .inner_margin(Margin::symmetric(6, 0))
                 .show(ui, |ui| {
                     ui.add_enabled(
                         !locked,
@@ -272,6 +269,9 @@ impl App {
                             .frame(Frame::NONE)
                             .char_limit(120)
                             .desired_width(name_w)
+                            .min_size(egui::vec2(0., theme::BUTTON_H))
+                            .margin(Margin::ZERO)
+                            .align(egui::Align2::LEFT_CENTER)
                             .hint_text(Text::new("Nowy obiekt").font(bold(18.)).color(p.muted)),
                     )
                 })
@@ -279,8 +279,8 @@ impl App {
             let focused = name.has_focus();
             let hovered = name.hovered();
             let line = egui::Rect::from_min_max(
-                egui::pos2(name.rect.left(), name.rect.bottom() + 3.),
-                egui::pos2(name.rect.right(), name.rect.bottom() + 4.5),
+                egui::pos2(name.rect.left(), name.rect.center().y + 13.),
+                egui::pos2(name.rect.right(), name.rect.center().y + 14.5),
             );
             if focused || hovered {
                 ui.painter()
@@ -306,13 +306,9 @@ impl App {
                     self.action(Self::start_scan);
                 }
             }
-            let (fraction, text) = self.progress_state();
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                 ui.set_height(height);
                 self.project_actions(ui, compact);
-                ui.add_space(6.);
-                let bar = ui.available_width().max(120.);
-                theme::progress(&p, ui, bar, fraction, &text);
             });
         });
     }
@@ -519,20 +515,7 @@ impl App {
         ui.horizontal(|ui| {
             let (r, resp) = ui.allocate_exact_size(vec2(48., 40.), egui::Sense::click());
             let mark = egui::Rect::from_center_size(r.center(), vec2(34., 34.));
-            ui.painter().rect(
-                mark,
-                9.,
-                C::TRANSPARENT,
-                Stroke::new(2.5, p.accent),
-                egui::StrokeKind::Inside,
-            );
-            ui.painter().text(
-                mark.center(),
-                egui::Align2::CENTER_CENTER,
-                "N",
-                bold(18.),
-                p.accent,
-            );
+            theme::paint_mark(ui.painter(), mark, p.border);
             if resp
                 .on_hover_text(if wide { "Zwiń menu" } else { "Rozwiń menu" })
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -594,7 +577,11 @@ impl App {
             let (dot, text) = if let Some(live) = &self.live {
                 (
                     p.good,
-                    format!("Skanowanie  ·  {:.0} pakietów/s", live.rate),
+                    format!(
+                        "Skanowanie  ·  {}  ·  {:.0} pakietów/s",
+                        self.progress_state().1,
+                        live.rate
+                    ),
                 )
             } else if self.job.is_some() {
                 (p.accent2, "Odczyt pliku…".into())
@@ -840,6 +827,7 @@ impl App {
                 caption(&p, ui, "Wykonawca raportów");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.operator)
+                        .min_size(egui::vec2(0., theme::FIELD_H))
                         .desired_width(380.)
                         .hint_text("Imię i nazwisko lub firma"),
                 );
@@ -917,7 +905,12 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1360., 820.])
             .with_min_inner_size([1040., 640.])
-            .with_app_id("Nexora"),
+            .with_app_id("Nexora")
+            .with_icon(Arc::new(egui::IconData {
+                rgba: mark::rgba(64),
+                width: 64,
+                height: 64,
+            })),
         centered: true,
         persist_window: false,
         ..Default::default()

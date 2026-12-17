@@ -1,4 +1,4 @@
-use crate::{model::HostClass, reports};
+use crate::reports;
 use eframe::egui::{
     self, Align2, Button, Color32 as C, CornerRadius, FontFamily, FontId, Frame, Margin, Response,
     RichText, Sense, Stroke, TextStyle, Ui, pos2, vec2,
@@ -107,22 +107,7 @@ impl Mode {
     }
 }
 
-impl Palette {
-    pub fn class(&self, c: HostClass) -> C {
-        let dark = self.dark;
-        match c {
-            HostClass::It if dark => C::from_rgb(106, 168, 255),
-            HostClass::It => C::from_rgb(29, 92, 200),
-            HostClass::Ot if dark => C::from_rgb(255, 181, 71),
-            HostClass::Ot => C::from_rgb(168, 88, 0),
-            HostClass::Cctv if dark => C::from_rgb(197, 139, 255),
-            HostClass::Cctv => C::from_rgb(118, 56, 184),
-            HostClass::Network if dark => C::from_rgb(57, 217, 196),
-            HostClass::Network => C::from_rgb(0, 128, 112),
-            HostClass::Unknown => self.muted,
-        }
-    }
-}
+impl Palette {}
 
 pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("Bold".into()))
@@ -209,6 +194,11 @@ pub fn configure(ctx: &egui::Context, mode: Mode) {
 
 pub const BUTTON_H: f32 = 34.;
 
+/// Wysokość jednowierszowego pola tekstowego. egui 0.38 wyrównuje podpowiedź (hint)
+/// do środka tylko wtedy, gdy pole ma jawny `min_size`; bez niego podpowiedź
+/// przykleja się do górnej krawędzi pola o wysokości `interact_size`.
+pub const FIELD_H: f32 = 32.;
+
 pub fn card(p: &Palette) -> Frame {
     Frame::new()
         .fill(p.card)
@@ -254,45 +244,6 @@ pub fn pill(ui: &mut Ui, text: &str, fg: C, bg: C) -> Response {
     ui.painter()
         .galley(rect.center() - galley.size() / 2., galley, fg);
     response
-}
-
-pub fn chip(p: &Palette, ui: &mut Ui, text: &str, on: bool, dot: Option<C>) -> Response {
-    let font = if on {
-        bold(13.)
-    } else {
-        FontId::proportional(13.)
-    };
-    let fg = if on { p.accent_text } else { p.text };
-    let galley = ui.painter().layout_no_wrap(text.into(), font, fg);
-    let pad = if dot.is_some() { 34. } else { 24. };
-    let size = vec2(galley.size().x + pad, 32.);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if on {
-        p.accent
-    } else if response.hovered() {
-        p.raised
-    } else {
-        p.card
-    };
-    ui.painter().rect(
-        rect,
-        16.,
-        fill,
-        Stroke::new(1., if on { p.accent } else { p.border }),
-        egui::StrokeKind::Inside,
-    );
-    let mut x = rect.left() + 12.;
-    if let Some(c) = dot {
-        ui.painter().circle_filled(
-            pos2(x + 4., rect.center().y),
-            4.,
-            if on { p.accent_text } else { c },
-        );
-        x += 12.;
-    }
-    ui.painter()
-        .galley(pos2(x, rect.center().y - galley.size().y / 2.), galley, fg);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 pub fn toggle(p: &Palette, ui: &mut Ui, on: &mut bool) -> Response {
@@ -351,7 +302,7 @@ pub fn segmented<T: PartialEq + Copy>(
     width: f32,
 ) -> bool {
     let h = 34.;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
+    let (rect, base) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     ui.painter().rect(
         rect,
         h / 2.,
@@ -367,7 +318,7 @@ pub fn segmented<T: PartialEq + Copy>(
             vec2(w, h - 6.),
         );
         let response = ui
-            .interact(cell, ui.scope_id().with(("seg", i)), Sense::click())
+            .interact(cell, base.id.with(("seg", i)), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let on = *value == *v;
         if on {
@@ -407,55 +358,6 @@ pub fn stat(p: &Palette, ui: &mut Ui, value: &str, label: &str, color: C, width:
                 ui.add(egui::Label::new(RichText::new(label).size(12.).color(p.muted)).truncate());
             });
         });
-}
-
-/// Pasek postępu w kształcie pigułki z tekstem wyśrodkowanym w środku.
-pub fn progress(
-    p: &Palette,
-    ui: &mut Ui,
-    width: f32,
-    fraction: Option<f32>,
-    text: &str,
-) -> Response {
-    let h = 26.;
-    let (rect, response) = ui.allocate_exact_size(vec2(width.max(60.), h), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect(
-        rect,
-        h / 2.,
-        p.raised,
-        Stroke::new(1., p.border),
-        egui::StrokeKind::Inside,
-    );
-    let inner = rect.shrink(3.);
-    match fraction {
-        Some(f) if f > 0. => {
-            let w = (inner.width() * f.clamp(0., 1.)).max(inner.height());
-            let bar = egui::Rect::from_min_size(inner.min, vec2(w, inner.height()));
-            painter.rect_filled(bar, inner.height() / 2., p.accent);
-        }
-        Some(_) => {}
-        None => {
-            let time = ui.input(|i| i.time) as f32;
-            let w = inner.width() * 0.28;
-            let x = inner.left() + (inner.width() + w) * ((time * 0.45).fract()) - w;
-            let bar = egui::Rect::from_min_size(pos2(x, inner.top()), vec2(w, inner.height()))
-                .intersect(inner);
-            if bar.width() > 0. {
-                painter.rect_filled(bar, inner.height() / 2., p.accent.gamma_multiply(0.8));
-            }
-            ui.ctx().request_repaint();
-        }
-    }
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::proportional(12.5), p.text);
-    let pos = pos2(
-        (rect.center().x - galley.size().x / 2.).max(rect.left() + 12.),
-        rect.center().y - galley.size().y / 2.,
-    );
-    painter
-        .with_clip_rect(rect.shrink2(vec2(10., 0.)))
-        .galley(pos, galley, p.text);
-    response
 }
 
 /// Tło z delikatną siatką kropek, rysowane jedną teksturą powtarzaną po całym obszarze.
@@ -613,4 +515,43 @@ pub fn icon_button(
     } else {
         response.on_hover_text(label)
     }
+}
+
+/// Znak Nexora (jak ikona .exe): biały sześciokąt z plusem na czarnym kwadracie.
+pub fn paint_mark(painter: &egui::Painter, rect: egui::Rect, border: C) {
+    let back = C::from_rgb(12, 12, 14);
+    let u = rect.width() / 32.;
+    painter.rect(
+        rect,
+        9. * u,
+        back,
+        Stroke::new(1., border),
+        egui::StrokeKind::Inside,
+    );
+    let c = rect.center();
+    let r = 11. * u;
+    let h = r * 3f32.sqrt() / 2.;
+    let hexagon = vec![
+        c + vec2(-r, 0.),
+        c + vec2(-r / 2., -h),
+        c + vec2(r / 2., -h),
+        c + vec2(r, 0.),
+        c + vec2(r / 2., h),
+        c + vec2(-r / 2., h),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        hexagon,
+        C::from_rgb(245, 245, 247),
+        Stroke::NONE,
+    ));
+    painter.rect_filled(
+        egui::Rect::from_center_size(c, vec2(3.2 * u, 12. * u)),
+        0.,
+        back,
+    );
+    painter.rect_filled(
+        egui::Rect::from_center_size(c, vec2(12. * u, 3.2 * u)),
+        0.,
+        back,
+    );
 }

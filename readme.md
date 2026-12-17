@@ -1,6 +1,6 @@
 # Nexora 2.1
 
-Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami, a kolejne przeglądy porównuje ze sobą i ze wzorcem obiektu. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
+Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami i porównuje kolejne przeglądy ze sobą. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
 
 ## Wymagania
 
@@ -12,7 +12,7 @@ Nexora to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiekta
 
 1. Rozpakuj `Nexora-Portable.zip` do lokalnego folderu i porównaj sumę `Nexora.exe` z plikiem `SHA256SUMS.txt`.
 2. Uruchom `Nexora.exe`. Wpisz nazwę obiektu w górnym pasku, w widoku **Skan** wybierz kartę sieciową, zakres i profil (OT, IT albo Własny), a potem naciśnij **Skanuj** (F5). Terminal w widoku Skan pokazuje na żywo każdą wykonywaną komendę.
-3. Wyniki zobaczysz w widokach **Sieć** (hosty, podsieci i połączenia L2) i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
+3. Wyniki zobaczysz w widokach **Sieć** (hosty i połączenia L2) i **Przeglądy**. Zapisz projekt (Ctrl+S), aby przy następnej wizycie porównać nowy przegląd z poprzednim.
 
 Pełny opis pracy z programem znajduje się w [instrukcji](docs/instrukcja.md).
 

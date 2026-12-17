@@ -36,6 +36,8 @@ pub(super) struct Live {
     announced: Option<Phase>,
     ports: Vec<u16>,
     sample: (Instant, u64),
+    /// Ostatni sprawdzany cel, pokazywany w linii poleceń terminala.
+    pub last: String,
 }
 
 impl Live {
@@ -58,12 +60,77 @@ impl Live {
         self.progress = self.progress.max(from + (to - from) * f);
     }
 
+    /// Bieżąca akcja w stylu powłoki, np. „tcp-connect 192.0.2.10:502”.
+    pub fn action(&self) -> String {
+        let verb = match self.phase {
+            Phase::Discovery => "arp-scan",
+            Phase::Ports => "tcp-connect",
+            Phase::Services => "udp-probe",
+        };
+        if self.phase == Phase::Discovery {
+            format!("{verb} --icmp …  odpowiada {} hostów", self.found.len())
+        } else if self.last.is_empty() {
+            format!("{verb} …")
+        } else {
+            format!("{verb} {}", self.last)
+        }
+    }
+
+    /// Pasek postępu w stylu apt: „[###.....]  42%  12/254”.
+    pub fn bar(&self, width: usize) -> String {
+        progress_bar(self.overall(), self.done, self.total, width)
+    }
+
     pub fn phase_label(&self) -> &'static str {
         match self.phase {
             Phase::Discovery => "Wykrywanie hostów",
             Phase::Ports => "Porty i usługi",
             Phase::Services => "Zapytania UDP",
         }
+    }
+}
+
+pub(super) fn progress_bar(f: f32, done: usize, total: usize, width: usize) -> String {
+    let f = f.clamp(0., 1.);
+    let fill = ((f * width as f32).round() as usize).min(width);
+    let count = if total > 0 {
+        format!("  {done}/{total}")
+    } else {
+        String::new()
+    };
+    format!(
+        "[{}{}] {:>3.0}%{count}",
+        "#".repeat(fill),
+        ".".repeat(width - fill),
+        f * 100.
+    )
+}
+
+fn range_field<'t>(text: &'t mut String, width: f32, hint: &str) -> egui::TextEdit<'t> {
+    egui::TextEdit::singleline(text)
+        .min_size(egui::vec2(0., theme::FIELD_H))
+        .font(egui::TextStyle::Monospace)
+        .desired_width(width)
+        .margin(Margin::symmetric(8, 7))
+        .hint_text(hint.to_owned())
+}
+
+/// Pierwszy i ostatni adres hosta pierwszego prefiksu IPv4 z pola maski.
+pub(super) fn span_of(range: &str) -> Option<(std::net::Ipv4Addr, std::net::Ipv4Addr)> {
+    let first = range
+        .split([',', ';', '\n'])
+        .map(str::trim)
+        .find(|s| !s.is_empty())?;
+    if let Some((a, b)) = first.split_once('-') {
+        return Some((a.trim().parse().ok()?, b.trim().parse().ok()?));
+    }
+    let net: ipnet::Ipv4Net = first.parse().ok()?;
+    if net.prefix_len() <= 30 {
+        let lo = u32::from(net.network()) + 1;
+        let hi = u32::from(net.broadcast()) - 1;
+        Some((lo.into(), hi.into()))
+    } else {
+        Some((net.network(), net.broadcast()))
     }
 }
 
@@ -352,6 +419,39 @@ impl App {
             .map(ScanPlan::from_adapter)
             .map(|p| p.ranges.join(", "))
             .unwrap_or_default();
+        self.fill_span();
+    }
+
+    /// Wypełnia pola „od” i „do” pierwszym prefiksem z pola maski (bez adresu sieci i rozgłoszenia).
+    fn fill_span(&mut self) {
+        if let Some((from, to)) = span_of(&self.range) {
+            self.range_from = from.to_string();
+            self.range_to = to.to_string();
+        }
+    }
+
+    /// Zakresy przekazywane do silnika, zależnie od trybu „maska” albo „od–do”.
+    pub(super) fn ranges(&self) -> std::result::Result<Vec<String>, String> {
+        if !self.span {
+            return Ok(self
+                .range
+                .split([',', ';', '\n'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect());
+        }
+        let parse = |s: &str, what: &str| {
+            s.trim()
+                .parse::<std::net::Ipv4Addr>()
+                .map_err(|_| format!("Podaj poprawny adres IPv4 w polu „{what}”."))
+        };
+        let from = parse(&self.range_from, "od")?;
+        let to = parse(&self.range_to, "do")?;
+        if from > to {
+            return Err("Adres „od” jest wyższy niż adres „do”.".into());
+        }
+        Ok(vec![format!("{from}-{to}")])
     }
 
     fn set_preset(&mut self, preset: Preset) {
@@ -376,6 +476,9 @@ impl App {
         }
         serde_json::json!({
             "range": self.range,
+            "span": self.span,
+            "from": self.range_from,
+            "to": self.range_to,
             "preset": self.preset.key(),
             "tempo": tempo,
             "ports": self.ports,
@@ -392,6 +495,14 @@ impl App {
         };
         if let Some(r) = v["range"].as_str().filter(|r| !r.trim().is_empty()) {
             self.range = r.to_owned();
+        }
+        self.span = v["span"].as_bool().unwrap_or(false);
+        if let (Some(f), Some(t)) = (v["from"].as_str(), v["to"].as_str()) {
+            self.range_from = f.to_owned();
+            self.range_to = t.to_owned();
+        }
+        if self.range_from.trim().is_empty() {
+            self.fill_span();
         }
         self.profile = match v["tempo"].as_str() {
             Some("it") => Profile::ItStandard,
@@ -439,13 +550,7 @@ impl App {
             .cloned()
             .context("Wybierz kartę sieciową.")?;
         let mut plan = ScanPlan::from_adapter(&card);
-        plan.ranges = self
-            .range
-            .split([',', ';', '\n'])
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
+        plan.ranges = self.ranges().map_err(anyhow::Error::msg)?;
         plan.profile = self.profile;
         plan.ot = if self.profile == Profile::PassiveOnly {
             OtOptions::default()
@@ -638,6 +743,7 @@ impl App {
             announced: None,
             ports: vec![],
             sample: (Instant::now(), 0),
+            last: String::new(),
         });
         self.last = None;
         self.message.clear();
@@ -695,6 +801,7 @@ impl App {
                     }
                 }
                 ScanEvent::HostUp { ip, mac, via, .. } => {
+                    live.last = ip.to_string();
                     let fresh = !live.found.iter().any(|f| f.ip == *ip);
                     if let Some(f) = live.found.iter_mut().find(|f| f.ip == *ip) {
                         f.mac = f.mac.or(*mac);
@@ -726,6 +833,7 @@ impl App {
                     }
                 }
                 ScanEvent::Port { target, state, .. } => {
+                    live.last = target.to_string();
                     if live.phase == Phase::Discovery {
                         live.phase = Phase::Ports;
                         live.done = 0;
@@ -764,6 +872,7 @@ impl App {
                     detail,
                     ..
                 } if !name.is_empty() => {
+                    live.last = format!("{target}/{proto}");
                     term.push(
                         Tone::Open,
                         format!(
@@ -871,14 +980,8 @@ impl App {
         self.current = self.project.reviews.len() - 1;
         self.previous = self.current.checked_sub(1);
         self.query.clear();
-        self.class = None;
-        self.subnet = None;
         self.draft = None;
         self.refresh();
-        if self.template {
-            self.template = false;
-            self.page = 2;
-        }
         count
     }
 
@@ -992,64 +1095,97 @@ impl App {
         let row = 19.;
         let font = FontId::monospace(12.5);
         let running = self.live.is_some();
-        let gutter = 74.;
+        // Podczas skanu dwie dodatkowe linie: bieżąca akcja i pasek postępu.
+        let status = self.live.as_ref().map(|l| {
+            let spin = ["|", "/", "-", "\\"][(ui.input(|i| i.time) * 8.) as usize % 4];
+            let secs = l.started.elapsed().as_secs();
+            let cols = ((body.width() - 380.) / 7.6).clamp(10., 40.) as usize;
+            (
+                l.action(),
+                format!(
+                    "{}  {spin} {:02}:{:02}  {}",
+                    l.bar(cols),
+                    secs / 60,
+                    secs % 60,
+                    l.phase_label()
+                ),
+            )
+        });
+        let extra = if status.is_some() { 2 } else { 1 };
         ScrollArea::vertical()
             .id_salt("terminal")
             .stick_to_bottom(true)
             .auto_shrink([false, false])
-            .show_rows(&mut inner, row, self.term.lines.len() + 1, |ui, range| {
-                let w = ui.available_width() - 8.;
-                for i in range {
-                    let (rect, _) = ui.allocate_exact_size(vec2(w, row), egui::Sense::hover());
-                    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                    let Some(l) = self.term.lines.get(i) else {
-                        let x = painter.text(
-                            rect.left_center() + vec2(gutter, 0.),
-                            egui::Align2::LEFT_CENTER,
-                            format!("{}:~$", self.term.prompt),
-                            font.clone(),
-                            p.accent2,
-                        );
-                        let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
-                        if blink {
-                            painter.rect_filled(
-                                egui::Rect::from_min_size(
-                                    egui::pos2(x.right() + 8., rect.top() + 3.),
-                                    vec2(8., row - 6.),
-                                ),
-                                1.,
-                                p.text.gamma_multiply(0.8),
+            .show_rows(
+                &mut inner,
+                row,
+                self.term.lines.len() + extra,
+                |ui, range| {
+                    let w = ui.available_width() - 8.;
+                    for i in range {
+                        let (rect, _) = ui.allocate_exact_size(vec2(w, row), egui::Sense::hover());
+                        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+                        let Some(l) = self.term.lines.get(i) else {
+                            if let Some((_, bar)) =
+                                status.as_ref().filter(|_| i > self.term.lines.len())
+                            {
+                                painter.text(
+                                    rect.left_center(),
+                                    egui::Align2::LEFT_CENTER,
+                                    bar,
+                                    font.clone(),
+                                    p.accent,
+                                );
+                                continue;
+                            }
+                            let mut x = painter.text(
+                                rect.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                format!("{}:~$", self.term.prompt),
+                                font.clone(),
+                                p.accent2,
                             );
-                        }
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_millis(400));
-                        continue;
-                    };
-                    if !l.text.is_empty() && !l.text.starts_with("    ") {
+                            if let Some((action, _)) = &status {
+                                x = painter.text(
+                                    x.right_center() + vec2(8., 0.),
+                                    egui::Align2::LEFT_CENTER,
+                                    action,
+                                    font.clone(),
+                                    p.text,
+                                );
+                            }
+                            let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
+                            if blink {
+                                painter.rect_filled(
+                                    egui::Rect::from_min_size(
+                                        egui::pos2(x.right() + 8., rect.top() + 3.),
+                                        vec2(8., row - 6.),
+                                    ),
+                                    1.,
+                                    p.text.gamma_multiply(0.8),
+                                );
+                            }
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(400));
+                            continue;
+                        };
+                        let color = match l.tone {
+                            Tone::Prompt => p.accent2,
+                            Tone::Info | Tone::Open => p.text,
+                            Tone::Good => p.good,
+                            Tone::Quiet => p.muted.gamma_multiply(0.75),
+                            Tone::Warn => p.warn,
+                        };
                         painter.text(
                             rect.left_center(),
                             egui::Align2::LEFT_CENTER,
-                            &l.time,
+                            &l.text,
                             font.clone(),
-                            p.muted.gamma_multiply(0.7),
+                            color,
                         );
                     }
-                    let color = match l.tone {
-                        Tone::Prompt => p.accent2,
-                        Tone::Info | Tone::Open => p.text,
-                        Tone::Good => p.good,
-                        Tone::Quiet => p.muted.gamma_multiply(0.75),
-                        Tone::Warn => p.warn,
-                    };
-                    painter.text(
-                        rect.left_center() + vec2(gutter, 0.),
-                        egui::Align2::LEFT_CENTER,
-                        &l.text,
-                        font.clone(),
-                        color,
-                    );
-                }
-            });
+                },
+            );
         if clear {
             self.term.lines.clear();
         }
@@ -1151,13 +1287,25 @@ impl App {
                 caption(&p, ui, "Zakres adresów");
                 ui.horizontal(|ui| {
                     let button = 96.;
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.range)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(inner - button - 10.)
-                            .margin(Margin::symmetric(8, 7))
-                            .hint_text("np. 10.20.0.0/24, 10.20.1.10-10.20.1.50"),
-                    );
+                    let field = range_field;
+                    let free = inner - button - 10.;
+                    if self.span {
+                        let label = |ui: &mut Ui, t: &str| {
+                            ui.label(Text::new(t).size(13.).color(p.muted));
+                        };
+                        // Dwa pola po 50% miejsca minus etykiety „od” i „do”.
+                        let half = ((free - 2. * 26. - 10.) / 2.).max(80.);
+                        label(ui, "od");
+                        ui.add(field(&mut self.range_from, half, "10.1.2.1"));
+                        label(ui, "do");
+                        ui.add(field(&mut self.range_to, half, "10.3.10.254"));
+                    } else {
+                        ui.add(field(
+                            &mut self.range,
+                            free,
+                            "np. 10.20.0.0/24, 10.20.1.10-10.20.1.50",
+                        ));
+                    }
                     if ui
                         .add(ghost(&p, "Domyślny").min_size(vec2(button, theme::BUTTON_H)))
                         .on_hover_text("Podsieć wybranej karty")
@@ -1166,6 +1314,21 @@ impl App {
                         self.reset_range();
                     }
                 });
+                ui.add_space(4.);
+                let mut span = self.span;
+                if theme::segmented(
+                    &p,
+                    ui,
+                    &mut span,
+                    &[(false, "Według maski"), (true, "Według adresów od–do")],
+                    inner,
+                ) {
+                    self.span = span;
+                    if span && (self.range_from.trim().is_empty() || self.range_to.trim().is_empty())
+                    {
+                        self.fill_span();
+                    }
+                }
                 match self.scope() {
                     Ok(s) => {
                         let mut text = format!(
@@ -1230,6 +1393,7 @@ impl App {
                     ui.add_space(6.);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.ports)
+    .min_size(egui::vec2(0., theme::FIELD_H))
                             .font(egui::TextStyle::Monospace)
                             .desired_width(inner)
                             .margin(Margin::symmetric(8, 7))
@@ -1271,6 +1435,7 @@ impl App {
                             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                                 ui.add(
                                     egui::TextEdit::singleline(&mut self.community)
+    .min_size(egui::vec2(0., theme::FIELD_H))
                                         .desired_width(110.)
                                         .hint_text("public"),
                                 )
@@ -1314,14 +1479,16 @@ impl App {
     fn ot_probes(&mut self, ui: &mut Ui, inner: f32, active: bool) {
         let p = self.p;
         let enabled = self.ot_count();
-        let title = Text::new(format!("Zapytania do sterowników OT  ·  {enabled}/13"))
-            .font(bold(14.))
-            .color(if enabled == 0 { p.text } else { p.warn });
-        egui::CollapsingHeader::new(title)
-            .id_salt("ot")
-            .default_open(true)
-            .show_unindented(ui, |ui| {
-                ui.add_enabled_ui(active, |ui| {
+        // Sekcja zawsze widoczna: bez strzałki zwijania, nagłówek jak pozostałe pola.
+        ui.horizontal(|ui| {
+            caption(&p, ui, "Zapytania do sterowników OT");
+            ui.label(
+                Text::new(format!("{enabled}/13"))
+                    .font(bold(11.5))
+                    .color(if enabled == 0 { p.muted } else { p.warn }),
+            );
+        });
+        ui.add_enabled_ui(active, |ui| {
                     ui.horizontal(|ui| {
                         ui.add(
                             egui::Label::new(
@@ -1366,7 +1533,6 @@ impl App {
                         }
                     }
                 });
-            });
     }
 
     fn ot_count(&self) -> usize {

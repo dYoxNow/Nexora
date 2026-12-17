@@ -1,101 +1,10 @@
 use super::*;
 use crate::{
     model::Confidence,
-    topology::offline::{NO_L2, NO_SNMP_L2, confidence, relation},
+    topology::offline::{confidence, relation},
 };
 
 impl App {
-    /// Panel boczny widoku Sieć: podsieci (L3) z bramą, liczbą hostów i rozkładem klas.
-    /// Kliknięcie podsieci filtruje listę hostów.
-    pub(super) fn subnets(&mut self, ui: &mut Ui, width: f32, height: f32) {
-        let p = self.p;
-        let classes: BTreeMap<Uuid, HostClass> =
-            self.rows.iter().map(|r| (r.h.id, r.h.class)).collect();
-        card(&p).inner_margin(Margin::same(12)).show(ui, |ui| {
-            ui.set_width(width - 26.);
-            ui.set_min_height(height - 26.);
-            ui.horizontal(|ui| {
-                theme::heading(&p, ui, "Podsieci");
-                ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        Text::new(format!("{}", self.map.groups.len()))
-                            .font(bold(13.))
-                            .color(p.muted),
-                    );
-                });
-            });
-            ui.add_space(6.);
-            let mut pick = None;
-            ScrollArea::vertical()
-                .id_salt("subnets")
-                .auto_shrink([false, false])
-                .max_height(height - 110.)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 6.;
-                    let all = classes.values().copied().collect::<Vec<_>>();
-                    if subnet_item(
-                        &p,
-                        ui,
-                        "Wszystkie podsieci",
-                        "",
-                        &all,
-                        self.subnet.is_none(),
-                    )
-                    .clicked()
-                    {
-                        pick = Some(None);
-                    }
-                    for g in &self.map.groups {
-                        let list = g
-                            .hosts
-                            .iter()
-                            .filter_map(|id| classes.get(id).copied())
-                            .collect::<Vec<_>>();
-                        let gateway = g
-                            .gateways
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect::<Vec<_>>()
-                            .join(", ");
-                        let detail = if gateway.is_empty() {
-                            String::new()
-                        } else {
-                            format!("brama {gateway}")
-                        };
-                        let on = self.subnet.as_ref() == Some(&g.subnet);
-                        if subnet_item(&p, ui, &g.subnet, &detail, &list, on).clicked() {
-                            pick = Some(if on { None } else { Some(g.subnet.clone()) });
-                        }
-                    }
-                });
-            if let Some(s) = pick {
-                self.subnet = s;
-            }
-            ui.add_space(8.);
-            let scanned = self
-                .project
-                .reviews
-                .get(self.current)
-                .is_some_and(|r| r.scan.status != crate::model::ScanStatus::Import);
-            if self.map.links.is_empty() {
-                ui.label(
-                    Text::new(if scanned { NO_SNMP_L2 } else { NO_L2 })
-                        .size(12.)
-                        .color(p.muted),
-                );
-            } else if ui
-                .add(ghost(
-                    &p,
-                    &format!("Połączenia L2  ·  {}", self.map.links.len()),
-                ))
-                .clicked()
-            {
-                self.view = View::L2;
-            }
-        });
-    }
-
-    /// Panel boczny w trybie L2: lista relacji między urządzeniami z pewnością.
     pub(super) fn relations(&mut self, ui: &mut Ui, width: f32, height: f32) {
         let p = self.p;
         let by_id = self
@@ -295,7 +204,7 @@ impl App {
                         node,
                         10.,
                         if response.hovered() { p.raised } else { p.card },
-                        Stroke::new(1.5, p.class(row.h.class)),
+                        Stroke::new(1.5, p.accent2),
                         egui::StrokeKind::Inside,
                     );
                     let title = if row.fields[5].is_empty() {
@@ -321,90 +230,6 @@ impl App {
                 }
             });
     }
-}
-
-fn subnet_item(
-    p: &Palette,
-    ui: &mut Ui,
-    title: &str,
-    detail: &str,
-    classes: &[HostClass],
-    on: bool,
-) -> egui::Response {
-    let w = ui.available_width();
-    let h = if detail.is_empty() { 46. } else { 60. };
-    let (rect, response) = ui.allocate_exact_size(vec2(w, h), egui::Sense::click());
-    let fill = if on {
-        p.accent.gamma_multiply(0.16)
-    } else if response.hovered() {
-        p.raised
-    } else {
-        C::TRANSPARENT
-    };
-    ui.painter().rect(
-        rect,
-        10.,
-        fill,
-        Stroke::new(
-            1.,
-            if on {
-                p.accent
-            } else {
-                p.border.gamma_multiply(0.7)
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let painter = ui.painter().with_clip_rect(rect.shrink(4.));
-    painter.text(
-        rect.left_top() + vec2(12., 15.),
-        egui::Align2::LEFT_CENTER,
-        title,
-        if on {
-            bold(13.5)
-        } else {
-            FontId::monospace(13.)
-        },
-        p.text,
-    );
-    painter.text(
-        rect.right_top() + vec2(-12., 15.),
-        egui::Align2::RIGHT_CENTER,
-        classes.len().to_string(),
-        bold(13.),
-        if on { p.accent } else { p.muted },
-    );
-    if !detail.is_empty() {
-        painter.text(
-            rect.left_top() + vec2(12., 33.),
-            egui::Align2::LEFT_CENTER,
-            detail,
-            FontId::monospace(11.5),
-            p.muted,
-        );
-    }
-    let bar = egui::Rect::from_min_size(
-        egui::pos2(rect.left() + 12., rect.bottom() - 12.),
-        vec2(w - 24., 5.),
-    );
-    painter.rect_filled(bar, 2.5, p.raised);
-    if !classes.is_empty() {
-        let mut x = bar.left();
-        for c in HostClass::ALL {
-            let n = classes.iter().filter(|k| **k == c).count();
-            if n == 0 {
-                continue;
-            }
-            let seg = bar.width() * n as f32 / classes.len() as f32;
-            painter.rect_filled(
-                egui::Rect::from_min_size(egui::pos2(x, bar.top()), vec2(seg, bar.height())),
-                2.5,
-                p.class(c),
-            );
-            x += seg;
-        }
-    }
-    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn table_known(v: &str) -> &str {
