@@ -208,3 +208,61 @@ fn targets_skip_own_network_and_broadcast_addresses_once() {
             .is_empty()
     );
 }
+
+fn tunnel(if_type: u32, kind: &str, ip: &str, no_arp: bool) -> Adapter {
+    Adapter {
+        if_type,
+        kind: kind.into(),
+        ips: vec![ip.into()],
+        gateways: Vec::new(),
+        no_arp,
+        routes: vec![
+            "0.0.0.0/0".into(),
+            "224.0.0.0/4".into(),
+            "255.255.255.255/32".into(),
+            "10.20.0.0/16".into(),
+            "10.20.30.0/24".into(),
+            "10.9.0.5/32".into(),
+        ],
+        ..adapter()
+    }
+}
+
+#[test]
+fn every_kind_of_vpn_tunnel_is_treated_as_point_to_point() {
+    let cards = [
+        ("L2TP/PPTP/SSTP", tunnel(23, "VPN", "10.9.0.5/32", true)),
+        ("IKEv2", tunnel(131, "Tunel", "10.9.0.5/32", true)),
+        ("WireGuard", tunnel(53, "VPN", "10.9.0.5/24", true)),
+        ("OpenVPN DCO", tunnel(53, "VPN", "10.9.0.5/24", true)),
+        ("OpenVPN TAP", tunnel(6, "VPN", "10.9.0.5/24", false)),
+        ("GlobalProtect", tunnel(6, "VPN", "10.9.0.5/32", false)),
+        ("AnyConnect", tunnel(6, "VPN", "10.9.0.5/24", false)),
+        ("unknown", tunnel(1, "Inna", "10.9.0.5/32", false)),
+    ];
+    for (name, card) in cards {
+        assert!(card.point_to_point(), "{name}");
+        let plan = ScanPlan::from_adapter(&card);
+        assert_eq!(plan.ranges, ["10.20.30.0/24"], "{name}");
+        let summary = plan.validate(&card, &Ipv6Evidence::default()).unwrap();
+        assert!(summary.warning.is_none(), "{name}");
+    }
+    assert!(!adapter().point_to_point());
+    let lan_vpn = Adapter {
+        kind: "VPN".into(),
+        ..adapter()
+    };
+    assert!(!lan_vpn.point_to_point());
+}
+
+#[test]
+fn a_tunnel_scans_the_routed_network_containing_its_address_or_the_narrowest_one() {
+    let card = tunnel(23, "VPN", "10.9.0.5/32", true);
+    assert_eq!(remote_prefix(&card).unwrap().to_string(), "10.20.30.0/24");
+    let mut inside = card.clone();
+    inside.routes.push("10.9.0.0/24".into());
+    assert_eq!(remote_prefix(&inside).unwrap().to_string(), "10.9.0.0/24");
+    let mut bare = card.clone();
+    bare.routes.clear();
+    assert_eq!(remote_prefix(&bare).unwrap().to_string(), "10.9.0.0/24");
+}
