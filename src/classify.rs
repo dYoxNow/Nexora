@@ -56,6 +56,10 @@ const PROTOCOLS: &[(HostClass, &[&str])] = &[
         Ot,
         &[
             "modbus",
+            "modbus tcp",
+            "profinet rt",
+            "iec 61850 goose",
+            "iec 61850 sv",
             "modbus/tcp",
             "sunspec",
             "s7",
@@ -113,9 +117,12 @@ pub fn classify(e: &Evidence<'_>) -> (HostClass, String) {
     }
     for &(class, names) in PROTOCOLS {
         for &name in names {
-            if e.services
-                .iter()
-                .any(|s| s.state == PortState::Open && s.name.trim().eq_ignore_ascii_case(name))
+            if e.values(ObservationKey::Protocol)
+                .flat_map(|v| v.split(", "))
+                .any(|p| p.eq_ignore_ascii_case(name))
+                || e.services
+                    .iter()
+                    .any(|s| s.state == PortState::Open && s.name.trim().eq_ignore_ascii_case(name))
             {
                 return (class, format!("Usługa w danych źródłowych · {name}"));
             }

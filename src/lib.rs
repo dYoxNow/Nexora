@@ -1,4 +1,5 @@
 #![deny(unsafe_code)]
+pub mod diff;
 pub mod domain;
 pub mod sources;
 #[allow(unsafe_code)]
@@ -8,6 +9,7 @@ pub mod audit;
 pub mod batch;
 pub mod catalog;
 pub mod classify;
+pub mod correlate;
 pub mod demo;
 pub mod desktop;
 pub mod model;

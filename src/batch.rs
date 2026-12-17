@@ -446,19 +446,6 @@ pub fn run(args: &[OsString]) -> Result<()> {
             serde_json::to_vec_pretty(&delta)?,
         )?;
         p = opened;
-    } else if let Some(file) = param(args, "--xml") {
-        let path = Path::new(file);
-        let source = sources::xml::nmap(
-            p.id,
-            "DEMO",
-            path.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .as_ref(),
-            &sources::bounded_read(path, sources::MAX_FILE)?,
-        )?;
-        p.reg().attach_xml(source);
-        audit::run::analyze(&mut p, Local::default(), Profile::Quick, now(), &[])?;
     } else {
         bail!("Nieznany tryb pracy.")
     };
