@@ -2,7 +2,7 @@ use super::api::UdpReply;
 use super::api::{Mac, NetApi};
 use super::catalog::CATALOG;
 use super::egress::{self, Station};
-use super::events::{CHANNEL, Phase, ScanEvent, Warning};
+use super::events::{CHANNEL, Phase, ScanEvent, Stage, Warning};
 use super::plan::{Ipv6Evidence, Profile, ScanPlan, card_prefixes, source_prefix};
 use super::plan::{OtOptions, Snmp};
 use super::probes::udp::{
@@ -46,6 +46,15 @@ pub struct ScanHandle {
 }
 
 impl ScanHandle {
+    #[cfg(test)]
+    pub(crate) fn recorded(events: Receiver<ScanEvent>) -> Self {
+        Self {
+            events,
+            packets: Default::default(),
+            cancel: Default::default(),
+            thread: None,
+        }
+    }
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
     }
@@ -224,10 +233,16 @@ impl Ctx {
                     live.clone()
                 };
                 if !self.cancelled() {
+                    if !hosts.is_empty() && (!self.ports.is_empty() || !self.full_tcp.is_empty()) {
+                        self.emit(ScanEvent::Stage(Stage::Tcp(hosts.len())));
+                    }
                     self.ports(&limits, &hosts);
                 }
                 if self.identify && !self.cancelled() {
                     let switches = self.udp(&limits, &live);
+                    if !switches.is_empty() && !self.cancelled() {
+                        self.emit(ScanEvent::Stage(Stage::Switches(switches.len())));
+                    }
                     self.switches(&limits, &switches);
                 }
                 if self.egress && !self.cancelled() {
@@ -481,6 +496,7 @@ impl Ctx {
             self.emit(ScanEvent::Service {
                 target,
                 proto: "tcp",
+                probe: id.probe,
                 state: PortState::Open,
                 source: source_of(id.probe),
                 name: id.name,
@@ -503,6 +519,12 @@ impl Ctx {
             .collect();
         if probes.is_empty() {
             return Vec::new();
+        }
+        if !hosts.is_empty() {
+            self.emit(ScanEvent::Stage(Stage::Udp {
+                hosts: hosts.len(),
+                probes: probes.iter().map(|p| p.id).collect(),
+            }));
         }
         let switches = Mutex::new(Vec::new());
         self.pool(limits, hosts, Phase::Services, |&ip| {
@@ -561,6 +583,7 @@ impl Ctx {
                 self.emit(ScanEvent::Service {
                     target,
                     proto: "udp",
+                    probe: probe.id,
                     state,
                     source: source_of(id.probe),
                     name: id.name,
@@ -623,13 +646,16 @@ impl Ctx {
         let Some(slot) = limits.try_acquire(Uuid::new_v5(&Uuid::NAMESPACE_OID, b"egress")) else {
             return;
         };
+        self.emit(ScanEvent::Stage(Stage::Egress));
         let station = Station {
             source,
             gateway: self.gateway,
             dns: &self.dns,
         };
         let cancelled = || self.cancelled();
-        let report = egress::test(&*self.api, &slot, &station, &cancelled);
+        let report = egress::test_with_progress(&*self.api, &slot, &station, &cancelled, |check| {
+            self.emit(ScanEvent::EgressCheck(check.to_owned()));
+        });
         drop(slot);
         self.emit(ScanEvent::Egress {
             station: IpAddr::V4(source),
@@ -651,6 +677,7 @@ impl Ctx {
             return Vec::new();
         }
         let mut seen = BTreeSet::new();
+        self.emit(ScanEvent::Stage(Stage::Multicast));
         let groups: [Discovery; 3] = [
             (WSD_GROUP, wsd_probe(), wsd_parse),
             (SSDP_GROUP, ssdp_search(), ssdp_parse),
@@ -694,6 +721,7 @@ impl Ctx {
                 seen.insert(ip);
                 self.emit(ScanEvent::Service {
                     target: SocketAddr::new(ip, port),
+                    probe: id.probe,
                     proto: "udp",
                     state: PortState::Open,
                     source: source_of(id.probe),

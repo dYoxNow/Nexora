@@ -473,15 +473,16 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let section = self.section;
-        self.term.command(format!(
+        let command = format!(
             "nexora-scan import \"{}\"",
             path.file_name().unwrap_or_default().to_string_lossy()
-        ));
+        );
         std::thread::Builder::new()
             .name("Import offline".into())
             .spawn(move || {
                 let _ = send.send(offline::file(&path, section, &flag));
             })?;
+        self.term.command(command);
         self.job = Some((stop, recv));
         self.message = "Odczyt pliku…".into();
         Ok(())
@@ -507,12 +508,17 @@ impl App {
         };
         let cancelled = stop.load(Ordering::Acquire);
         self.job = None;
-        ensure!(!cancelled, "Anulowano import. Projekt bez zmian.");
+        let result = if cancelled {
+            Err(anyhow::anyhow!("Anulowano import. Projekt bez zmian."))
+        } else {
+            result
+        };
         let scan = match result {
             Ok(scan) => scan,
             Err(e) => {
                 self.term
                     .push(scan::Tone::Warn, format!("Błąd importu: {e:#}"));
+                self.term.finish_command(cancelled);
                 return Err(e);
             }
         };
@@ -525,6 +531,7 @@ impl App {
             self.message = "Dodano przegląd z pliku.".into();
             self.page = 1;
         }
+        self.term.finish_command(false);
         Ok(())
     }
 

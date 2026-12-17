@@ -29,6 +29,7 @@ pub enum Warning {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ScanEvent {
+    Stage(Stage),
     Started {
         targets: usize,
         skipped: u64,
@@ -54,6 +55,7 @@ pub enum ScanEvent {
         at: i64,
     },
     Service {
+        probe: &'static str,
         target: SocketAddr,
         proto: &'static str,
         state: PortState,
@@ -63,6 +65,7 @@ pub enum ScanEvent {
         source: Source,
         at: i64,
     },
+    EgressCheck(String),
     Egress {
         station: IpAddr,
         report: super::egress::Report,
@@ -81,6 +84,18 @@ pub enum ScanEvent {
         status: ScanStatus,
         at: i64,
     },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Stage {
+    Multicast,
+    Tcp(usize),
+    Udp {
+        hosts: usize,
+        probes: Vec<&'static str>,
+    },
+    Switches(usize),
+    Egress,
 }
 
 pub struct Recorder {
@@ -165,6 +180,7 @@ impl Recorder {
                 fields,
                 source,
                 at,
+                ..
             } => {
                 let known = self.hosts.contains_key(&target.ip());
                 let host_id = self.host(target.ip(), *at);
@@ -246,7 +262,7 @@ impl Recorder {
                     crate::topology::offline::from_switches(&mut self.scan, &self.switches, time);
                 }
             }
-            ScanEvent::Progress { .. } => {}
+            ScanEvent::Progress { .. } | ScanEvent::Stage(_) | ScanEvent::EgressCheck(_) => {}
         }
     }
 
