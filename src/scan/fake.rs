@@ -2,7 +2,7 @@
 //! It records every packet the real stack could send for each call, using
 //! the same worst-case schedules the runner books, so tests can measure the
 //! packet rate, per-host concurrency and payloads.
-use super::api::{EchoReply, Mac, NetApi, TcpOutcome, TcpSession};
+use super::api::{EchoReply, Hop, Mac, NetApi, TcpOutcome, TcpSession, UdpReply};
 use super::{arp, tcp};
 use crate::model::PortState;
 use std::{
@@ -17,6 +17,30 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Scripted answer to one request.
+pub type Answer = dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync;
+
+#[derive(Clone)]
+pub struct Responder(pub Arc<Answer>);
+
+impl Responder {
+    pub fn new(f: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    /// Answer every request with the same bytes.
+    pub fn fixed(reply: &[u8]) -> Self {
+        let reply = reply.to_vec();
+        Self::new(move |_| Some(reply.clone()))
+    }
+}
+
+impl std::fmt::Debug for Responder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Responder")
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct FakeHost {
     pub mac: Option<Mac>,
@@ -24,6 +48,12 @@ pub struct FakeHost {
     pub icmp_ttl: Option<u8>,
     /// Port states; unlisted ports are closed (RST).
     pub ports: BTreeMap<u16, PortState>,
+    /// Sent by the server right after the handshake.
+    pub banners: BTreeMap<u16, Vec<u8>>,
+    /// Answers to client requests on open TCP ports.
+    pub replies: BTreeMap<u16, Responder>,
+    /// UDP services; other ports answer "port unreachable".
+    pub udp: BTreeMap<u16, Responder>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +63,9 @@ pub enum Kind {
     Syn,
     Ack,
     Rst,
+    Data,
+    Udp,
+    Multicast,
 }
 
 #[derive(Clone, Debug)]
@@ -41,7 +74,7 @@ pub struct Packet {
     pub kind: Kind,
     pub target: IpAddr,
     pub port: u16,
-    /// Application payload. Step 4 never sends any.
+    /// Application payload.
     pub payload: Vec<u8>,
 }
 
@@ -61,6 +94,10 @@ pub struct FakeNet {
     pub link: AtomicBool,
     /// Pull the cable after this many calls.
     pub unplug_after: Option<usize>,
+    /// Replies to multicast discovery, by group port.
+    pub discovery: BTreeMap<u16, Vec<(SocketAddr, Vec<u8>)>>,
+    /// Routers on the path to any off-link target, nearest first.
+    pub route: Vec<Ipv4Addr>,
     log: Arc<Mutex<Log>>,
 }
 
@@ -72,6 +109,8 @@ impl Default for FakeNet {
             latency: Duration::from_millis(2),
             link: AtomicBool::new(true),
             unplug_after: None,
+            discovery: BTreeMap::new(),
+            route: Vec::new(),
             log: Arc::default(),
         }
     }
@@ -90,6 +129,7 @@ impl FakeNet {
             mac: Some([0x00, 0x1B, 0x1B, 0, 0, mac]),
             icmp_ttl: None,
             ports: ports.iter().map(|p| (*p, PortState::Open)).collect(),
+            ..FakeHost::default()
         };
         Self::default()
             .with([192, 0, 2, 1], host(1, &[22, 80, 443]))
@@ -103,6 +143,7 @@ impl FakeNet {
                     mac: None,
                     icmp_ttl: Some(63),
                     ports: [(502, PortState::Open)].into(),
+                    ..FakeHost::default()
                 },
             )
     }
@@ -125,6 +166,16 @@ impl FakeNet {
         }
     }
 
+    fn log_payload(&self, kind: Kind, target: SocketAddr, payload: &[u8]) {
+        self.log.lock().unwrap().packets.push(Packet {
+            at: Instant::now(),
+            kind,
+            target: target.ip(),
+            port: target.port(),
+            payload: payload.to_vec(),
+        });
+    }
+
     fn send(&self, offsets: &[Duration], kind: Kind, target: IpAddr, port: u16) {
         let now = Instant::now();
         let mut log = self.log.lock().unwrap();
@@ -143,9 +194,42 @@ impl FakeNet {
 struct FakeSession {
     log: Arc<Mutex<Log>>,
     target: SocketAddr,
+    pending: Vec<u8>,
+    responder: Option<Responder>,
+    latency: Duration,
 }
 
 impl TcpSession for FakeSession {
+    fn send(&mut self, data: &[u8]) -> io::Result<()> {
+        self.log.lock().unwrap().packets.push(Packet {
+            at: Instant::now(),
+            kind: Kind::Data,
+            target: self.target.ip(),
+            port: self.target.port(),
+            payload: data.to_vec(),
+        });
+        if let Some(reply) = self.responder.as_ref().and_then(|r| (r.0)(data)) {
+            self.pending.extend(reply);
+        }
+        Ok(())
+    }
+
+    fn recv(
+        &mut self,
+        buf: &mut [u8],
+        timeout: Duration,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Option<usize>> {
+        if self.pending.is_empty() {
+            thread::sleep(timeout.min(self.latency));
+            return Ok(None);
+        }
+        let n = buf.len().min(self.pending.len());
+        buf[..n].copy_from_slice(&self.pending[..n]);
+        self.pending.drain(..n);
+        Ok(Some(n))
+    }
+
     fn close(self: Box<Self>) {
         let mut log = self.log.lock().unwrap();
         let now = Instant::now();
@@ -247,9 +331,17 @@ impl NetApi for FakeNet {
         Ok(match state {
             PortState::Open => {
                 self.send(&[Duration::ZERO], Kind::Ack, ip, target.port());
+                let host = &self.hosts[&ip];
                 TcpOutcome::Open(Box::new(FakeSession {
                     log: self.log.clone(),
                     target,
+                    pending: host
+                        .banners
+                        .get(&target.port())
+                        .cloned()
+                        .unwrap_or_default(),
+                    responder: host.replies.get(&target.port()).cloned(),
+                    latency: self.latency,
                 }))
             }
             PortState::Closed => {
@@ -260,6 +352,60 @@ impl NetApi for FakeNet {
                 release();
                 TcpOutcome::Filtered
             }
+        })
+    }
+
+    fn udp_exchange(
+        &self,
+        _source: IpAddr,
+        target: SocketAddr,
+        payload: &[u8],
+        _timeout: Duration,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<UdpReply> {
+        self.call();
+        self.log_payload(Kind::Udp, target, payload);
+        thread::sleep(self.latency);
+        let Some(host) = self.hosts.get(&target.ip()) else {
+            return Ok(UdpReply::Silent);
+        };
+        Ok(match host.udp.get(&target.port()) {
+            Some(r) => (r.0)(payload).map_or(UdpReply::Silent, UdpReply::Data),
+            None => UdpReply::Unreachable,
+        })
+    }
+
+    fn udp_discover(
+        &self,
+        _source: Ipv4Addr,
+        group: SocketAddr,
+        payload: &[u8],
+        _window: Duration,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Vec<(SocketAddr, Vec<u8>)>> {
+        self.call();
+        self.log_payload(Kind::Multicast, group, payload);
+        thread::sleep(self.latency);
+        Ok(self
+            .discovery
+            .get(&group.port())
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    fn icmp_hop(
+        &self,
+        _source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        _timeout: Duration,
+    ) -> io::Result<Hop> {
+        self.call();
+        self.send(&[Duration::ZERO], Kind::Icmp, IpAddr::V4(target), 0);
+        Ok(match self.route.get(usize::from(ttl).saturating_sub(1)) {
+            Some(router) => Hop::Router(*router),
+            None if self.hosts.contains_key(&IpAddr::V4(target)) => Hop::Reached,
+            None => Hop::Silent,
         })
     }
 

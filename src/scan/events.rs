@@ -19,6 +19,7 @@ pub const CHANNEL: usize = 1024;
 pub enum Phase {
     Discovery,
     Ports,
+    Services,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,6 +62,18 @@ pub enum ScanEvent {
     Port {
         target: SocketAddr,
         state: PortState,
+        at: i64,
+    },
+    /// What a probe learned about a port: the service name (empty when
+    /// unknown), a short description, and fields for the host.
+    Service {
+        target: SocketAddr,
+        proto: &'static str,
+        state: PortState,
+        name: String,
+        detail: String,
+        fields: Vec<(ObservationKey, String)>,
+        source: Source,
         at: i64,
     },
     Warning {
@@ -145,6 +158,58 @@ impl Recorder {
                     banner: String::new(),
                     at: *at,
                 });
+            }
+            ScanEvent::Service {
+                target,
+                proto,
+                state,
+                name,
+                detail,
+                fields,
+                source,
+                at,
+            } => {
+                let known = self.hosts.contains_key(&target.ip());
+                let host_id = self.host(target.ip(), *at);
+                if !known {
+                    self.scan.observations.push(Observation {
+                        host_id,
+                        source: *source,
+                        key: ObservationKey::Ip,
+                        value: target.ip().to_string(),
+                        at: *at,
+                    });
+                }
+                for (key, value) in fields {
+                    self.scan.observations.push(Observation {
+                        host_id,
+                        source: *source,
+                        key: *key,
+                        value: value.clone(),
+                        at: *at,
+                    });
+                }
+                let row =
+                    self.scan.services.iter_mut().find(|s| {
+                        s.host_id == host_id && s.proto == *proto && s.port == target.port()
+                    });
+                match row {
+                    Some(s) => {
+                        s.state = *state;
+                        s.name.clone_from(name);
+                        s.banner.clone_from(detail);
+                        s.at = *at;
+                    }
+                    None => self.scan.services.push(Service {
+                        host_id,
+                        proto: (*proto).into(),
+                        port: target.port(),
+                        state: *state,
+                        name: name.clone(),
+                        banner: detail.clone(),
+                        at: *at,
+                    }),
+                }
             }
             ScanEvent::Warning { ip, warning } => self.warnings.push((*ip, warning.clone())),
             ScanEvent::Finished { status, at } => {

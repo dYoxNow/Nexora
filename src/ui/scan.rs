@@ -18,7 +18,7 @@ pub(super) struct Found {
     pub ip: IpAddr,
     pub mac: Option<Mac>,
     pub via: Source,
-    pub open: Vec<u16>,
+    pub open: Vec<(u16, String)>,
 }
 
 pub(super) struct Live {
@@ -136,6 +136,19 @@ impl App {
         plan.assume_up = self.assume_up;
         plan.confirmed_large = self.confirm_large;
         plan.tcp_ports = parse_ports(&self.ports)?;
+        plan.snmp = crate::scan::plan::Snmp {
+            enabled: self.snmp,
+            community: if self.community.trim().is_empty() {
+                "public".into()
+            } else {
+                self.community.trim().into()
+            },
+        };
+        if let Some(ip) = self.full_tcp {
+            plan.ranges = vec![ip.to_string()];
+            plan.full_tcp = vec![ip];
+            plan.assume_up = true;
+        }
         let mut evidence = Ipv6Evidence {
             iface_guid: card.guid.clone(),
             iface_luid: card.luid,
@@ -154,7 +167,9 @@ impl App {
     pub(super) fn start_scan(&mut self) -> Result<()> {
         ensure!(!self.busy(), "Skan już trwa.");
         ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
-        let (plan, card, evidence) = self.plan()?;
+        let planned = self.plan();
+        self.full_tcp = None;
+        let (plan, card, evidence) = planned?;
         let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet);
         let handle = crate::scan::start(api, &plan, &card, &evidence)?;
         let mut scan = Scan::new(now(), ScanStatus::Interrupted);
@@ -267,17 +282,37 @@ impl App {
                 ScanEvent::Port { target, state, .. } => {
                     if *state == crate::model::PortState::Open {
                         if let Some(f) = live.found.iter_mut().find(|f| f.ip == target.ip()) {
-                            f.open.push(target.port());
+                            f.open.push((target.port(), String::new()));
                         } else {
                             live.found.push(Found {
                                 ip: target.ip(),
                                 mac: None,
                                 via: Source::Tcp,
-                                open: vec![target.port()],
+                                open: vec![(target.port(), String::new())],
                             });
                         }
                     }
                 }
+                ScanEvent::Service {
+                    target,
+                    proto,
+                    name,
+                    ..
+                } if !name.is_empty() => {
+                    let label = if *proto == "udp" {
+                        format!("{}/udp {name}", target.port())
+                    } else {
+                        name.clone()
+                    };
+                    if let Some(f) = live.found.iter_mut().find(|f| f.ip == target.ip()) {
+                        match f.open.iter_mut().find(|(p, _)| *p == target.port()) {
+                            Some(slot) if *proto == "tcp" => slot.1 = label,
+                            _ if *proto == "udp" => f.open.push((target.port(), label)),
+                            _ => {}
+                        }
+                    }
+                }
+                ScanEvent::Service { .. } => {}
                 ScanEvent::Warning { ip, warning } => live.notes.push(warning_text(warning, *ip)),
                 ScanEvent::Finished { status, .. } => finished = Some(*status),
             }
@@ -392,7 +427,8 @@ impl App {
                     };
                     let step = match l.phase {
                         Phase::Discovery => "Wykrywanie hostów",
-                        Phase::Ports => "Sprawdzanie portów",
+                        Phase::Ports => "Sprawdzanie portów i usług",
+                        Phase::Services => "Zapytania UDP",
                     };
                     (
                         "Zatrzymaj".to_owned(),
@@ -662,6 +698,19 @@ impl App {
                         theme::toggle(&p, ui, &mut self.assume_up);
                         ui.label("Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP");
                     });
+                    ui.add_space(4.);
+                    ui.horizontal(|ui| {
+                        theme::toggle(&p, ui, &mut self.snmp);
+                        ui.label("Odczyt SNMP (tylko GET)");
+                        if self.snmp {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.community)
+                                    .desired_width(120.)
+                                    .hint_text("public"),
+                            )
+                            .on_hover_text("Community nie jest zapisywane w projekcie.");
+                        }
+                    });
                     ui.add_space(6.);
                     let enabled = self.ot_count();
                     egui::CollapsingHeader::new(
@@ -844,7 +893,15 @@ impl App {
                             let ports = f
                                 .open
                                 .iter()
-                                .map(u16::to_string)
+                                .map(|(port, name)| {
+                                    if name.contains('/') {
+                                        name.clone()
+                                    } else if name.is_empty() {
+                                        port.to_string()
+                                    } else {
+                                        format!("{port} {name}")
+                                    }
+                                })
                                 .collect::<Vec<_>>()
                                 .join(" · ");
                             ui.label(Text::new(ports).monospace().color(p.accent));
