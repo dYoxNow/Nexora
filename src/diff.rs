@@ -209,6 +209,116 @@ pub fn diff(prev: &Review, curr: &Review) -> Changes {
     out
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct TimelineEntry {
+    pub at: i64,
+    pub events: Vec<String>,
+    pub unchanged: usize,
+}
+
+pub(crate) fn describe(delta: &Delta) -> String {
+    let field = &delta.field;
+    if field.contains('/') {
+        let open = |s: &str| {
+            s.split_whitespace().next() == Some(PortState::Open.label_pl())
+                && !s.starts_with("otwarty lub")
+        };
+        if open(&delta.after) && !open(&delta.before) {
+            return format!("Nowy otwarty port {field}");
+        }
+        if delta.after.split_whitespace().next() == Some(PortState::Closed.label_pl()) {
+            return format!("Port zamknięty {field}");
+        }
+    }
+    let label = match field.as_str() {
+        "Firmware" => "firmware",
+        "Nazwa" => "nazwy",
+        "Model" => "modelu",
+        other => other,
+    };
+    let before = if delta.before.is_empty() {
+        "brak danych"
+    } else {
+        &delta.before
+    };
+    format!("Zmiana {label}: {before} → {}", delta.after)
+}
+
+pub fn timeline(reviews: &[Review], id: Uuid) -> Vec<TimelineEntry> {
+    timeline_cached(reviews, &[], id)
+}
+
+/// Kolejne porównania są już dostępne w widoku projektu. Po przerwie
+/// porównujemy host z ostatnim przeglądem, w którym faktycznie wystąpił.
+pub(crate) fn timeline_cached(
+    reviews: &[Review],
+    history: &[Changes],
+    id: Uuid,
+) -> Vec<TimelineEntry> {
+    let mut out: Vec<TimelineEntry> = Vec::new();
+    let mut last: Option<usize> = None;
+    for (i, r) in reviews.iter().enumerate() {
+        let present = r.hosts.iter().any(|h| h.id == id);
+        let at = r.scan.started;
+        let mut events = vec![];
+        if let Some(prev) = last {
+            if !present {
+                let covered = reviews[prev].scan.observations.iter().any(|o| {
+                    o.host_id == id && o.key == ObservationKey::Ip && covers(&r.scan, &o.value)
+                });
+                events.push(
+                    if covered {
+                        "Nie wykryto"
+                    } else {
+                        "Nie sprawdzono"
+                    }
+                    .into(),
+                );
+            } else {
+                let calculated;
+                let changes = if prev + 1 == i
+                    && let Some(cached) = history.get(prev)
+                {
+                    cached
+                } else {
+                    calculated = diff(&reviews[prev], r);
+                    &calculated
+                };
+                if prev + 1 != i {
+                    events.push("Wykryto ponownie".into());
+                }
+                if let Some(fields) = changes.changed.get(&id) {
+                    events.extend(fields.iter().map(describe));
+                }
+            }
+        } else if present {
+            events.push("Pojawił się".into());
+        } else {
+            continue;
+        }
+        if present {
+            last = Some(i);
+        }
+        let unchanged = usize::from(events.is_empty());
+        if unchanged > 0 {
+            if let Some(prior) = out.last_mut().filter(|e| e.unchanged > 0) {
+                prior.at = at;
+                prior.unchanged += 1;
+                prior.events[0] = format!("bez zmian w {} przeglądach", prior.unchanged);
+                continue;
+            }
+            events.push("bez zmian".into());
+        }
+        out.push(TimelineEntry {
+            at,
+            events,
+            unchanged,
+        });
+    }
+    out.reverse();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +334,20 @@ mod tests {
         });
         Review::new(s, &[])
     }
+    #[test]
+    fn timeline_groups_only_adjacent_unchanged_reviews() {
+        let id = Uuid::new_v4();
+        let a = review(id, "192.0.2.9");
+        let mut b = review(Uuid::new_v4(), "192.0.2.8");
+        b.scan.status = ScanStatus::Stopped;
+        let list = timeline(&[a.clone(), a.clone(), a.clone(), b, a], id);
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0].events, ["Wykryto ponownie"]);
+        assert_eq!(list[1].events, ["Nie sprawdzono"]);
+        assert_eq!(list[2].events, ["bez zmian w 2 przeglądach"]);
+        assert_eq!(list[3].events, ["Pojawił się"]);
+    }
+
     #[test]
     fn absence_needs_positive_coverage() {
         let id = Uuid::new_v4();

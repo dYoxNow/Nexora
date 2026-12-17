@@ -89,6 +89,28 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
 }
 
 #[test]
+fn host_history_from_both_fixtures() -> Result<()> {
+    let reviews = state::sample(&AtomicBool::new(false))?;
+    let d = crate::diff::diff(&reviews[0], &reviews[1]);
+    let first = |id| crate::diff::timeline(&reviews, id).remove(0).events;
+    let ip = *d
+        .changed
+        .iter()
+        .find(|(_, changes)| changes.iter().any(|d| d.field == "IP"))
+        .unwrap()
+        .0;
+    assert!(first(ip).iter().any(|v| v.starts_with("Zmiana IP:")));
+    assert_eq!(first(*d.added.first().unwrap()), ["Pojawił się"]);
+    assert_eq!(first(*d.missing.first().unwrap()), ["Nie wykryto"]);
+    assert!(
+        d.changed
+            .keys()
+            .any(|id| first(*id).iter().any(|s| s == "Nowy otwarty port tcp/443"))
+    );
+    Ok(())
+}
+
+#[test]
 fn large_review_virtualizes_and_searches_all_addresses() {
     let mut a = App::default();
     let mut s = Scan::new(1, crate::model::ScanStatus::Import);
