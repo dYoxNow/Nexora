@@ -1,5 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::api::{Hop, NetApi, TcpOutcome, UdpReply};
 use super::probes::dns;
@@ -91,17 +91,40 @@ pub(super) fn test_with_progress(
         Some(gw) => record(format!("trasa: brama {gw}")),
         None => record("trasa: brak bramy domyślnej".into()),
     }
-    dns_check(
+    let mut checks_api = Checks {
         api,
         slot,
         source,
-        station.dns,
         cancelled,
-        &mut seen,
-        &mut record,
-    );
+        seen: &mut seen,
+        record: &mut record,
+    };
+    let resolver = station.dns.iter().copied().find(IpAddr::is_ipv4);
+    if let Some(server) = resolver {
+        checks_api.dns(server, DNS_NAME);
+    } else {
+        (checks_api.record)("DNS: brak serwera DNS na karcie".into());
+    }
     if station.gateway.is_some() {
-        tcp_check(api, slot, source, cancelled, &mut seen, &mut record);
+        for ip in TCP_TARGETS {
+            checks_api.tcp(ip, "");
+        }
+        for ip in TCP_TARGETS {
+            checks_api.dns(IpAddr::V4(ip), DNS_NAME);
+        }
+        for host in ["one.one.one.one", "dns.quad9.net"] {
+            let ips = resolver
+                .map(|server| checks_api.dns(server, host))
+                .unwrap_or_default();
+            if ips.is_empty() {
+                (checks_api.record)(format!(
+                    "TCP 443 {host}: pominięto, brak publicznego adresu IPv4"
+                ));
+            }
+            for ip in ips {
+                checks_api.tcp(ip, host);
+            }
+        }
         path_check(api, slot, station.source, cancelled, &mut seen, &mut record);
     }
     if cancelled() {
@@ -119,90 +142,133 @@ pub(super) fn test_with_progress(
     Report { result, checks }
 }
 
-fn dns_check(
-    api: &dyn NetApi,
-    slot: &Slot<'_>,
-    source: IpAddr,
-    servers: &[IpAddr],
-    cancelled: &dyn Fn() -> bool,
-    seen: &mut Seen,
-    record: &mut dyn FnMut(String),
-) {
-    let Some(server) = servers.iter().find(|s| s.is_ipv4()).copied() else {
-        record("DNS: brak serwera DNS na karcie".into());
-        return;
-    };
-    if cancelled() || !slot.wait(&[Duration::ZERO]) {
-        seen.unsure = true;
-        return;
-    }
-    let request = dns::query(DNS_ID, 0x0100, DNS_NAME, dns::A, 1);
-    let reply = api.udp_exchange(
-        source,
-        SocketAddr::new(server, 53),
-        &request,
-        DNS_WAIT,
-        cancelled,
-    );
-    let text = match reply {
-        Ok(UdpReply::Data(data)) => match dns::parse(&data) {
-            Some(m) if m.id == DNS_ID && m.flags & 0x8000 != 0 => {
-                let code = m.flags & 0x000f;
-                if code == 0 && m.records.iter().any(|r| r.kind == dns::A) {
-                    seen.dns = true;
-                    format!("DNS: {server} rozwiązuje nazwy publiczne")
-                } else {
-                    format!("DNS: {server} odpowiada bez adresu (kod {code})")
-                }
-            }
-            _ => {
-                seen.unsure = true;
-                format!("DNS: {server} odpowiedź nieczytelna")
-            }
-        },
-        Ok(UdpReply::Unreachable) => format!("DNS: {server} port zamknięty"),
-        Ok(UdpReply::Silent) => format!("DNS: {server} bez odpowiedzi"),
-        Err(e) => {
-            seen.unsure = true;
-            format!("DNS: błąd {e}")
-        }
-    };
-    record(text);
+fn public_v4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    a != 0
+        && a < 224
+        && !ip.is_private()
+        && !ip.is_loopback()
+        && !ip.is_link_local()
+        && !ip.is_documentation()
+        && !matches!(
+            (a, b, c),
+            (100, 64..=127, _) | (198, 18..=19, _) | (192, 0, 0) | (192, 88, 99)
+        )
 }
 
-fn tcp_check(
-    api: &dyn NetApi,
-    slot: &Slot<'_>,
+struct Checks<'a, 'b> {
+    api: &'a dyn NetApi,
+    slot: &'a Slot<'b>,
     source: IpAddr,
-    cancelled: &dyn Fn() -> bool,
-    seen: &mut Seen,
-    record: &mut dyn FnMut(String),
-) {
-    for ip in TCP_TARGETS {
-        let Some(period) = slot.period() else {
-            seen.unsure = true;
+    cancelled: &'a dyn Fn() -> bool,
+    seen: &'a mut Seen,
+    record: &'a mut dyn FnMut(String),
+}
+
+impl Checks<'_, '_> {
+    fn dns(&mut self, server: IpAddr, host: &str) -> Vec<Ipv4Addr> {
+        if (self.cancelled)() || !self.slot.wait(&[Duration::ZERO]) {
+            self.seen.unsure = true;
+            return vec![];
+        }
+        let request = dns::query(DNS_ID, 0x0100, host, dns::A, 1);
+        let start = Instant::now();
+        let reply = self.api.udp_exchange(
+            self.source,
+            SocketAddr::new(server, 53),
+            &request,
+            DNS_WAIT,
+            self.cancelled,
+        );
+        let mut ips = Vec::new();
+        let text = match reply {
+            Ok(UdpReply::Data(data)) => match dns::parse(&data) {
+                Some(m)
+                    if m.id == DNS_ID
+                        && m.flags & 0x8000 != 0
+                        && dns::name(&data, 12)
+                            .is_some_and(|(name, _)| name.eq_ignore_ascii_case(host)) =>
+                {
+                    let code = m.flags & 15;
+                    if code == 0 {
+                        let count = usize::from(u16::from_be_bytes([data[6], data[7]]));
+                        for item in m
+                            .records
+                            .iter()
+                            .take(count)
+                            .filter(|r| r.kind == dns::A && r.name.eq_ignore_ascii_case(host))
+                        {
+                            if let Ok(bytes) = <[u8; 4]>::try_from(item.data) {
+                                let ip = Ipv4Addr::from(bytes);
+                                if public_v4(ip) && !ips.contains(&ip) {
+                                    ips.push(ip);
+                                }
+                            }
+                        }
+                    }
+                    if ips.is_empty() {
+                        format!("odpowiada bez adresu (kod {code})")
+                    } else {
+                        self.seen.dns = true;
+                        ips.iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                }
+                _ => {
+                    self.seen.unsure = true;
+                    "odpowiedź nieczytelna".into()
+                }
+            },
+            Ok(UdpReply::Unreachable) => "port zamknięty".into(),
+            Ok(UdpReply::Silent) => "bez odpowiedzi".into(),
+            Err(e) => {
+                self.seen.unsure = true;
+                format!("błąd {e}")
+            }
+        };
+        (self.record)(format!(
+            "DNS {server}:53 {host}: {text} ({} ms)",
+            start.elapsed().as_millis()
+        ));
+        ips
+    }
+    fn tcp(&mut self, ip: Ipv4Addr, name: &str) {
+        let Some(period) = self.slot.period() else {
+            self.seen.unsure = true;
             return;
         };
-        if cancelled() || !slot.wait(&tcp::connect_schedule(period)) {
-            seen.unsure = true;
+        if (self.cancelled)() || !self.slot.wait(&tcp::connect_schedule(period)) {
+            self.seen.unsure = true;
             return;
         }
         let target = SocketAddr::new(IpAddr::V4(ip), 443);
-        let text = match api.tcp_connect(source, target, TCP_WAIT, cancelled) {
+        let start = Instant::now();
+        let outcome = self
+            .api
+            .tcp_connect(self.source, target, TCP_WAIT, self.cancelled);
+        let elapsed = start.elapsed().as_millis();
+        let text = match outcome {
             Ok(TcpOutcome::Open(conn)) => {
-                let _ = slot.wait(&tcp::CLOSE);
+                let _ = self.slot.wait(&tcp::CLOSE);
                 conn.close();
-                seen.tcp = true;
-                format!("TCP 443 {ip}: połączenie")
+                self.seen.tcp = true;
+                "połączono".into()
             }
-            Ok(TcpOutcome::Closed) => format!("TCP 443 {ip}: odrzucone"),
-            Ok(TcpOutcome::Filtered) => format!("TCP 443 {ip}: bez odpowiedzi"),
+            Ok(TcpOutcome::Closed) => "odrzucone".into(),
+            Ok(TcpOutcome::Filtered) => "bez odpowiedzi".into(),
             Err(e) => {
-                seen.unsure = true;
-                format!("TCP 443 {ip}: błąd {e}")
+                self.seen.unsure = true;
+                format!("błąd {e}")
             }
         };
-        record(text);
+        let via = if name.is_empty() {
+            String::new()
+        } else {
+            format!(" ({name})")
+        };
+        (self.record)(format!("TCP {target}{via}: {text} ({elapsed} ms)"));
     }
 }
 
@@ -214,6 +280,7 @@ fn path_check(
     seen: &mut Seen,
     record: &mut dyn FnMut(String),
 ) {
+    let start = Instant::now();
     let mut routers = Vec::new();
     for ttl in 1..=HOPS {
         if cancelled() || !slot.wait(&[Duration::ZERO]) {
@@ -239,6 +306,7 @@ fn path_check(
     } else {
         routers.join(" > ")
     };
+    let path = format!("{path} ({} ms)", start.elapsed().as_millis());
     record(if seen.reached {
         format!("ICMP do {PATH_TARGET}: osiągnięty, trasa {path}")
     } else {
@@ -321,6 +389,35 @@ mod tests {
                 .iter()
                 .all(|p| p.port == 0 || [53, 443].contains(&p.port))
         );
+    }
+
+    #[test]
+    fn distinct_egress_results_are_timed() {
+        let mut net = lab(Some(true), true, &[]);
+        net.hosts.remove(&IpAddr::V4(TCP_TARGETS[1]));
+        net.hosts
+            .get_mut(&IpAddr::V4(TCP_TARGETS[0]))
+            .unwrap()
+            .udp
+            .insert(53, answer(true));
+        let r = run(&net, true);
+        assert_eq!(r.result, Egress::Open);
+        for prefix in [
+            "TCP 1.1.1.1:443: połączono",
+            "TCP 9.9.9.9:443",
+            "DNS 1.1.1.1:53",
+            "DNS 9.9.9.9:53",
+            "(one.one.one.one)",
+            "(dns.quad9.net)",
+        ] {
+            assert!(
+                r.checks
+                    .iter()
+                    .any(|line| line.contains(prefix) && line.ends_with(" ms)")),
+                "{:?}",
+                r.checks
+            );
+        }
     }
 
     #[test]

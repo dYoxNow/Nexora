@@ -1,7 +1,7 @@
 //! Ustawienia aplikacji zapamiętywane między uruchomieniami w
 //! „%APPDATA%\nexora-scan\ustawienia.json” (dawniej „%APPDATA%\Nexora”, przenoszony).
 //!
-//! Zapytania do sterowników OT, test wyjścia do Internetu i community SNMP nie są
+//! Zapytania do sterowników OT i community SNMP nie są
 //! zapisywane: po każdym uruchomieniu wracają do bezpiecznych wartości domyślnych.
 
 use super::*;

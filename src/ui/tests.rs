@@ -301,7 +301,7 @@ fn provenance_lists_each_field_once_with_all_sources() {
 }
 
 #[test]
-fn app_prefs_round_trip_without_ot_probes_or_egress() {
+fn app_prefs_preserve_egress_but_never_ot_probes() {
     let mut app = App {
         cards: vec![lab_card()],
         ..App::default()
@@ -315,7 +315,7 @@ fn app_prefs_round_trip_without_ot_probes_or_egress() {
     app.ot.s7 = true;
     app.egress = true;
     let json = app.prefs_json();
-    assert!(!json.contains("s7") && !json.contains("egress"));
+    assert!(!json.contains("s7") && json.contains("egress"));
     let mut other = App::default();
     other.restore_prefs(&json);
     assert_eq!(other.mode, Mode::Light);
@@ -327,7 +327,7 @@ fn app_prefs_round_trip_without_ot_probes_or_egress() {
         other.preferred_card.as_deref(),
         Some(lab_card().guid.as_str())
     );
-    assert!(!other.ot.s7 && !other.egress);
+    assert!(!other.ot.s7 && other.egress);
     assert_eq!(
         other.saved_prefs,
         other.prefs_json(),
