@@ -5,6 +5,7 @@ use petgraph::stable_graph::{NodeIndex, StableGraph};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub mod layout;
+pub mod offline;
 pub mod presentation;
 mod switching;
 pub use layout::{Layout, SpatialIndex, positions};
