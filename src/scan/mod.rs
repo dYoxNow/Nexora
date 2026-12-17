@@ -20,6 +20,7 @@ pub mod probes;
 pub mod rate;
 pub mod runner;
 pub mod service;
+pub mod snmp_walk;
 pub mod tcp;
 
 pub use events::Recorder;

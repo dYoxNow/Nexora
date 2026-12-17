@@ -313,6 +313,10 @@ impl App {
                     }
                 }
                 ScanEvent::Service { .. } => {}
+                ScanEvent::Switch { ip, records, .. } => live.notes.push(format!(
+                    "{ip}: odczyt SNMP przełącznika, {} wierszy tablic",
+                    records.len()
+                )),
                 ScanEvent::Warning { ip, warning } => live.notes.push(warning_text(warning, *ip)),
                 ScanEvent::Finished { status, .. } => finished = Some(*status),
             }
