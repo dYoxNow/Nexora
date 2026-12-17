@@ -301,7 +301,7 @@ impl Report {
         );
         let mut report = Self::new(
             Kind::Changes,
-            "Zmiany od poprzedniego przeglądu",
+            "Zmiany między przeglądami",
             site,
             operator,
             &r.scan,

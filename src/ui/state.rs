@@ -228,6 +228,7 @@ impl App {
         self.legacy = None;
         self.current = self.project.reviews.len().saturating_sub(1);
         self.previous = self.current.checked_sub(1);
+        self.reversed = false;
         self.page = if self.project.reviews.is_empty() {
             0
         } else {
@@ -250,6 +251,14 @@ impl App {
             if let Some(json) = db.meta("ui.scan").ok().flatten() {
                 self.restore_settings(&json);
             }
+        }
+        if let Some(json) = self
+            .project
+            .db
+            .as_ref()
+            .and_then(|db| db.meta("ui.compare").ok().flatten())
+        {
+            self.restore_pair(&json);
         }
         if let Some(dir) = self.project.path.parent().filter(|d| d.is_dir()) {
             self.last_dir = Some(dir.to_path_buf());
@@ -567,13 +576,13 @@ impl App {
             parent = Some(b.id);
         }
         db.set_meta("ui.scan", &self.settings_json())?;
-        let current = self.current;
-        let previous = self.previous;
+        if let Some(data) = self.pair_json() {
+            db.set_meta("ui.compare", &data)?;
+        }
         let page = self.page;
         let expanded = std::mem::take(&mut self.table_state.expanded);
         self.replace(Project::read(db, path)?);
-        self.current = current.min(self.project.reviews.len().saturating_sub(1));
-        self.previous = previous;
+
         self.page = page;
         self.table_state.expanded = expanded;
         self.refresh();

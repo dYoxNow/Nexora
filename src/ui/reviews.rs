@@ -5,6 +5,118 @@ use crate::{
 };
 
 impl App {
+    fn pair(&self) -> (usize, usize) {
+        let old = self.previous.unwrap_or(self.current);
+        if self.reversed {
+            (self.current, old)
+        } else {
+            (old, self.current)
+        }
+    }
+
+    pub(super) fn pair_json(&self) -> Option<String> {
+        let (a, b) = self.pair();
+        let r = &self.project.reviews;
+        self.previous?;
+        Some(serde_json::json!({"a":r.get(a)?.scan.id,"b":r.get(b)?.scan.id}).to_string())
+    }
+
+    pub(super) fn store_pair(&mut self) -> Result<()> {
+        if !self.project.locked()
+            && let Some(data) = self.pair_json()
+            && let Some(db) = self.project.db.as_mut()
+        {
+            db.set_meta("ui.compare", &data)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn restore_pair(&mut self, json: &str) {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+            return;
+        };
+        let find = |key: &str| {
+            let id = Uuid::parse_str(value[key].as_str()?).ok()?;
+            self.project.reviews.iter().position(|r| r.scan.id == id)
+        };
+        if let (Some(a), Some(b)) = (find("a"), find("b"))
+            && a != b
+        {
+            self.order_pair(a, b);
+        }
+    }
+
+    fn order_pair(&mut self, a: usize, b: usize) {
+        let r = &self.project.reviews;
+        self.reversed = (r[a].scan.started, a) > (r[b].scan.started, b);
+        let (old, new) = if self.reversed { (b, a) } else { (a, b) };
+        self.previous = Some(old);
+        self.current = new;
+    }
+
+    pub(super) fn select_pair(&mut self, a: usize, b: usize) {
+        if a == b || (a, b) == self.pair() {
+            return;
+        }
+        self.order_pair(a, b);
+        self.table_state.collapse();
+        self.refresh();
+        self.action(Self::store_pair);
+    }
+
+    fn comparison_fields(&mut self, ui: &mut Ui) {
+        let reviews = &self.project.reviews;
+        if reviews.len() < 2 {
+            return;
+        }
+        let (mut a, mut b) = self.pair();
+        let (old_a, old_b) = (a, b);
+        let width = (ui.available_width() - 76.) / 2.;
+        let label = |i: usize| {
+            let r = &reviews[i];
+            format!(
+                "{} · {} · {} hostów",
+                local(r.scan.started),
+                r.scan.profile,
+                r.hosts.len()
+            )
+        };
+        let mut swap = false;
+        ui.horizontal(|ui| {
+            let combo = |ui: &mut Ui, title: &str, index: &mut usize| {
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    theme::caption(&self.p, ui, title);
+                    egui::ComboBox::from_id_salt(title)
+                        .width(width)
+                        .selected_text(label(*index))
+                        .show_ui(ui, |ui| {
+                            for i in (0..reviews.len()).rev() {
+                                ui.selectable_value(index, i, label(i));
+                            }
+                        });
+                });
+            };
+            combo(ui, "Przegląd A (wcześniejszy)", &mut a);
+            swap = ui
+                .add(ghost(&self.p, "⇄").min_size(vec2(48., theme::BUTTON_H)))
+                .on_hover_text("Zamień przeglądy")
+                .clicked();
+            combo(ui, "Przegląd B (późniejszy)", &mut b);
+        });
+        if self.reversed {
+            ui.horizontal(|ui| {
+                ui.colored_label(self.p.warn, "A jest późniejszy niż B");
+                swap |= ui.add(ghost(&self.p, "Zamień")).clicked();
+            });
+        }
+        if swap || a == b {
+            (a, b) = (old_b, old_a);
+        }
+        self.select_pair(a, b);
+        ui.add_space(10.);
+    }
+
     fn make_report(&mut self, changes: bool, kind: &str) -> Result<()> {
         let r = &self.project.reviews[self.current];
         let mut doc = if changes {
@@ -23,9 +135,10 @@ impl App {
         self.export(&name, kind, &data)
     }
 
-    fn history(&mut self, ui: &mut Ui) -> Option<(usize, Option<usize>)> {
+    fn history(&mut self, ui: &mut Ui) -> Option<(usize, usize)> {
         let p = self.p;
         let mut selected = None;
+        let (a, b) = self.pair();
         theme::card(&p).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(Text::new("Historia przeglądów").font(bold(16.)));
@@ -37,8 +150,8 @@ impl App {
                     for n in range {
                         let i = self.project.reviews.len() - n - 1;
                         let r = &self.project.reviews[i];
-                        let on = i == self.current;
-                        let compared = Some(i) == self.previous;
+                        let on = i == b;
+                        let compared = i == a && !on;
                         let fill = if on {
                             p.accent.gamma_multiply(0.18)
                         } else {
@@ -79,13 +192,9 @@ impl App {
                                     });
                                     ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                                         if on {
-                                            theme::pill(ui, "bieżący", p.accent_text, p.accent);
-                                        } else if i < self.current {
-                                            let label = if compared {
-                                                "porównywany"
-                                            } else {
-                                                "Porównaj"
-                                            };
+                                            theme::pill(ui, "B", p.accent_text, p.accent);
+                                        } else {
+                                            let label = if compared { "A" } else { "Porównaj" };
                                             if ui
                                                 .add(
                                                     Button::new(Text::new(label).size(12.).color(
@@ -100,7 +209,7 @@ impl App {
                                                 )
                                                 .clicked()
                                             {
-                                                selected = Some((self.current, Some(i)));
+                                                selected = Some((i, b));
                                             }
                                         }
                                     });
@@ -113,7 +222,7 @@ impl App {
                             .clicked()
                             && selected.is_none()
                         {
-                            selected = Some((i, i.checked_sub(1)));
+                            selected = Some((if i == a { b } else { a }, i));
                         }
                         ui.add_space(6.);
                     }
@@ -204,6 +313,7 @@ impl App {
             });
         });
         ui.add_space(14.);
+        self.comparison_fields(ui);
         let mut selected = None;
         let side = (ui.available_width() * 0.34).clamp(260., 360.);
         ui.horizontal_top(|ui| {
@@ -223,7 +333,7 @@ impl App {
                     let mut ids = identities(r);
                     theme::card(&p).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(Text::new("Zmiany od poprzedniego przeglądu").font(bold(16.)));
+                        ui.label(Text::new("Zmiany między przeglądami").font(bold(16.)));
                         ui.add_space(10.);
                         let Some(prev) = self.previous else {
                             theme::caption(&p, ui, "Brak wcześniejszego przeglądu do porównania.");
@@ -297,11 +407,8 @@ impl App {
                 });
             });
         });
-        if let Some((curr, prev)) = selected {
-            self.current = curr;
-            self.previous = prev;
-            self.table_state.collapse();
-            self.refresh();
+        if let Some((a, b)) = selected {
+            self.select_pair(a, b);
         }
     }
 }

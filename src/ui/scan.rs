@@ -1273,6 +1273,8 @@ impl App {
         self.project.reviews.push(r);
         self.current = self.project.reviews.len() - 1;
         self.previous = self.current.checked_sub(1);
+        self.reversed = false;
+        self.action(Self::store_pair);
         self.query.clear();
         self.table_state.collapse();
         self.refresh();
