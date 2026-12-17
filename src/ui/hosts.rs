@@ -12,7 +12,7 @@ use std::net::IpAddr;
 pub(super) struct Row {
     pub h: Host,
     pub address: Option<IpAddr>,
-    pub fields: [String; 9],
+    pub fields: [String; 10],
     pub search: String,
     export: Vec<String>,
     pub scope: String,
@@ -85,8 +85,9 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             h.class.label_pl().to_owned(),
             name,
             services,
-            [shown(h, e, Model), shown(h, e, Firmware)].join(" "),
+            shown(h, e, Model),
             last,
+            shown(h, e, Firmware),
         ];
         let source = if h.label.is_empty() {
             e.observations
@@ -127,6 +128,9 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             ports.join(" · "),
             shown(h, e, Model),
             shown(h, e, Firmware),
+            h.role.clone(),
+            h.location.clone(),
+            h.note.replace(['\r', '\n'], " "),
             time,
         ];
         result.push(Row {
@@ -168,7 +172,7 @@ pub(super) fn source_label(s: crate::model::Source) -> &'static str {
     }
 }
 
-const COLUMNS: [(&str, f32); 9] = [
+const COLUMNS: [(&str, f32); 10] = [
     ("Zmiana", 104.),
     ("IP", 128.),
     ("MAC", 146.),
@@ -176,8 +180,9 @@ const COLUMNS: [(&str, f32); 9] = [
     ("Klasa", 88.),
     ("Nazwa", 130.),
     ("Usługi", 170.),
-    ("Model / firmware", 150.),
+    ("Model", 120.),
     ("Widziany", 84.),
+    ("Firmware", 100.),
 ];
 
 /// Kolumny dobierane według ważności i dostępnej szerokości; nadmiar trafia do kolumny „Nazwa”.
@@ -186,7 +191,7 @@ fn columns(width: f32, changes: bool) -> Vec<(usize, f32)> {
     if changes {
         order.insert(2, 0);
     }
-    order.extend([7, 8]);
+    order.extend([7, 9, 8]);
     let mut chosen = Vec::new();
     let mut left = width;
     for i in order {
@@ -195,7 +200,9 @@ fn columns(width: f32, changes: bool) -> Vec<(usize, f32)> {
             left -= COLUMNS[i].1;
         }
     }
-    chosen.sort_unstable();
+    // Kolejność na ekranie: „Model” i „Firmware” obok siebie, „Widziany” na końcu.
+    const SHOWN: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 8];
+    chosen.sort_unstable_by_key(|i| SHOWN.iter().position(|s| s == i));
     let mut cols: Vec<(usize, f32)> = chosen.into_iter().map(|i| (i, COLUMNS[i].1)).collect();
     let extra = left.max(0.);
     if let Some(name) = cols.iter_mut().find(|c| c.0 == 5) {
@@ -304,6 +311,9 @@ impl App {
             "Usługi",
             "Model",
             "Firmware",
+            "Rola",
+            "Lokalizacja",
+            "Notatka",
             "Ostatnio widziany",
         ]
         .map(str::to_string)

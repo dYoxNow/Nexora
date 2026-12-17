@@ -380,7 +380,11 @@ const OT_KEYS: [&str; 13] = [
 
 impl App {
     pub(super) fn load_cards(&mut self) -> Result<()> {
-        let previous = self.cards.get(self.card).map(|c| c.guid.clone());
+        let previous = self
+            .cards
+            .get(self.card)
+            .map(|c| c.guid.clone())
+            .or_else(|| self.preferred_card.take());
         self.cards = crate::system::cards()?;
         self.card = previous
             .as_ref()
@@ -469,11 +473,8 @@ impl App {
             Profile::ItStandard => "it",
             Profile::PassiveOnly => "passive",
         };
-        let mut ot = serde_json::Map::new();
-        let mut copy = self.ot.clone();
-        for (key, flag) in OT_KEYS.iter().zip(ot_flags(&mut copy)) {
-            ot.insert((*key).into(), (*flag).into());
-        }
+        // Zapytania OT i test wyjścia do Internetu celowo nie są zapisywane: po otwarciu
+        // projektu albo ponownym uruchomieniu zawsze są wyłączone.
         serde_json::json!({
             "range": self.range,
             "span": self.span,
@@ -484,7 +485,6 @@ impl App {
             "ports": self.ports,
             "assume_up": self.assume_up,
             "snmp": self.snmp,
-            "ot": ot,
         })
         .to_string()
     }
@@ -520,11 +520,8 @@ impl App {
         }
         self.assume_up = v["assume_up"].as_bool().unwrap_or(false);
         self.snmp = v["snmp"].as_bool().unwrap_or(true);
-        let mut ot = OtOptions::default();
-        for (key, flag) in OT_KEYS.iter().zip(ot_flags(&mut ot)) {
-            *flag = v["ot"][*key].as_bool().unwrap_or(false);
-        }
-        self.ot = ot;
+        self.ot = OtOptions::default();
+        self.egress = false;
     }
 
     fn evidence(&self, card: &Adapter, ipv6: bool) -> Ipv6Evidence {

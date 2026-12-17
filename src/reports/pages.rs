@@ -107,7 +107,13 @@ pub fn wrap(s: &str, max: f32, pt: f32, bold: bool) -> Vec<String> {
         let mut line = String::new();
         let mut size = 0.;
         let blank = advance(' ', bold);
-        for word in paragraph.split_whitespace() {
+        // Twarda spacja (U+00A0) łączy słowa, których nie wolno rozdzielić, np. „Model: X”.
+        for word in paragraph.split(|c: char| c.is_whitespace() && c != '\u{a0}') {
+            if word.is_empty() {
+                continue;
+            }
+            let word = &word.replace('\u{a0}', " ");
+            let word = word.as_str();
             let w = width(word, 1., bold);
             if !line.is_empty() && size + blank + w > max {
                 out.push(std::mem::take(&mut line));

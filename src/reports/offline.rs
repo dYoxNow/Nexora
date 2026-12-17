@@ -3,7 +3,7 @@ use super::{
     pages::{fit, wrap},
 };
 use crate::{
-    classify::{Review, index},
+    classify::{Evidence, Review, index},
     correlate::warnings,
     diff::{Changes, diff, values},
     domain::iso,
@@ -113,6 +113,9 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
             "Producent",
             "Model",
             "Firmware",
+            "Rola",
+            "Lokalizacja",
+            "Notatka",
             "Usługi",
             "Uwagi",
         ],
@@ -145,6 +148,9 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
                 .map_or_else(|| values(e, Model), str::to_owned),
             h.manual(Firmware)
                 .map_or_else(|| values(e, Firmware), str::to_owned),
+            h.role.clone(),
+            h.location.clone(),
+            h.note.clone(),
             ports,
             flags[&h.id].join(", "),
         ]);
@@ -211,7 +217,6 @@ impl Report {
         hosts.sort_by_key(|h| (first_ip(h).is_none(), first_ip(h)));
         for h in hosts {
             let e = &evidence[&h.id];
-            let pick = |k| h.manual(k).map_or_else(|| values(e, k), str::to_owned);
             let name = if h.label.is_empty() {
                 values(e, Name)
             } else {
@@ -219,11 +224,6 @@ impl Report {
             };
             let ip = values(e, Ip);
             let title = [name.as_str(), ip.as_str()]
-                .into_iter()
-                .filter(|v| !v.is_empty())
-                .collect::<Vec<_>>()
-                .join("  ·  ");
-            let device = [pick(Vendor), pick(Model), pick(Firmware)]
                 .into_iter()
                 .filter(|v| !v.is_empty())
                 .collect::<Vec<_>>()
@@ -241,7 +241,7 @@ impl Report {
                 } else {
                     title
                 },
-                details: vec![values(e, Mac), device],
+                details: host_details(h, e),
                 items: if ports.is_empty() {
                     vec!["Brak otwartych portów".into()]
                 } else {
@@ -308,10 +308,18 @@ impl Report {
             &changes,
             &ids,
         );
+        // Opis hosta z bieżącego przeglądu, a dla hostów, które zniknęły, z poprzedniego.
+        let mut described = BTreeMap::new();
+        for review in [old, r] {
+            let evidence = index(&review.scan);
+            for h in &review.hosts {
+                described.insert(ids[&h.id].clone(), host_details(h, &evidence[&h.id]));
+            }
+        }
         for block in rows.rows.chunk_by(|a, b| a[0] == b[0]) {
             let mut card = Card {
                 title: block[0][0].clone(),
-                details: vec![],
+                details: described.get(&block[0][0]).cloned().unwrap_or_default(),
                 items: vec![],
                 tag: block[0][1].clone(),
                 inline: false,
@@ -346,6 +354,20 @@ impl Report {
             iso(old.scan.started)
         ));
         report.sections.push(rows);
+        let now = changes
+            .added
+            .iter()
+            .chain(&changes.unchecked)
+            .chain(changes.changed.keys())
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let mut hosts = host_table(r, Some(&now));
+        hosts.title = "Hosty ze zmianami".into();
+        let mut gone = host_table(old, Some(&changes.missing));
+        gone.title = "Hosty, które zniknęły".into();
+        report
+            .sections
+            .extend([hosts, gone].into_iter().filter(|s| !s.rows.is_empty()));
         Ok(report)
     }
     fn meta(&self) -> [(&'static str, &str); 6] {
@@ -371,6 +393,46 @@ impl Report {
         }
         encode(rows)
     }
+}
+
+/// Opis hosta w raporcie: „MAC / Producent / Model / Firmware” oraz „Rola / Lokalizacja /
+/// Notatka”. Ręczne wartości z opisu hosta mają pierwszeństwo przed wykrytymi.
+fn host_details(h: &Host, e: &Evidence<'_>) -> Vec<String> {
+    use ObservationKey::*;
+    let pick = |k| h.manual(k).map_or_else(|| values(e, k), str::to_owned);
+    let labelled = |pairs: &[(&str, String)]| {
+        pairs
+            .iter()
+            .filter(|(_, v)| !v.trim().is_empty())
+            .map(|(k, v)| {
+                // Krótka wartość nie jest rozdzielana od etykiety przy łamaniu wiersza.
+                let v = v.trim();
+                let v = if v.chars().count() <= 24 {
+                    v.replace(' ', "\u{a0}")
+                } else {
+                    v.to_owned()
+                };
+                format!("{k}:\u{a0}{v}")
+            })
+            .collect::<Vec<_>>()
+            .join("   ")
+    };
+    [
+        labelled(&[
+            ("MAC", values(e, Mac)),
+            ("Producent", pick(Vendor)),
+            ("Model", pick(Model)),
+            ("Firmware", pick(Firmware)),
+        ]),
+        labelled(&[
+            ("Rola", h.role.clone()),
+            ("Lokalizacja", h.location.clone()),
+            ("Notatka", h.note.replace(['\r', '\n'], " ")),
+        ]),
+    ]
+    .into_iter()
+    .filter(|l| !l.is_empty())
+    .collect()
 }
 
 pub fn change_section(title: &str, d: &Changes, names: &BTreeMap<Uuid, String>) -> Section {
@@ -468,15 +530,8 @@ impl Card {
             push(7.5, true, ACCENT, &self.tag.to_uppercase());
         }
         push(10., true, INK, &self.title);
-        let details = self
-            .details
-            .iter()
-            .filter(|d| !d.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("  ·  ");
-        if !details.is_empty() {
-            push(7.8, false, MUTED, &details);
+        for d in self.details.iter().filter(|d| !d.is_empty()) {
+            push(7.8, false, MUTED, d);
         }
         if !self.items.is_empty() {
             if self.inline {

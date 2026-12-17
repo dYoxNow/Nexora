@@ -141,7 +141,11 @@ fn presets_map_to_engine_profiles_and_settings_round_trip() {
     assert_eq!(other.preset, scan::Preset::Custom);
     assert_eq!(other.profile, Profile::ItStandard);
     assert_eq!(other.ports, "22, 502");
-    assert!(other.ot.modbus && !other.ot.s7 && !other.snmp);
+    assert!(!other.snmp);
+    assert!(
+        !json.contains("modbus") && !other.ot.modbus,
+        "OT probes are never persisted"
+    );
     other.restore_settings(r#"{"preset":"ot","tempo":"it"}"#);
     assert_eq!(
         other.profile,
@@ -255,4 +259,41 @@ fn provenance_lists_each_field_once_with_all_sources() {
     assert_eq!(lines[0].1.len(), 2);
     assert_eq!(lines[0].2, 7);
     assert_eq!(lines[1].2, 6);
+}
+
+#[test]
+fn app_prefs_round_trip_without_ot_probes_or_egress() {
+    let mut app = App {
+        cards: vec![lab_card()],
+        ..App::default()
+    };
+    app.mode = Mode::Light;
+    app.operator = "Serwis OT".into();
+    app.wide = false;
+    app.range = "10.20.1.0/24".into();
+    app.preset = scan::Preset::It;
+    app.profile = Profile::ItStandard;
+    app.ot.s7 = true;
+    app.egress = true;
+    let json = app.prefs_json();
+    assert!(!json.contains("s7") && !json.contains("egress"));
+    let mut other = App::default();
+    other.restore_prefs(&json);
+    assert_eq!(other.mode, Mode::Light);
+    assert_eq!(other.operator, "Serwis OT");
+    assert!(!other.wide);
+    assert_eq!(other.range, "10.20.1.0/24");
+    assert_eq!(other.preset, scan::Preset::It);
+    assert_eq!(
+        other.preferred_card.as_deref(),
+        Some(lab_card().guid.as_str())
+    );
+    assert!(!other.ot.s7 && !other.egress);
+    assert_eq!(
+        other.saved_prefs,
+        other.prefs_json(),
+        "no write right after load"
+    );
+    other.restore_prefs("nie json");
+    assert_eq!(other.operator, "Serwis OT", "a broken file changes nothing");
 }

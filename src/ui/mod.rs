@@ -1,5 +1,6 @@
 mod hosts;
 mod map;
+mod prefs;
 mod reviews;
 mod scan;
 mod state;
@@ -107,6 +108,9 @@ struct App {
     edited: Option<std::time::Instant>,
     saved_at: Option<String>,
     last_dir: Option<PathBuf>,
+    /// Karta sieciowa zapamiętana z poprzedniego uruchomienia.
+    preferred_card: Option<String>,
+    saved_prefs: String,
     host_edits: BTreeMap<Uuid, Host>,
     shown: Option<Uuid>,
 }
@@ -164,6 +168,8 @@ impl Default for App {
             edited: None,
             saved_at: None,
             last_dir: None,
+            preferred_card: None,
+            saved_prefs: String::new(),
             host_edits: BTreeMap::new(),
             shown: None,
         }
@@ -680,6 +686,7 @@ impl App {
             self.shown = shown;
         }
         self.autosave_tick(&ctx);
+        self.save_prefs();
         let p = self.p;
         let screen = ctx.content_rect().width();
         let wide = self.wide && screen >= 1280. && self.draft.is_none();
@@ -947,8 +954,11 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         "Nexora",
         options,
         Box::new(move |cc| {
-            theme::configure(&cc.egui_ctx, Mode::Dark);
             let mut app = App::default();
+            app.load_prefs();
+            // Zapisany zakres nie jest pusty, więc karty trzeba wczytać od razu.
+            app.action(App::load_cards);
+            theme::configure(&cc.egui_ctx, app.mode);
             if let Some(path) = opening {
                 app.action(|s| s.open(path));
             }
