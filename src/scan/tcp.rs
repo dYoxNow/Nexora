@@ -38,7 +38,7 @@ pub fn default_ports(profile: Profile) -> Vec<u16> {
     let mut ports = match profile {
         Profile::OtSafe => OT_SAFE.to_vec(),
         Profile::ItStandard => [OT_SAFE, IT_EXTRA].concat(),
-        Profile::PassiveOnly => Vec::new(),
+        Profile::PassiveOnly | Profile::Custom(_) => Vec::new(),
     };
     ports.sort_unstable();
     ports.dedup();
