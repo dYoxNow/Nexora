@@ -42,6 +42,11 @@ pub struct ScanPlan {
     pub confirmed_large: bool,
     pub ot: OtOptions,
     pub egress: bool,
+    /// Probe TCP ports on every target, not only on hosts that answered ARP
+    /// or ICMP (`--assume-up`). Off by default.
+    pub assume_up: bool,
+    /// Operator's TCP port list. Empty means the profile's base list.
+    pub tcp_ports: Vec<u16>,
 }
 
 /// IPv6 evidence must be from the same observation window on the selected interface.
@@ -68,6 +73,29 @@ fn ipv4_prefixes(card: &Adapter) -> impl Iterator<Item = Ipv4Net> + '_ {
             let ip = n.addr();
             !ip.is_unspecified() && !ip.is_loopback() && !ip.is_multicast() && !ip.is_broadcast()
         })
+}
+
+/// Own addresses plus the network and broadcast address of each prefix.
+fn excluded(card: &Adapter) -> BTreeSet<Ipv4Addr> {
+    let mut excluded = BTreeSet::from([Ipv4Addr::BROADCAST]);
+    for prefix in ipv4_prefixes(card) {
+        excluded.insert(prefix.addr());
+        // Point-to-point and host routes have no reserved broadcast address.
+        if prefix.prefix_len() <= 30 {
+            excluded.extend([prefix.network(), prefix.broadcast()]);
+        }
+    }
+    excluded
+}
+
+/// IPv4 prefixes of the card, for on-link decisions and the source address.
+pub fn card_prefixes(card: &Adapter) -> Vec<Ipv4Net> {
+    ipv4_prefixes(card).collect()
+}
+
+/// The prefix whose address the scan uses as its source.
+pub fn source_prefix(card: &Adapter) -> Option<Ipv4Net> {
+    default_prefix(card)
 }
 
 fn default_prefix(card: &Adapter) -> Option<Ipv4Net> {
@@ -117,14 +145,7 @@ impl ScanPlan {
             current.addresses_ok,
             "Niepełny odczyt adresów wybranej karty."
         );
-        let mut excluded = BTreeSet::from([Ipv4Addr::BROADCAST]);
-        for prefix in ipv4_prefixes(current) {
-            excluded.insert(prefix.addr());
-            // Point-to-point and host routes have no reserved broadcast address.
-            if prefix.prefix_len() <= 30 {
-                excluded.extend([prefix.network(), prefix.broadcast()]);
-            }
-        }
+        let excluded = excluded(current);
         let mut requested = 0_u64;
         let mut skipped = 0_u64;
         for raw in &self.ranges {
@@ -167,6 +188,35 @@ impl ScanPlan {
             skipped,
             warning,
         })
+    }
+
+    /// The validated targets in ascending order, without duplicates and
+    /// without the addresses that `validate` reports as skipped.
+    pub fn targets(&self, current: &Adapter, evidence: &Ipv6Evidence) -> Result<Vec<IpAddr>> {
+        self.validate(current, evidence)?;
+        if self.profile == Profile::PassiveOnly {
+            return Ok(Vec::new());
+        }
+        let mut out = BTreeSet::new();
+        let excluded = excluded(current);
+        for raw in &self.ranges {
+            let raw = raw.trim();
+            if raw.contains(':') {
+                let address = raw.split('/').next().unwrap_or(raw);
+                out.insert(IpAddr::V6(
+                    address.parse().context("Oczekiwano adresu IPv6.")?,
+                ));
+                continue;
+            }
+            let (first, last, omit) = check_ipv4(raw, &excluded)?;
+            out.extend(
+                (u32::from(first)..=u32::from(last))
+                    .map(Ipv4Addr::from)
+                    .filter(|ip| !omit.contains(ip) && !excluded.contains(ip))
+                    .map(IpAddr::V4),
+            );
+        }
+        Ok(out.into_iter().collect())
     }
 
     fn check_ipv6(&self, raw: &str, card: &Adapter, evidence: &Ipv6Evidence) -> Result<()> {
