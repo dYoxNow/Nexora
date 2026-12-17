@@ -10,18 +10,7 @@ use std::{
 };
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    L3,
-    L2,
-}
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Layout {
-    #[default]
-    Layered,
-    Manual,
-}
+pub use super::{Layout, View};
 
 #[derive(Clone, Debug, Default)]
 pub struct Group {

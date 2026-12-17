@@ -87,7 +87,7 @@ fn chain_finds_final_observation_without_cables() {
         2
     );
     assert!(g.links.iter().all(|l| !l.is_cable()));
-    assert_eq!(g.projection(View::Physical, "").links.len(), 0);
+    assert!(!g.projection(View::L2, "").links.iter().any(Link::is_cable));
 }
 #[test]
 fn unidentified_segments_and_one_mac() {
@@ -255,7 +255,7 @@ fn router_duplicate_domains_and_no_switch_evidence() {
         });
     }
     let xml = outside(Id::nil());
-    r.attach_xml(xml);
+    r.attach_legacy(xml);
     let g = derive(Id::nil(), &r, &local, T);
     assert_eq!(g.nodes.values().filter(|n| n.name == "same").count(), 2);
     assert_eq!(g.nodes.values().filter(|n| n.name == "10.0.0.1").count(), 2);
@@ -295,7 +295,7 @@ fn presentation_groups_are_scoped_lossless_and_have_no_evidential_effect() {
         a.data.insert("station".into(), format!("S{}", n / 100));
         reg.assets.insert(a.id, a);
     }
-    let mut source = graph(&reg).projection(View::Physical, "");
+    let mut source = graph(&reg).projection(View::L2, "");
     let mut ids = source.nodes.keys().copied().collect::<Vec<_>>();
     ids.sort_by_key(|id| source.name(*id));
     for n in 0..ids.len() - 2 {
@@ -306,7 +306,7 @@ fn presentation_groups_are_scoped_lossless_and_have_no_evidential_effect() {
             b: ids[n + 2],
             kind: "cable".into(),
             domain,
-            layer: View::Physical,
+            layer: View::L2,
             confidence: Strength::Unknown,
             ..Default::default()
         });
@@ -619,22 +619,12 @@ fn local_lag_members_do_not_create_cables() {
 /// and independent graph validator. No test-only graph implementation.
 #[test]
 fn acceptance_project() {
-    use nexora::storage::{self, Key, Purpose};
-    use std::{path::PathBuf, sync::Arc};
-    let mut p = Project::new("Topologia DEMO", "DEMO", "Operator DEMO");
-    p.demo = true;
-    p.id = stable(Id::nil(), "topology-acceptance");
-    p.created = T;
-    p.changed = T;
-    let base = p.id;
+    let base = stable(Id::nil(), "topology-acceptance");
+    let mut evidence = vec![];
     let mut emit = |name: &str, r: Register, local: Local| {
-        p.site = name.into();
-        p.data = Arc::new(r);
-        p.snapshot(Profile::Full, local, T);
-        let snap = Arc::make_mut(p.snapshots.last_mut().unwrap());
-        snap.id = stable(base, name);
-        snap.at = T;
-        assert!(nexora::audit::changes::graph(snap, base).clean());
+        let graph = derive(base, &r, &local, T);
+        assert!(graph.clean(), "{name}");
+        evidence.push((name.to_owned(), graph));
     };
     let mut r = learned_pair();
     // A/1 -> B/8, B/7 -> C/8. The same source MAC is last visible at C/4.
@@ -848,27 +838,15 @@ fn acceptance_project() {
     let mut r = Register::default();
     let mut xml = outside(base);
     xml.imported = T;
-    r.attach_xml(xml);
+    r.attach_legacy(xml);
     for a in r.assets.values_mut() {
         a.updated = T
     }
     emit("xml_and_cache", r, local);
-    p.changed = T;
-    let tmp = tempfile::tempdir().unwrap();
-    let root = std::env::var_os("OT_VALIDATION")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| tmp.path().into());
-    std::fs::create_dir_all(&root).unwrap();
-    let file = root.join("Topology-DEMO.nexora");
-    storage::save(&file, &p, &Key::default(), None, Purpose::Project).unwrap();
-    let opened = storage::load(&file, "").unwrap().project;
-    assert_eq!(opened.snapshots.len(), 19);
-    for (a, b) in p.snapshots.iter().zip(&opened.snapshots) {
-        assert_eq!(
-            nexora::audit::changes::graph(a, base),
-            nexora::audit::changes::graph(b, base)
-        );
-    }
+    let data = serde_json::to_vec(&evidence).unwrap();
+    let opened: Vec<(String, Topology)> = serde_json::from_slice(&data).unwrap();
+    assert_eq!(opened.len(), 19);
+    assert_eq!(opened, evidence);
 }
 
 #[test]
@@ -924,12 +902,7 @@ fn clustered_graph(size: usize) -> Topology {
 fn compact_layout_keeps_siblings_and_has_no_card_overlaps() {
     let graph = clustered_graph(500);
     let unchanged = graph.clone();
-    for layout in [
-        Layout::Layered,
-        Layout::Tree,
-        Layout::Radial,
-        Layout::Manual,
-    ] {
+    for layout in Layout::ALL {
         let points = positions(&graph, layout, &IdMap::default());
         assert_eq!(points, positions(&graph, layout, &IdMap::default()));
         assert_eq!(points.len(), 500);
@@ -950,7 +923,7 @@ fn compact_layout_keeps_siblings_and_has_no_card_overlaps() {
             })
             .sum::<f32>()
             / (graph.links.len() as f32);
-        if matches!(layout, Layout::Layered | Layout::Tree) {
+        if matches!(layout, Layout::Layered) {
             assert!(length < 850., "{layout:?}: {length}");
         }
     }

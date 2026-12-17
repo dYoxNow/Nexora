@@ -1,5 +1,7 @@
 # Nexora Portable · Operator guide
 
+> This document describes the archived 1.x release. See the [2.0 offline guide](INSTRUKCJA_PL.md) for the current interface.
+
 **Windows x64 · 1.0.0-rc.1**
 
 This is a release candidate under evaluation. Production approval is blocked. Tests on clean Windows 10 and 11 installations, a second device and isolated live integrations still require separate environments. The Polish [acceptance matrix](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/RELEASE_CHECKLIST.md) and [limitations](../KNOWN_LIMITATIONS.md) describe the evidence and gaps. Start with the training project.

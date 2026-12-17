@@ -1,6 +1,6 @@
 //! Pack a large breadth-first forest without mixing up siblings from different
 //! branches. These indices are local to placement and never become evidence.
-use super::{Block, Id, Layout, TAU};
+use super::{Block, Id};
 #[derive(Clone, Copy, Default)]
 struct Tile {
     w: usize,
@@ -132,8 +132,8 @@ fn assign(ids: &mut [usize], tiles: &mut [Tile], goal: f64, rows: &mut Vec<Shelf
     }
 }
 
-pub(super) fn tree(order: &[Id], mut children: Vec<Vec<usize>>, layout: Layout) -> Block {
-    let horizontal = layout == Layout::Tree;
+pub(super) fn tree(order: &[Id], mut children: Vec<Vec<usize>>) -> Block {
+    let horizontal = false;
     let mut tiles = vec![Tile::default(); order.len()];
     let mut shelves = vec![];
     for idx in (0..order.len()).rev() {
@@ -175,24 +175,4 @@ pub(super) fn tree(order: &[Id], mut children: Vec<Vec<usize>>, layout: Layout) 
         }
     }
     Block::new(positions)
-}
-
-pub(super) fn rings(levels: &[Vec<Id>]) -> Block {
-    let mut result = vec![(levels[0][0], [0., 0.])];
-    let mut radius = 0f32;
-    for layer in levels.iter().skip(1) {
-        let mut remaining = layer.as_slice();
-        while !remaining.is_empty() {
-            radius += 1.2;
-            let capacity = (TAU * radius / 1.12).floor() as usize;
-            let n = remaining.len().min(capacity);
-            let (row, rest) = remaining.split_at(n);
-            for (ix, id) in row.iter().enumerate() {
-                let a = TAU * (ix as f32 / n as f32 - 0.25);
-                result.push((*id, [a.cos() * radius * 218., a.sin() * radius * 129.]));
-            }
-            remaining = rest;
-        }
-    }
-    Block::new(result)
 }

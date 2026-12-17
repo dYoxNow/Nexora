@@ -30,8 +30,8 @@ $imports=@(foreach($line in $meta){
     if($line -match '^\s+Name: (\S+\.dll)\s*$'){$Matches[1].ToLowerInvariant()}
 })
 $allowed=@(
-    'kernel32','shell32','user32','ws2_32','ntdll','bcryptprimitives','ole32','gdi32',
-    'comdlg32','combase','advapi32','version','iphlpapi','imm32','dwmapi','uxtheme',
+    'kernel32','shell32','user32','ntdll','bcryptprimitives','ole32','gdi32',
+    'comdlg32','combase','advapi32','version','imm32','dwmapi','uxtheme',
     'bcrypt','uiautomationcore','oleaut32','crypt32','api-ms-win-core-synch-l1-2-0'
 )
 if($Backend -eq 'glow'){$allowed+='opengl32'}else{$allowed+=@('setupapi','dxgi')}
@@ -41,7 +41,7 @@ foreach($api in 'private','stdio','locale','runtime','heap','string','math','env
 foreach($dll in $imports) {
     if($dll.Substring(0,$dll.Length-4) -notin $allowed){throw "Review DLL $dll before distribution"}
 }
-foreach($dll in 'kernel32.dll','iphlpapi.dll','user32.dll','api-ms-win-crt-private-l1-1-0.dll',$(if($Backend -eq 'dx12'){'dxgi.dll'}else{'opengl32.dll'})){
+foreach($dll in 'kernel32.dll','user32.dll','api-ms-win-crt-private-l1-1-0.dll',$(if($Backend -eq 'dx12'){'dxgi.dll'}else{'opengl32.dll'})){
     if($dll -notin $imports){throw "Missing expected DLL $dll"}
 }
 $info=$file.VersionInfo
@@ -81,11 +81,18 @@ foreach($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $LinkMap))){
         [void]$parts.Add($Matches[3])
     }elseif($name -eq 'crt2.o'){
         [void]$parts.Add('crtexe')
-    }elseif($name -cnotmatch '^(runtime\.obj|libclang_rt\.builtins-x86_64:chkstk\.S\.obj|liblibsqlite3_sys-[a-f0-9]+:[a-f0-9]+-sqlite3\.o|libring-[a-f0-9]+:[A-Za-z0-9_\-]+\.o)$'){
+    }elseif($name -cnotmatch '^(runtime\.obj|libclang_rt\.builtins-x86_64:chkstk\.S\.obj|liblibsqlite3_sys-[a-f0-9]+:[a-f0-9]+-sqlite3\.o)$'){
         throw "Unexpected native object $name"
     }
 }
-if($objects.Count -lt 35 -or $parts.Count -lt 20 -or !$parts.Contains('crtexe') -or !$parts.Contains('cinitexe') -or !$objects.Contains('runtime.obj')){throw 'Link map lacks startup, TLS or compiler objects'}
+# The map lists symbols. The crtbegin and crtend boundary objects carry no named symbols.
+foreach($part in $reviewed) {
+    if($part -cnotin @('crtbegin','crtend') -and !$parts.Contains($part)){throw "Missing runtime object $part"}
+}
+if(!$objects.Contains('runtime.obj') -or !$objects.Contains('libclang_rt.builtins-x86_64:chkstk.S.obj') -or
+    @($objects | Where-Object {$_ -cmatch '^liblibsqlite3_sys-[a-f0-9]+:[a-f0-9]+-sqlite3\.o$'}).Count -ne 1){
+    throw 'Link map lacks the runtime descriptor, stack probe or unique SQLite object'
+}
 $rtPath=Join-Path $check 'Próba wykonania 例'
 Invoke-Nexora -Executable $file.FullName -Arguments '--verify-runtime','--out',$rtPath -Directory $check
 $test=Get-Content (Join-Path $rtPath 'runtime.json') -Raw|ConvertFrom-Json

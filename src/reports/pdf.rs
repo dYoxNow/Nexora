@@ -1,6 +1,6 @@
 //! Small, deterministic PDF 1.7 writer for the restricted page model.
 //! No imported PDF objects, scripting, external files, launch actions or tracking metadata.
-use super::{BOLD, Document, Op, Page, REGULAR, UNIFONT_ZLIB, typeface::font};
+use super::{BOLD, Op, Page, REGULAR, UNIFONT_ZLIB, typeface::font};
 use anyhow::{Result, ensure};
 use flate2::{Compression, write::ZlibEncoder};
 use std::{collections::BTreeMap, fmt::Write as _, io::Write as _, sync::OnceLock};
@@ -118,7 +118,7 @@ fn color(rgb: [u8; 3]) -> String {
     let [r, g, b] = rgb.map(|n| n as f32 / 255.);
     format!("{r:.4} {g:.4} {b:.4}")
 }
-fn content(page: &Page, fonts: &mut [Cids; 3], logo: bool) -> Result<Vec<u8>> {
+fn content(page: &Page, fonts: &mut [Cids; 3]) -> Result<Vec<u8>> {
     let mut out = String::new();
     let h = page.height;
     for op in &page.ops {
@@ -179,20 +179,11 @@ fn content(page: &Page, fonts: &mut [Cids; 3], logo: bool) -> Result<Vec<u8>> {
                 h - y,
                 h - v
             )?,
-            Op::Logo {
-                xy: [x, y],
-                wh: [w, z],
-            } if logo => writeln!(
-                out,
-                "q {w:.2} 0 0 {z:.2} {x:.2} {:.2} cm /Logo Do Q",
-                h - y - z
-            )?,
-            _ => {}
         }
     }
     zip(out.as_bytes())
 }
-pub fn pdf(d: &Document, pages: &[Page]) -> Result<Vec<u8>> {
+pub fn pdf(pages: &[Page]) -> Result<Vec<u8>> {
     ensure!(
         !pages.is_empty() && pages.len() <= 10000,
         "Niedozwolona liczba stron PDF."
@@ -200,23 +191,7 @@ pub fn pdf(d: &Document, pages: &[Page]) -> Result<Vec<u8>> {
     let mut w = Writer::default();
     w.out.extend_from_slice(b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n");
     w.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
-    let logo = !d.logo.is_empty();
-    if logo {
-        let reader =
-            image::ImageReader::new(std::io::Cursor::new(&d.logo)).with_guessed_format()?;
-        let (width, height) = reader.into_dimensions()?;
-        ensure!(width <= 2048 && height <= 2048, "Logo jest za duże.");
-        let im = image::load_from_memory(&d.logo)?.into_rgba8();
-        let rgb = im
-            .pixels()
-            .flat_map(|p| {
-                let a = p.0[3] as u32;
-                [0, 1, 2].map(|i| ((p.0[i] as u32 * a + 255 * (255 - a)) / 255) as u8)
-            })
-            .collect::<Vec<u8>>();
-        w.stream(15,&format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8"),&zip(&rgb)?)
-    }
-    let base = if logo { 16 } else { 15 };
+    let base = 15;
     let children = (0..pages.len())
         .map(|i| format!("{} 0 R", base + i * 2))
         .collect::<Vec<_>>()
@@ -241,8 +216,8 @@ pub fn pdf(d: &Document, pages: &[Page]) -> Result<Vec<u8>> {
         } else {
             String::new()
         };
-        w.object(n,&format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << /Font << /F0 3 0 R /F1 9 0 R{extra} >> {} >> /Contents {} 0 R >>",p.width,p.height,if logo{"/XObject << /Logo 15 0 R >>"}else{""},n+1));
-        w.stream(n + 1, "", &content(p, &mut fonts, logo)?);
+        w.object(n,&format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.3} {:.3}] /Resources << /Font << /F0 3 0 R /F1 9 0 R{extra} >> >> /Contents {} 0 R >>",p.width,p.height,n+1));
+        w.stream(n + 1, "", &content(p, &mut fonts)?);
         ensure!(
             w.out.len() < 256 * 1024 * 1024,
             "Przekroczono limit dokumentu PDF."

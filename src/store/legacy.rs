@@ -1,7 +1,7 @@
 //! Read only validated, already-decoded records from the current 1.x register.
 //! No external files referenced by the project are opened.
-use super::{Store, connect, version};
-use crate::{domain as old, model::*, storage, system};
+use super::{Store, connect, reader as storage, version};
+use crate::{domain as old, model::*, system};
 use anyhow::{Result, bail, ensure};
 use rusqlite::OpenFlags;
 use sha2::{Digest, Sha256};
@@ -62,11 +62,7 @@ impl Store {
         if !legacy.can_import() {
             return Err(legacy.into());
         }
-        let input = storage::load_key(path, storage::Key::default())?;
-        ensure!(
-            input.purpose == storage::Purpose::Project && !input.migrated,
-            "Wybierz pełny projekt Nexora 1.x."
-        );
+        let input = storage::load(path)?;
         let now = old::now();
         let mut scan = Scan::new(now, ScanStatus::Import);
         let mut hasher = Sha256::new();
@@ -82,7 +78,7 @@ impl Store {
             sha256: format!("{:x}", hasher.finalize()),
             imported: now,
         });
-        let hosts = convert(&input.project.data, &mut scan)?;
+        let hosts = convert(&input, &mut scan)?;
         ensure!(
             !hosts.is_empty(),
             "Projekt nie zawiera hostów do zaimportowania."

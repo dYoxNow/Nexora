@@ -2,6 +2,7 @@
 mod baseline;
 mod edit;
 mod legacy;
+mod reader;
 #[cfg(test)]
 mod tests;
 

@@ -1,6 +1,6 @@
 //! One set of rows for the PDF, spreadsheet and JSON views of a review.
 use super::{
-    Document, Page, Paper,
+    Page, Paper,
     pages::{fit, wrap},
 };
 use crate::{
@@ -487,7 +487,7 @@ impl Report {
         Ok(pages)
     }
     pub fn pdf(&self) -> Result<Vec<u8>> {
-        super::pdf(&Document::default(), &self.pages()?)
+        super::pdf(&self.pages()?)
     }
 }
 

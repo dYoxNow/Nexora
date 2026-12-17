@@ -1,5 +1,7 @@
 # Wymiana danych i ograniczenia parserów
 
+> Dokument dotyczy archiwalnej wersji 1.x. Bieżące działanie opisuje [instrukcja 2.0](INSTRUKCJA_PL.md).
+
 ## Przygotowanie
 
 Wybierz projekt, domenę obserwacji i typ danych. Jedna domena opisuje jeden zakres odpowiedzialności. Dwa identyczne prefiksy w dwóch obiektach wymagają oddzielnych domen. Przed przekazaniem plików usuń sekrety i niepotrzebne dane osobowe. Parser odrzuca m.in. popularne nazwy pól uwierzytelniania i wybrane sygnatury haseł, ale nie rozpozna dowolnego sekretu umieszczonego w polu opisu. Materiały załączone jako dowód przechowuje w oryginale. Poufny załącznik wymaga szyfrowania.
