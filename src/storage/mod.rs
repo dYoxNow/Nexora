@@ -5,7 +5,6 @@ pub(crate) mod failure;
 mod recover;
 pub(crate) mod trial;
 pub use crypto::Key;
-pub(crate) use crypto::{MAX_PASSWORD_BYTES, MIN_NEW_PASSWORD_CHARS};
 pub mod exchange;
 pub mod settings;
 use crate::{domain::*, system};

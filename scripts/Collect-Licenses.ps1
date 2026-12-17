@@ -121,6 +121,15 @@ foreach($name in $fonts.Keys) {
 }
 # The original TrueType file is stored compressed, without glyph substitution,
 # subsetting or modification. The SBOM identifies the uncompressed work.
+$mono='https://raw.githubusercontent.com/JetBrains/JetBrainsMono/v2.304'
+$monoHash='a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f'
+if ((Get-Sha256File 'assets/JetBrainsMono-Regular.ttf') -ne $monoHash -or
+    (Get-Sha256File 'assets/JetBrainsMono-OFL.txt') -ne '30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad') {throw 'Verify JetBrains Mono font and license'}
+$monoText=Add-Text 'JetBrainsMono-OFL.txt' (Read-Plain 'assets/JetBrainsMono-OFL.txt') "$mono/OFL.txt"
+Add-Entry 'JetBrainsMono-Regular' '2.304' 'resource' 'OFL-1.1' "$mono/fonts/ttf/JetBrainsMono-Regular.ttf" $monoHash 'JetBrainsMono-Regular.ttf' @($monoText) 'Original, unmodified font'
+$assignments='https://deb.debian.org/debian/pool/main/i/ieee-data/ieee-data_20260625.tar.xz'
+$notice=Add-Text 'IEEE-assignments.txt' "Public IEEE Registration Authority listings for MA-L, MA-M and MA-S. The redistribution notice in ieee-data, debian/copyright, records that IEEE does not restrict distribution of the public listing. IEEE recommends regular updates from the original registry. Only assignment prefixes and organization names are included." $assignments
+Add-Entry 'IEEE-RA' '20260625' 'resource' 'LicenseRef-IEEE-Public-Listing' $assignments (Get-Sha256File 'assets/oui.bin') 'oui.bin' @($notice) 'Generated offline with Build-Oui.ps1 from ieee-data 20260625'
 $unifont='unifont-15.0.06.ttf.zlib'
 $original='9282b6eff54eeca2e7f58c9a40a91049bd219f3e6a45fbee8eba013379b9af3a'
 if((Get-Sha256File "assets/$unifont") -ne '135af96ac5d9892cd3ec94dd7bbfa61a88fbd02e4587f81b7a4e4f2d339b81d9' -or

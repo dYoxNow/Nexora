@@ -1,5 +1,7 @@
 * text=auto eol=lf
 *.ttf binary
+assets/JetBrainsMono-OFL.txt -text -whitespace
+assets/oui.bin binary
 assets/Unifont-OFL-1.1.txt -text
 assets/checklists.tsv -text
 native/app.manifest -text
