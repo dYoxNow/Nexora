@@ -16,7 +16,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread::{self, JoinHandle},
     time::Duration,
@@ -34,6 +34,7 @@ const LINK_POLL: Duration = Duration::from_millis(200);
 
 pub struct ScanHandle {
     pub events: Receiver<ScanEvent>,
+    pub packets: Arc<AtomicU64>,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<ScanStatus>>,
 }
@@ -43,6 +44,10 @@ impl ScanHandle {
     /// notice within [`STEP`] and in-flight connects within their poll step.
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
@@ -77,6 +82,7 @@ struct Ctx {
     cancel: Arc<AtomicBool>,
     lost: AtomicBool,
     tx: Sender<ScanEvent>,
+    packets: Arc<AtomicU64>,
 }
 
 /// Validate the plan against the card as it is now and start the scan on a
@@ -100,7 +106,9 @@ pub fn start(
     let on_link = card_prefixes(card);
     let (tx, events) = bounded(CHANNEL);
     let cancel = Arc::new(AtomicBool::new(false));
+    let packets = Arc::new(AtomicU64::new(0));
     let ctx = Ctx {
+        packets: packets.clone(),
         api,
         profile: plan.profile,
         luid: card.luid,
@@ -129,6 +137,7 @@ pub fn start(
         .context("Nie można uruchomić wątku skanu.")?;
     Ok(ScanHandle {
         events,
+        packets,
         cancel,
         thread: Some(thread),
     })
@@ -173,7 +182,8 @@ impl Ctx {
             ports: self.ports.clone(),
             at: now(),
         });
-        let limits = SafetyLimits::new(self.profile, self.cancel.clone());
+        let limits =
+            SafetyLimits::new(self.profile, self.cancel.clone()).with_counter(self.packets.clone());
         let done = AtomicBool::new(false);
         if self.profile != Profile::PassiveOnly && !targets.is_empty() {
             thread::scope(|scope| {

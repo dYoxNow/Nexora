@@ -6,22 +6,43 @@ use crate::{
 
 impl App {
     pub(super) fn map_panel(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.heading("Mapa");
-            ui.selectable_value(&mut self.view, View::L3, "L3   Podsieci");
-            ui.add_enabled_ui(!self.map.links.is_empty(), |ui| {
-                ui.selectable_value(&mut self.view, View::L2, "L2   Sąsiedzi");
-            });
+        let p = self.p;
+        ui.horizontal(|ui| {
+            ui.label(Text::new("Mapa").font(bold(24.)));
+            ui.add_space(12.);
+            let mut view = self.view;
+            let l2 = !self.map.links.is_empty();
+            if l2 {
+                theme::segmented(
+                    &p,
+                    ui,
+                    &mut view,
+                    &[(View::L3, "L3  Podsieci"), (View::L2, "L2  Połączenia")],
+                    280.,
+                );
+            } else {
+                theme::segmented(&p, ui, &mut view, &[(View::L3, "L3  Podsieci")], 140.);
+            }
+            self.view = view;
             if self.view == View::L2 {
-                ui.selectable_value(&mut self.layout, Layout::Layered, "Warstwowy");
-                ui.selectable_value(&mut self.layout, Layout::Manual, "Ręczny");
-                if ui.button("Przywróć układ").clicked() {
+                ui.add_space(8.);
+                let mut layout = self.layout;
+                theme::segmented(
+                    &p,
+                    ui,
+                    &mut layout,
+                    &[(Layout::Layered, "Warstwowy"), (Layout::Manual, "Ręczny")],
+                    220.,
+                );
+                self.layout = layout;
+                if ui.add(ghost(&p, "Przywróć układ")).clicked() {
                     self.pins.clear();
                 }
             }
         });
+        ui.add_space(6.);
         if self.map.links.is_empty() {
-            ui.label(NO_L2);
+            ui.label(Text::new(NO_L2).color(p.muted));
             self.view = View::L3;
         }
         let by_id = self
@@ -30,9 +51,22 @@ impl App {
             .map(|r| (r.h.id, r))
             .collect::<BTreeMap<_, _>>();
         if self.view == View::L3 {
-            ui.label("Legenda    ▤  Podsieć      ◇  Brama      ▣  Host      ·      Grupowanie adresów bez połączeń fizycznych");
-            ui.separator();
-            ScrollArea::vertical().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for c in HostClass::ALL {
+                    let (r, _) = ui.allocate_exact_size(vec2(10., 16.), egui::Sense::hover());
+                    ui.painter().circle_filled(r.center(), 4.5, p.class(c));
+                    ui.label(Text::new(c.label_pl()).size(12.5).color(p.muted));
+                    ui.add_space(6.);
+                }
+                ui.label(
+                    Text::new("·  Grupowanie według podsieci, bez rysowania kabli")
+                        .size(12.5)
+                        .color(p.muted),
+                );
+            });
+            ui.add_space(8.);
+            ScrollArea::vertical().id_salt("l3").show(ui, |ui| {
+                let width = ui.available_width();
                 for group in &self.map.groups {
                     let gateway = group
                         .gateways
@@ -40,53 +74,112 @@ impl App {
                         .map(ToString::to_string)
                         .collect::<Vec<_>>()
                         .join(", ");
-                    let title = format!(
-                        "▤   {}     ·     {} hostów      ◇   Brama   {}",
-                        group.subnet,
-                        group.hosts.len(),
-                        table::known(&gateway)
-                    );
-                    egui::CollapsingHeader::new(Text::new(title).monospace().strong())
-                        .id_salt(&group.subnet)
-                        .default_open(group.hosts.len() < 100)
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                let mut ids = group.hosts.iter().collect::<Vec<_>>();
-                                ids.sort_by_key(|id| by_id[id].address);
-                                for id in ids {
+                    card(&p).inner_margin(Margin::same(16)).show(ui, |ui| {
+                        ui.set_width(width - 34.);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                Text::new(&group.subnet)
+                                    .monospace()
+                                    .font(bold(15.))
+                                    .color(p.text),
+                            );
+                            theme::pill(
+                                ui,
+                                &format!("{} hostów", group.hosts.len()),
+                                p.accent,
+                                p.accent.gamma_multiply(0.15),
+                            );
+                            if !gateway.is_empty() {
+                                ui.label(
+                                    Text::new(format!("◇  brama {gateway}"))
+                                        .monospace()
+                                        .size(12.5)
+                                        .color(p.muted),
+                                );
+                            }
+                        });
+                        ui.add_space(6.);
+                        let mut ids = group
+                            .hosts
+                            .iter()
+                            .filter(|id| by_id.contains_key(id))
+                            .collect::<Vec<_>>();
+                        ids.sort_by_key(|id| by_id[id].address);
+                        let inner = ui.available_width();
+                        let per = ((inner + 8.) / 208.).floor().max(1.) as usize;
+                        let tile = ((inner - 8. * (per as f32 - 1.)) / per as f32).floor();
+                        for chunk in ids.chunks(per) {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.;
+                                for id in chunk {
                                     let row = by_id[id];
-                                    let text = format!(
-                                        "▣  {}   {}",
-                                        table::known(&row.fields[1]),
-                                        row.fields[5].chars().take(17).collect::<String>()
+                                    let (rect, resp) = ui
+                                        .allocate_exact_size(vec2(tile, 52.), egui::Sense::click());
+                                    let color = p.class(row.h.class);
+                                    let selected =
+                                        self.draft.as_ref().is_some_and(|h| h.id == row.h.id);
+                                    ui.painter().rect(
+                                        rect,
+                                        10.,
+                                        if resp.hovered() || selected {
+                                            p.raised
+                                        } else {
+                                            p.surface
+                                        },
+                                        Stroke::new(1., if selected { p.accent } else { p.border }),
+                                        egui::StrokeKind::Inside,
                                     );
-                                    if ui
-                                        .add_sized(
-                                            [235., 35.],
-                                            Button::new(Text::new(text).monospace()),
-                                        )
+                                    ui.painter().rect_filled(
+                                        egui::Rect::from_min_size(
+                                            rect.left_top() + vec2(0., 8.),
+                                            vec2(3., 36.),
+                                        ),
+                                        2.,
+                                        color,
+                                    );
+                                    ui.painter().text(
+                                        rect.left_top() + vec2(14., 16.),
+                                        egui::Align2::LEFT_CENTER,
+                                        table_known(&row.fields[1]),
+                                        FontId::monospace(13.),
+                                        p.text,
+                                    );
+                                    let name = if row.fields[5].is_empty() {
+                                        row.fields[3].clone()
+                                    } else {
+                                        row.fields[5].clone()
+                                    };
+                                    ui.painter().with_clip_rect(rect.shrink(4.)).text(
+                                        rect.left_top() + vec2(14., 36.),
+                                        egui::Align2::LEFT_CENTER,
+                                        name,
+                                        FontId::proportional(12.5),
+                                        p.muted,
+                                    );
+                                    ui.painter().text(
+                                        rect.right_top() + vec2(-12., 16.),
+                                        egui::Align2::RIGHT_CENTER,
+                                        row.h.class.label_pl(),
+                                        bold(11.),
+                                        color,
+                                    );
+                                    let resp = resp
                                         .on_hover_text(&row.tooltip)
-                                        .clicked()
-                                    {
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    if resp.clicked() {
                                         self.draft = Some(row.h.clone());
                                     }
                                 }
                             });
-                        });
+                        }
+                    });
+                    ui.add_space(10.);
                 }
             });
             return;
         }
-        let probable = if ui.visuals().dark_mode {
-            AMBER
-        } else {
-            C::from_rgb(161, 90, 8)
-        };
-        let strong = if ui.visuals().dark_mode {
-            HIGHLIGHT
-        } else {
-            SEA
-        };
+        let probable = p.warn;
+        let strong = p.good;
         ui.horizontal_wrapped(|ui| {
             ui.strong("Pewność");
             ui.colored_label(strong, "━ Potwierdzone");
@@ -183,8 +276,13 @@ impl App {
                         self.pins
                             .insert(id, [(x + delta.x).max(0.), (y + delta.y).max(0.)]);
                     }
-                    ui.painter()
-                        .rect_filled(node, 7., if response.hovered() { SEA } else { NAVY });
+                    ui.painter().rect(
+                        node,
+                        10.,
+                        if response.hovered() { p.raised } else { p.card },
+                        Stroke::new(1.5, p.class(row.h.class)),
+                        egui::StrokeKind::Inside,
+                    );
                     let title = if row.fields[5].is_empty() {
                         &row.fields[2]
                     } else {
@@ -195,14 +293,14 @@ impl App {
                         egui::Align2::CENTER_CENTER,
                         title.chars().take(22).collect::<String>(),
                         FontId::proportional(14.),
-                        C::WHITE,
+                        p.text,
                     );
                     ui.painter().text(
                         mid + vec2(0., 10.),
                         egui::Align2::CENTER_CENTER,
-                        table::known(&row.fields[1]),
+                        table_known(&row.fields[1]),
                         FontId::monospace(12.),
-                        PALE,
+                        p.muted,
                     );
                     response.on_hover_text(&row.tooltip);
                 }
@@ -234,4 +332,8 @@ impl App {
             },
         );
     }
+}
+
+fn table_known(v: &str) -> &str {
+    if v.is_empty() { "—" } else { v }
 }
