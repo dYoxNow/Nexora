@@ -112,7 +112,13 @@ fn ports<'a>(e: &Evidence<'a>) -> BTreeMap<(String, u16), &'a Service> {
     list
 }
 
-fn compare(a: &Evidence<'_>, b: &Evidence<'_>, first: HostClass, last: HostClass) -> Vec<Delta> {
+fn compare(
+    a: &Evidence<'_>,
+    b: &Evidence<'_>,
+    probed: &BTreeMap<String, bool>,
+    first: HostClass,
+    last: HostClass,
+) -> Vec<Delta> {
     use ObservationKey::*;
     let mut changes = Vec::new();
     for (field, key) in [
@@ -167,6 +173,22 @@ fn compare(a: &Evidence<'_>, b: &Evidence<'_>, first: HostClass, last: HostClass
             after: show(new),
         });
     }
+    let current = ports(b);
+    for ((proto, port), s) in old {
+        let key = format!("{proto}/{port}");
+        if s.state == PortState::Open
+            && probed.get(&key) == Some(&true)
+            && !current.contains_key(&(proto.clone(), port))
+        {
+            changes.push(Delta {
+                field: key,
+                before: format!("{} {}", s.state.label_pl(), s.name)
+                    .trim()
+                    .to_owned(),
+                after: "brak odpowiedzi".into(),
+            });
+        }
+    }
     changes
 }
 
@@ -177,6 +199,11 @@ pub fn diff(prev: &Review, curr: &Review) -> Changes {
     };
     let a = index(&prev.scan);
     let b = index(&curr.scan);
+    let probed = if curr.scan.status == ScanStatus::Complete && curr.scan.imports.is_empty() {
+        curr.scan.flags.clone()
+    } else {
+        BTreeMap::new()
+    };
     let first = prev
         .hosts
         .iter()
@@ -192,6 +219,7 @@ pub fn diff(prev: &Review, curr: &Review) -> Changes {
             let rows = compare(
                 old,
                 new,
+                &probed,
                 first.get(&id).copied().unwrap_or_default(),
                 last.get(&id).copied().unwrap_or_default(),
             );
@@ -272,5 +300,27 @@ mod tests {
         assert!(diff(&a, &b).is_empty());
         b.scan.services[0].state = PortState::Closed;
         assert_eq!(diff(&a, &b).changed[&id][0].field, "udp/161");
+    }
+    #[test]
+    fn vanished_port_needs_a_probe() {
+        let id = Uuid::new_v4();
+        let mut a = review(id, "192.0.2.5");
+        let mut b = a.clone();
+        a.scan.services.push(Service {
+            host_id: id,
+            proto: "tcp".into(),
+            port: 502,
+            state: PortState::Open,
+            name: "Modbus".into(),
+            banner: String::new(),
+            at: 1,
+        });
+        assert!(diff(&a, &b).is_empty());
+        b.scan.flags.insert("tcp/502".into(), true);
+        let d = diff(&a, &b);
+        assert_eq!(d.changed[&id][0].field, "tcp/502");
+        assert_eq!(d.changed[&id][0].after, "brak odpowiedzi");
+        b.scan.status = ScanStatus::Stopped;
+        assert!(diff(&a, &b).is_empty());
     }
 }

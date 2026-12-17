@@ -35,3 +35,29 @@ jobs:
         run: ./tests/package.ps1
       - name: Build release
         run: cargo build --release --locked
+
+  portable:
+    runs-on: windows-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-msvc
+      LLVM_MINGW: llvm-mingw-20261215-ucrt-x86_64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile default --no-self-update
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Fetch the verified LLVM-MinGW toolchain
+        run: |
+          New-Item -ItemType Directory -Force .tools | Out-Null
+          $zip = ".tools/$env:LLVM_MINGW.zip"
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$env:LLVM_MINGW.zip" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') { throw 'LLVM-MinGW digest mismatch' }
+          Expand-Archive $zip -DestinationPath .tools
+      - name: Build and verify the portable executable
+        run: |
+          $native = (Resolve-Path ".tools/$env:LLVM_MINGW").Path
+          ./scripts/Build.ps1 -LlvmRoot $native -Backend glow -Output .work/ci-glow
