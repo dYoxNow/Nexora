@@ -1,85 +1,60 @@
-# Nexora Portable · instrukcja operatora
+# Nexora 2.0 · instrukcja przeglądu offline
 
-**Windows x64 · 1.0.0-rc.1**
+## 1. Otwórz projekt i sprawdź urządzenia
 
-Kandydat do odbioru. Przed zastosowaniem sprawdź [ograniczenia](../KNOWN_LIMITATIONS.md) i [wyniki testów](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/TEST_REPORT.md). Wersja ta nie ma dopuszczenia produkcyjnego. Pierwsze ćwiczenie wykonaj w przykładzie DEMO.
+Rozpakuj paczkę na lokalnym dysku Windows x64 i uruchom **Nexora.exe**. Do pracy z plikami wystarczą zwykłe uprawnienia użytkownika. Widok **Skan** służy do wczytywania zapisanych danych. Program nie wysyła zapytań do urządzeń.
 
-## Jak rozpocząć
+**Na próbę** wybierz **Otwórz DEMO**. Dwa przeglądy przykładowego obiektu mają po 28 urządzeń. W widoku **Przeglądy** znajdziesz jedno nowe urządzenie, jedno zniknięcie i trzy zmienione hosty. Dane przykładowe pozostają w pamięci. Raporty z nich są oznaczone jako DEMO.
 
-1. Rozpakuj cały ZIP do osobnego katalogu lokalnego. Porównaj SHA-256 pliku `Nexora.exe` z wartością otrzymaną przy przekazaniu. W PowerShell w katalogu programu możesz użyć `Get-FileHash -Algorithm SHA256 -LiteralPath .\Nexora.exe`. Aplikacja nie wymaga instalatora, Office, Nmap ani konta. Uruchom ją jako zwykły użytkownik. Plik nie jest podpisany. Przy niezgodności skrótu lub blokadzie przez politykę organizacji przerwij uruchamianie i sprawdź pochodzenie pliku.
-2. Na ekranie **Projekty** wybierz **Otwórz przykład**. Utworzysz oddzielną kopię materiału szkoleniowego PV 5 MW. Sprawdź oznaczenie **DEMO**. Zobacz 82 aktywa i trzy migawki. W tym projekcie audyt korzysta z danych szkoleniowych. Drugi przykład znajduje się w `DEMO/DEMO-PV-05.nexora` w paczce. Otwórz jego kopię, jeśli chcesz edytować plik i nadal zachować pierwotny skrót dostawy. Ten wariant zawiera komplet 18 rodzajów dokumentów.
-3. Na **Pulpicie** sprawdź karty zakresu i wyniki. Wybierz **Mapa → Tabela**. Wróć do grafu i obejrzyj te same urządzenia w widokach fizycznym i L3. W **Inwentaryzacji** użyj filtra **Bez IP**. W **Audytach** przejdź do **Wyników** i otwórz ustalenie. Sprawdź źródło, datę, wskazane urządzenie i potrzebny dowód.
-4. W **Raportach** wybierz **Kartę wyjść WAN**. Rozwiń sekcje, przejdź do przesłanki i wróć. W **Podglądzie wydruku** sprawdź układ. Przez **Eksportuj raport → PDF** zapisz oryginał. Po ponownym uruchomieniu odszukaj ten sam numer i rewizję.
-5. Przy pierwszej pracy z dokumentacją obiektu użyj osobnego **Nowego projektu**. Wprowadź nazwę, obiekt i autora. Dla dokumentacji poufnej wybierz **Szyfruj projekt i kopie odzyskiwania** przed zapisaniem. Wprowadź unikalne hasło liczące co najmniej 15 znaków i przechowuj je poza projektem. Nie ma klucza awaryjnego.
+**Dla własnego obiektu** na ekranie startowym wpisz nazwę i wybierz **Utwórz projekt**. Zapisz nowy plik `.nexora` na lokalnym dysku. Możesz też wybrać **Otwórz** i wrócić do wcześniejszego projektu. Projekt tylko do odczytu pozwala przeglądać historię. Aby dopisać dane, wybierz **Zapisz kopię** i nową nazwę.
 
-## Zakres i przebieg audytu
+### Wczytanie danych
 
-Na górnym pasku przełączaj projekt. W **Ustawieniach** możesz wybrać język, jasny, ciemny lub systemowy wygląd, skalę i ograniczenie ruchu. Dolny pasek informuje o zapisie. Przed dodaniem poufnych danych sprawdź docelowy katalog i położenie kopii.
+1. W widoku **Skan** wybierz sekcję dla tabel bez oznaczeń. Naciśnij **F5** i wskaż plik CSV, XLSX, PCAP lub PCAPNG o rozmiarze do 128 MiB. **Esc** zatrzymuje import.
+2. Każdy poprawnie wczytany plik tworzy osobny przegląd. Dane z tej samej chwili możesz zebrać w jednym skoroszycie. Nazwij arkusze zgodnie z ich zawartością. Obsługiwane sekcje to `arp`, `dhcp`, `lldp`, `cdp`, `fdb`, `if_mib` i `bridge`.
+3. Pierwszy wiersz tabeli zawiera nazwy kolumn. W CSV możesz wskazać sekcję w każdym wierszu. Poniżej znajduje się przykład w UTF-8.
 
-1. Na **Pulpicie** wybierz **Interfejsy Windows** obok przycisku audytu. Nowy projekt proponuje aktywny Ethernet. Sprawdź opisy, stan, prędkość, prefiksy, bramy i źródła. Wyczyść wybór lub zaznacz potrzebne karty. Filtr listy nie usuwa ukrytych zaznaczeń. Sprawdź licznik i użyj **Zastosuj wybór**. Bez wyboru uruchomienie jest zablokowane.
-2. W przypadku już zestawionych L2TP/IPsec, SSTP, OpenVPN, FortiClient SSL VPN i IPsec użyj **Aktywne VPN**, potwierdź kartę i **Typ VPN**. Przy wspólnym interfejsie zaznacz **Wspólna karta**. Dla odseparowanego pomiaru pozostaw numer 0. Tylko dla potwierdzonego, tego samego obiektu na własnej karcie używaj ponownie ustalonego numeru 1–9999. [Procedura VPN i interpretacja tras](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/VPN_PL.md).
-3. Wybierz profil i zatwierdź. Przy pierwszej próbie pozostaw **Integracje → Internet** wyłączone. Audyt działa bez potwierdzania dostępu do Internetu. Przed startem odczytaj długość okna i zakres. W zwykłym audycie podstawą są tablice i liczniki. Typowe okno wynosi 60 s, w OT 120 s. [Pomiary i warunki dodatkowej obserwacji](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/POMIAR_PL.md).
-4. Wybierz **Rozpocznij audyt**. W czasie pracy sprawdzaj etap, liczniki i dostępne źródła. Możesz pracować w tle i wrócić przez **Postęp**. **Zakończ pomiar** skraca okno. **Anuluj** przerywa kolejne czynności. Po przerwaniu sprawdź etap, częściowość i kompletność dokumentów. Wznowienie bieżącego odczytu tworzy nowe okno. Uzupełnianie brakujących dokumentów zachowuje stan odciętej migawki.
-5. Po zakończeniu wybierz **Zobacz wyniki**, **Uzupełnij braki** lub **Otwórz raport**. Porównaj czasy i statusy dla każdej karty. Utrata karty ogranicza wnioski. Program nie dodaje w jej miejsce innej karty. Materiały dostarczone po odcięciu uwzględnij w nowej migawce.
+```csv
+section;ip;mac;name;prefix;gateway
+arp;192.0.2.10;02:00:00:00:00:10;Panel;192.0.2.0/24;192.0.2.1
+dhcp;192.0.2.11;02:00:00:00:00:11;Biuro;192.0.2.0/24;192.0.2.1
+```
 
-| Profil | Zastosowanie |
+W sekcjach `arp` i `dhcp` podaj co najmniej IP lub MAC. Dla usługi podaj razem `port`, `proto` (`tcp` lub `udp`) i `state` (`open`, `closed`, `filtered`, dla UDP także `open_or_filtered`). W kolumnie `at` można podać czas UTC w milisekundach od początku 1970 r. Pomiń hasła i inne poufne dane.
+
+### Hosty i mapa
+
+W widoku **Hosty** wyszukaj urządzenie i kliknij wiersz, aby sprawdzić jego historię, usługi oraz pochodzenie danych. Przypisanie producenta na podstawie MAC jest wskazówką. Przy zmianie adresu sprawdź, czy zgadzają się też inne cechy urządzenia.
+
+**Mapa → L3** grupuje urządzenia według podsieci. **L2** pokazuje sąsiedztwo, gdy dostępne są dane o połączeniach. Sam wpis w tablicy FDB wskazuje, przez który port widać adres. Po drodze może być kolejny przełącznik. Przy braku danych L2 aplikacja wyjaśnia ograniczenie. Można wybrać układ warstwowy lub ręczny.
+
+<div style="break-before: page"></div>
+
+## 2. Porównaj stan obiektu i zapisz raport
+
+W widoku **Przeglądy** wybierz datę w czasie UTC, następnie **Porównaj z tym** przy wcześniejszym przeglądzie. Ustawienie kursora na nazwie pliku pokazuje jego skrót SHA-256. Sprawdź, czy oba pliki dotyczą tego samego obiektu i podobnego zakresu.
+
+| Wynik | Jak go odczytać |
 |---|---|
-| Szybki | Pierwsze rozpoznanie zakresu, rejestru, usług, mapy i podsumowania |
-| Pełny | Analiza konfiguracji, polityk, ryzyk, wymagań i historii |
-| Odbiorowy | Sprawdzenia, dokumentacja powykonawcza, braki, protokół i odbiór |
-| OT | Zależności produkcyjne, dostępność, odpowiedzialność i skutki dla ludzi |
-| Własny | Wybór potrzebnych dokumentów i parametrów bieżącego przebiegu |
+| Nowy | Brak jednoznacznego dopasowania we wcześniejszych danych. Sprawdź możliwe dopasowania. |
+| Zmieniony | Sprawdź różnice adresów, nazw, usług, modelu, firmware i klasy. |
+| Nie sprawdzono | Brakuje danych o obecnym stanie urządzenia. Sam import nie potwierdza pełnego pokrycia adresów. |
+| Zniknął | Taki wniosek wymaga kompletnego przeglądu obejmującego poprzedni adres. Możesz to zobaczyć w DEMO. |
 
-## Co potwierdzają dane
+### Wzorzec obiektu
 
-**Stan sieci** pokazuje liczniki i jakość próbki. Wybierz kartę, wskaźnik i okres. **Dane tabelaryczne** dają wartości do weryfikacji i eksportu. W **Trasach VPN** można sprawdzić znany adres względem zapisanych prefiksów. Wyszukanie nie wysyła pakietów. Brak ruchu widocznego dla tej karty może wynikać z topologii, krótkiego okna lub braku drugiego kierunku. Wpis sąsiada może być nieaktualny. Lokalny nasłuch, gniazdo UDP i rekord usługi z importu mają różne znaczenie.
+1. Wybierz właściwy przegląd i **Zapisz jako wzorzec**. Pozostaw zaznaczone urządzenia, których oczekujesz, i kliknij **Zapisz wybór**.
+2. Wybierz **Przegląd według wzorca**. W projekcie wskaż kolejny plik. W DEMO program wykorzysta drugi zestaw przykładowy.
+3. Sprawdź wskazane odstępstwa. Jeśli zmiana jest uzgodniona, wpisz uzasadnienie i wybierz **Akceptuj odchylenie**. Powstanie kolejna wersja wzorca. Poprzednie wersje pozostają w historii.
 
-**Internet**, **Ochrona routera** i **Pokrycie dowodami** pokazują odrębne wyniki. Rozróżnij kartę, rodzinę IP, strefę, laptop, router i urządzenie OT. Sama trasa domyślna nie potwierdza dostępu. [Opcjonalny profil Cloudflare](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/INTERNET_PL.md) wymaga osobnego zatwierdzenia. Nazwa `one.one.one.one` służy do sprawdzania tożsamości serwera. Adres IPv4 `1.1.1.1` wskazuje miejsce połączenia. Nie wykonuj prób online w sieci, w której dopuszczono wyłącznie pasywną obserwację.
+### Raport dla odbiorcy
 
-## Źródła i dowody
+Wpisz wykonawcę. Wybierz **Raport PDF** dla bieżącego przeglądu albo **Raport zmian PDF** po wybraniu dwóch dat. Przy obu przyciskach znajdziesz również CSV i JSON. CSV używa średnika i UTF-8 ze znacznikiem BOM. Aby wyeksportować tylko widoczne hosty, ustaw filtry w widoku **Hosty** i naciśnij **Ctrl+E**.
 
-- **Źródła → Importuj** służy do odczytu przygotowanych danych. Wybierz typ, pliki, projekt oraz domenę. Przy tabelach sprawdź arkusz, kodowanie, separator i profil kolumn. Przy PCAPNG sprawdź sekcję, interfejs i przypisanie. Przejrzyj rozpoznane wartości i pominięcia przed scaleniem. [Przewodnik formatów](IMPORT_PL.md) opisuje również ograniczenia składni sześciu rodzin konfiguracji.
-- Wskaźnik Nmap rozdziela obecność pliku programu, gotowość importu XML i dane ostatniego raportu. Importuj pojedynczy XML, grupę plików lub wskaż folder XML. Przejrzyj **Historię źródeł** i **Kwarantannę**. Sprawdź częściowe wyniki po zakończeniu zapisu przez autora. Brak wiersza w XML nie określa stanu portu. Program nie uruchamia skanera.
-- **Dodaj dowód** pozwala przypisać zdjęcie lub wcześniejszy dokument z opisem i ograniczeniem dostępu. Zachowuj tylko potrzebne materiały. Ukryj sekrety przed importem. Oryginał załącznika może zawierać metadane. Podgląd zastrzeżonego załącznika wymaga ponownego potwierdzenia hasła. Jawna kopia jest niezależnym plikiem.
-- **Integracje → Pakiety offline** służą aktualizowaniu słowników, reguł i materiałów. Ustal odcisk klucza wydawcy niezależnym kanałem, sprawdź wersję i zakres podglądu. W razie pomyłki przywróć poprzednią wersję. [Procedura aktualizacji](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/PAKIETY_PL.md).
+### Projekty i kopie
 
-## Mapa i rejestr
+- Starszy, zamknięty plik 1.x otwórz przez **Otwórz** i wybierz **Importuj do nowego projektu**. Wskaż nową nazwę. Aplikacja odczyta dostępne dane hostów i zachowa oryginał. Zaszyfrowane pliki obsłuż w wersji archiwalnej.
+- Jeżeli zapis się nie powiedzie, pozostaw aplikację otwartą i wybierz **Zapisz kopię** na innym lokalnym dysku. Zadbaj o zapas miejsca i ogranicz dostęp do projektu oraz raportów.
+- W **Ustawieniach** możesz zmienić wygląd i zapisać wykaz składników z licencjami.
 
-Wybierz migawkę i warstwę mapy. Widoki fizyczny, L2, L3, VLAN, strefy, WAN/VPN, komunikacja, RS485/232 i projekt odpowiadają na różne pytania. Wykorzystaj legendę, minimapę, filtry, wyszukiwanie i tabelę. Przy dużej sieci zacznij od grup, następnie otwórz relacje wewnętrzne. Przesuwaj płótno środkowym przyciskiem, zmieniaj przybliżenie i przypinaj pozycje w trybie ręcznym. Eksportuj do SVG, PNG, PDF, GraphML lub XML draw.io zgodnie z potrzebami odbiorcy.
-
-Przy relacji sprawdź źródło, porty, czas i siłę dowodu. Wzajemne LLDP dokumentuje sąsiedztwo. Wpisy FDB wskazują osiągalność, a LAG i STP wnoszą informację o agregacji i przekazywaniu. Potwierdzenie kabla wymaga dowodu terenowego. Przy nieznanym segmencie sprawdź oznaczenia obu końców i zapisz datę, wynik oraz zdjęcie. Nie przypisuj urządzeniu za routerem adresu MAC bramy.
-
-W **Inwentaryzacji** wybierz rejestr, ustaw **Filtry**, **Kolumny** i zapisz **Widok**. Dodaj aktywo z nazwą, rolą i domeną. Urządzenie bez IP nadal może mieć UUID, ważną funkcję i właściciela. Uzupełnij dane projektowane i pola własne. Odróżniaj zatwierdzenie wpisu od obserwacji. Przy edycji seryjnej użyj **Sprawdź zakres** przed zastosowaniem. Po zapisie skontroluj autora i rewizję w historii.
-
-## Decyzje i dokumenty
-
-W **Audytach** filtruj wyniki według grupy i stanu. PASS oznacza spełnienie konkretnego testu przy wskazanych dowodach. FAIL wymaga działania, PARTIAL uzupełnienia, UNKNOWN ustalenia podstaw, MANUAL_REVIEW oceny osoby, a NOT_APPLICABLE uzasadnienia wyłączenia. Odczytaj mianowniki i brakujące dane. Dla ryzyk sprawdź kryteria macierzy 5 × 5 i odpowiedzialność. Przy sprawdzeniu zapisz dowód, wynik, termin i działanie. Śledź zadanie w Kanban i kalendarzu. Ponów weryfikację po naprawie. W **Zmianach** wybierz porównywalne migawki.
-
-W rejestrach podmiotów, usług, systemów, obiektów i zasobów publicznych ustal właściciela, podstawę i powiązania UUID. Wykaz publiczny wymaga sprawdzenia zakresów i decyzji administratora. [Dokumentacja KSC](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/KSC_PL.md) wyjaśnia stosowalność. Wynik programu nie jest certyfikatem. Eksport nie wysyła informacji do organu.
-
-W **Raportach** wyszukaj wydanie według obiektu, daty, typu, autora, rewizji i stanu. Przed **Utwórz raport** sprawdź dane organizacji, klasyfikację i logo. Wybierz typ, sekcje, orientację A4 i arkusze mapy A3. Porównaj podgląd z rejestrem i dowodami. Otwórz **Szczegóły wydania** i zatwierdź po sprawdzeniu. Kolejne zmiany dokumentuj nową rewizją. Oryginalny PDF zapisuj przez eksport. Drukarka może dopisać do wydruku nazwę użytkownika. Przy przekazaniu inwestorowi użyj ograniczonego wariantu i zweryfikuj wszystkie pola.
-
-| Cel | Format |
-|---|---|
-| Odtworzenie całego projektu | `.nexora` z oryginalnymi dokumentami i zależnościami |
-| Wybrane pozycje, audyt lub podzbiór | `.nexora-part` z manifestem, zależnościami i podglądem konfliktów |
-| Edycja tabel | XLSX lub CSV ze schematem, UUID i rewizją. Profil Excel PL to UTF-8 z BOM i średnikiem. Uniwersalny używa przecinka. Kolumny identyfikatorów importuj jako tekst. |
-| Przekazanie dokumentu | PDF, HTML offline, XLSX, JSON lub CSV. Wcześniejszy PDF można załączyć jako dowód. |
-| Aktualizacja danych aplikacji | `.nexora-pack` podpisany przez zaufanego wydawcę |
-
-Przed eksportem sprawdź liczbę rekordów, dowody, zależności, jawność i ścieżkę. W imporcie wybierz nowy projekt lub scalanie. Obejrzyj pozycje nowe, zgodne, sporne i odrzucone. Zachowaj lokalną wersję, przyjmij przychodzącą lub zachowaj osobną rewizję odpowiednio do rodzaju konfliktu. Po zapisaniu użyj **Otwórz dane** i porównaj UUID, powiązania oraz wersje raportów. Po przeniesieniu na inny komputer potwierdź ścieżki, zakres kart i uprawnienia od nowa.
-
-## Skróty i sytuacje awaryjne
-
-| Klawisze | Działanie zależne od widoku |
-|---|---|
-| Ctrl+N, Ctrl+O | Tworzenie i otwieranie projektu |
-| Ctrl+S, Ctrl+Z | Zapis oraz cofnięcie w bieżącym kontekście |
-| Ctrl+F | Wyszukiwanie w projekcie, tabeli, mapie, audycie lub raporcie |
-| Tab, Shift+Tab, Enter, Esc | Kolejne pole, poprzednie pole, zatwierdzenie, powrót lub zamknięcie dialogu |
-| Ctrl++, Ctrl+−, Ctrl+0 | Zwiększenie, zmniejszenie i przywrócenie skali |
-| Ctrl+P, Home, End | Druk i przejście do pierwszej lub ostatniej strony w podglądzie |
-
-Domyślny autozapis korzysta z bieżącego systemowego folderu Pobrane i podfolderu `Dokumentacja_OT`. W **Ustawieniach** możesz zmienić folder, interwał i liczbę kopii. Przy odmowie zapisu zachowaj otwarte okno. Sprawdź ścieżkę kopii awaryjnej, zwolnij blokadę albo wybierz inny katalog i ponów. Przy awarii zachowaj projekt wraz z plikiem `-journal`. Zobacz [procedurę odzyskiwania](https://github.com/dYoxNow/Nexora/blob/v1.0.0-rc.1-archive/docs/ODZYSKIWANIE_PL.md) i [zasady ochrony](BEZPIECZENSTWO_PL.md).
-
-W **Ustawieniach** znajdziesz także pomoc, wersję, licencje i eksport tekstów licencyjnych. Przy zgłoszeniu problemu podaj wersję, numer kompilacji Windows, krok i zanonimizowany błąd. Nie dołączaj pliku obiektu, źródeł ani haseł.
+**Skróty** · Ctrl+1–4 przełącza widoki, Ctrl+F otwiera wyszukiwanie, Ctrl+E eksportuje hosty. F5 przy otwartym projekcie wybiera plik, a bez projektu otwiera DEMO. Esc anuluje import.

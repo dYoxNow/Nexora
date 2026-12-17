@@ -1,5 +1,7 @@
 # Źródła i wersje
 
+> Dokument dotyczy archiwalnej wersji 1.x. Bieżące działanie opisuje [instrukcja 2.0](INSTRUKCJA_PL.md).
+
 **Data przeglądu wszystkich pozycji w tabeli to 16 grudnia 2026 r.** Dla stron bez numeru wydania wskazano nazwę kontraktu, instytucję lub rodzaj dokumentu. Rejestr odnosi się do wersji 1.0.0-rc.1. Dla źródeł prawnych dzień odczytu i data obowiązywania aktu to osobne informacje.
 
 Dla bibliotek podano konkretne wydanie z `Cargo.lock`, a dla eksperymentu PDF z `validation/printpdf/Cargo.lock`. Adresy docs.rs wskazują właściwą dokumentację. Gdy kopia WWW była niedostępna, sprawdzano zawartość pobranego archiwum Cargo, w tym dokumentację modułu `src/lib.rs`. Dotyczy to eframe, calamine, rust_xlsxwriter, printpdf, pcap-parser i etherparse. Wersje użyte do redystrybucji mają odrębne kontrole źródeł. Dokumentacja API pomaga ustalić znaczenie danych. Wydajność, dostępność funkcji i granice widoczności wymagają pomiaru.

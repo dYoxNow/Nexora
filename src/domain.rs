@@ -1,10 +1,7 @@
 //! Persistent IDs and observations. A network address is not a device identity.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::collections::{BTreeMap, BTreeSet};
 use time::OffsetDateTime;
 pub use uuid::Uuid as Id;
 pub type Fields = BTreeMap<String, String>;
@@ -12,7 +9,6 @@ pub type IdMap<T> = BTreeMap<Id, T>;
 pub type Ids = BTreeSet<Id>;
 pub type Time = i64;
 pub const SCHEMA: u32 = 2;
-pub const DEMO_DOMAIN: &str = "PV-05";
 pub fn now() -> Time {
     (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
 }
@@ -143,8 +139,6 @@ pub struct Adapter {
     pub compartment: u32,
     pub ncsi: Option<i32>,
     pub addresses_ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub vpn: Option<crate::vpn::Window>,
     pub at: Time,
 }
 impl Adapter {
@@ -163,44 +157,7 @@ impl Adapter {
         }
     }
     pub fn net(&self) -> String {
-        self.observation_domain(format!("if:{}:{}", self.guid, self.compartment))
-    }
-    pub fn active_ethernet(&self) -> bool {
-        self.active() && self.physical && self.kind == "Ethernet" && !self.vpn_candidate()
-    }
-    /// Scope check only. Interface routing and actual source address are
-    /// independently verified by the opt-in HTTPS client.
-    pub fn has_unicast_family(&self, v6: bool) -> bool {
-        self.ips.iter().any(|value| {
-            let Some((raw, mask)) = value.split_once('/') else {
-                return false;
-            };
-            let Ok(ip) = raw
-                .split('%')
-                .next()
-                .unwrap_or("")
-                .parse::<std::net::IpAddr>()
-            else {
-                return false;
-            };
-            if ip.is_ipv6() != v6
-                || ip.is_unspecified()
-                || ip.is_loopback()
-                || ip.is_multicast()
-                || mask
-                    .parse::<u8>()
-                    .ok()
-                    .is_none_or(|n| n > if v6 { 128 } else { 32 })
-            {
-                return false;
-            }
-            match ip {
-                std::net::IpAddr::V4(a) => !a.is_broadcast() && !a.is_link_local(),
-                std::net::IpAddr::V6(a) => {
-                    !a.is_unicast_link_local() && a.to_ipv4_mapped().is_none()
-                }
-            }
-        })
+        format!("if:{}:{}", self.guid, self.compartment)
     }
     pub fn key_matches(&self, guid: &str, index: u32, luid: u64) -> bool {
         self.guid == guid && self.index == index && self.luid == luid
@@ -265,87 +222,6 @@ pub struct Route {
     pub age: u32,
     pub at: Time,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Socket {
-    pub guid: String,
-    pub ip: String,
-    pub port: u16,
-    pub proto: String,
-    pub state: String,
-    pub remote: Option<String>,
-    pub remote_port: Option<u16>,
-    pub at: Time,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
-pub struct Counter {
-    pub ms: u64,
-    pub rx: u64,
-    pub tx: u64,
-    pub rx_packets: u64,
-    pub tx_packets: u64,
-    pub drops: u64,
-    pub errors: u64,
-    pub nonunicast: u64,
-    pub speed: u64,
-    pub up: bool,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
-pub struct Rate {
-    pub ms: u64,
-    pub span: u64,
-    pub rx: f64,
-    pub tx: f64,
-    pub packets: u64,
-    pub nonunicast: u64,
-    pub errors: u64,
-    pub drops: u64,
-    pub event: String,
-}
-impl Counter {
-    pub fn delta(&self, prev: &Counter) -> Rate {
-        let span = self.ms.saturating_sub(prev.ms);
-        let mut r = Rate {
-            ms: self.ms,
-            span,
-            ..Rate::default()
-        };
-        let event = if !self.up {
-            "link down"
-        } else if !prev.up {
-            "link up"
-        } else if self.speed != prev.speed {
-            "speed"
-        } else if span == 0 {
-            "clock"
-        } else if self.rx < prev.rx
-            || self.tx < prev.tx
-            || self.drops < prev.drops
-            || self.errors < prev.errors
-            || self.rx_packets < prev.rx_packets
-            || self.tx_packets < prev.tx_packets
-            || self.nonunicast < prev.nonunicast
-        {
-            "reset"
-        } else {
-            ""
-        };
-        if !event.is_empty() {
-            r.event = event.into();
-            return r;
-        }
-        r.rx = (self.rx - prev.rx) as f64 * 8000.0 / span as f64;
-        r.tx = (self.tx - prev.tx) as f64 * 8000.0 / span as f64;
-        r.packets =
-            (self.rx_packets - prev.rx_packets).saturating_add(self.tx_packets - prev.tx_packets);
-        r.drops = self.drops - prev.drops;
-        r.errors = self.errors - prev.errors;
-        r.nonunicast = self.nonunicast - prev.nonunicast;
-        r
-    }
-}
-fn zero_count(n: &u64) -> bool {
-    *n == 0
-}
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct Local {
@@ -355,43 +231,7 @@ pub struct Local {
     pub lost: Vec<String>,
     pub neighbors: Vec<Neighbor>,
     pub routes: Vec<Route>,
-    pub sockets: Vec<Socket>,
-    pub review: Vec<Socket>,
-    pub unassigned: u64,
-    /// Number of fields or entries suppressed to avoid exposing a different
-    /// local interface. No identifiers of the suppressed items are retained.
-    #[serde(skip_serializing_if = "zero_count")]
-    pub redacted: u64,
-    pub rates: BTreeMap<String, Vec<Rate>>,
-    pub issues: Vec<String>,
-    pub states: Fields,
-    pub recorder: String,
-    pub incomplete: bool,
-    pub nmap: Detection,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
-pub enum Availability {
-    Detected,
-    Missing,
-    #[default]
-    Unverified,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
-pub struct Detection {
-    pub state: Availability,
-    pub version: String,
-    pub stale: bool,
-}
-impl Detection {
-    pub fn label(&self) -> &'static str {
-        match self.state {
-            Availability::Detected => "Wykryto lokalnie",
-            Availability::Missing => "Nie wykryto",
-            Availability::Unverified => "Nie można zweryfikować",
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct Port {
     pub protocol: String,
@@ -658,34 +498,7 @@ impl Register {
     pub fn rows<'a>(&'a self, section: &'a str) -> impl Iterator<Item = &'a Record> {
         self.records.values().filter(move |r| r.section == section)
     }
-    /// Keep statements of a single source together and preserve the original
-    /// order, including multi-digit line numbers. UUID is only a final tie-break.
-    pub fn configuration_order<'a>(&'a self, r: &'a Record) -> impl Ord + 'a {
-        let asset = r
-            .asset
-            .and_then(|id| self.asset(id))
-            .map_or("", Asset::name);
-        let source = r.source.and_then(|id| self.sources.get(&id));
-        (
-            &r.domain,
-            asset,
-            r.asset,
-            std::cmp::Reverse(r.at),
-            source.map(|s| &s.name),
-            r.get("sheet"),
-            r.source,
-            r.get("line").parse::<u64>().unwrap_or(u64::MAX),
-            r.get("setting"),
-            r.id,
-        )
-    }
-    pub fn last_xml(&self) -> Option<&Source> {
-        self.sources
-            .values()
-            .filter(|s| s.kind == "Nmap XML")
-            .max_by_key(|s| (s.observed, s.imported))
-    }
-    pub fn attach_xml(&mut self, source: Source) -> bool {
+    pub fn attach_legacy(&mut self, source: Source) -> bool {
         if self.sources.contains_key(&source.id) {
             return false;
         }
@@ -735,231 +548,5 @@ impl Register {
     }
     pub fn asset(&self, id: Id) -> Option<&Asset> {
         self.assets.get(&id)
-    }
-}
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub enum Profile {
-    #[default]
-    Quick,
-    Full,
-    Acceptance,
-    Ot,
-    Custom,
-}
-impl Profile {
-    pub const ALL: [Profile; 5] = [
-        Self::Quick,
-        Self::Full,
-        Self::Acceptance,
-        Self::Ot,
-        Self::Custom,
-    ];
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Quick => "Szybki",
-            Self::Full => "Pełny",
-            Self::Acceptance => "Odbiorowy",
-            Self::Ot => "OT",
-            Self::Custom => "Własny",
-        }
-    }
-    pub fn duration(self) -> u32 {
-        if self == Self::Ot { 120 } else { 60 }
-    }
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
-#[serde(default)]
-pub struct MapState {
-    pub pins: IdMap<[f32; 2]>,
-    pub notes: IdMap<String>,
-    pub layout: String,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
-#[serde(default)]
-pub struct Snapshot {
-    pub site: String,
-    pub origin: Id,
-    pub id: Id,
-    pub number: u32,
-    pub at: Time,
-    pub cutoff: Time,
-    pub author: String,
-    pub profile: Profile,
-    pub local: Local,
-    pub register: Arc<Register>,
-    pub map: MapState,
-    pub approved: bool,
-    pub incomplete: bool,
-    pub versions: Fields,
-}
-impl Snapshot {
-    /// An alternative register created in conflict review has never measured
-    /// the workstation. It is selectable for comparison but cannot supersede
-    /// the last audit, even though its creation date is more recent.
-    pub fn import_revision(&self) -> bool {
-        self.versions.get("source").is_some_and(|s| s == "import")
-    }
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
-#[serde(default)]
-pub struct ReportRef {
-    pub id: Id,
-    pub snapshot: Id,
-    pub title: String,
-    pub kind: String,
-    pub revision: u32,
-    pub at: Time,
-    pub author: String,
-    pub approved: bool,
-    pub approved_by: String,
-    pub approved_at: Time,
-    pub site: String,
-    pub pdf: String,
-    pub model: String,
-    pub number: String,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
-#[serde(default)]
-pub struct Update {
-    pub id: Id,
-    pub name: String,
-    pub channel: String,
-    pub release: u32,
-    pub issued: String,
-    pub key: String,
-    pub applied: Time,
-    pub author: String,
-    pub digest: String,
-    pub before: IdMap<Record>,
-    pub installed: BTreeMap<Id, String>,
-    pub reverted: Time,
-    pub reverted_by: String,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
-#[serde(default)]
-pub struct Project {
-    pub updates: Vec<Update>,
-    pub schema: u32,
-    pub id: Id,
-    pub name: String,
-    pub site: String,
-    pub author: String,
-    pub created: Time,
-    pub changed: Time,
-    pub revision: u64,
-    pub demo: bool,
-    pub data: Arc<Register>,
-    pub map: MapState,
-    pub history: Vec<Stamp>,
-    pub snapshots: Vec<Arc<Snapshot>>,
-    pub reports: Vec<ReportRef>,
-    pub prefs: Fields,
-    #[serde(skip)]
-    pub blobs: BTreeMap<String, Arc<Vec<u8>>>,
-}
-impl Project {
-    pub fn new(name: &str, site: &str, author: &str) -> Self {
-        let t = now();
-        Self {
-            schema: SCHEMA,
-            id: Id::new_v4(),
-            name: name.trim().into(),
-            site: site.trim().into(),
-            author: author.trim().into(),
-            created: t,
-            changed: t,
-            revision: 1,
-            ..Self::default()
-        }
-    }
-    pub fn touch(&mut self) {
-        self.changed = now();
-        self.revision += 1
-    }
-    pub fn reg(&mut self) -> &mut Register {
-        Arc::make_mut(&mut self.data)
-    }
-    pub fn latest(&self) -> Option<&Snapshot> {
-        self.snapshots
-            .iter()
-            .rev()
-            .find(|s| !s.import_revision())
-            .map(AsRef::as_ref)
-    }
-    pub fn put_blob(&mut self, b: Vec<u8>) -> String {
-        let sha = hash(&b);
-        self.blobs.entry(sha.clone()).or_insert_with(|| Arc::new(b));
-        sha
-    }
-    pub fn stamp(&mut self, op: &str, id: Id) {
-        self.touch();
-        self.history.push(Stamp {
-            time: self.changed,
-            author: self.author.clone(),
-            operation: op.into(),
-            target: id,
-            previous_asset: self.data.assets.get(&id).cloned(),
-            previous_record: self.data.records.get(&id).cloned(),
-            revision: self.revision,
-        });
-    }
-    pub fn edit_asset(&mut self, mut a: Asset) -> anyhow::Result<()> {
-        let prev = self.data.asset(a.id);
-        anyhow::ensure!(
-            prev.is_none_or(|v| v.rev == a.rev),
-            "Zmieniono aktywo w tle. Porównaj wersje przed zapisem."
-        );
-        a.rev = prev.map_or(1, |v| v.rev + 1);
-        a.updated = now();
-        a.author = self.author.clone();
-        self.stamp("asset", a.id);
-        self.reg().assets.insert(a.id, a);
-        Ok(())
-    }
-    pub fn edit_record(&mut self, mut r: Record) -> anyhow::Result<()> {
-        crate::catalog::validate_approval(&self.data, &r)?;
-        let prev = self.data.records.get(&r.id);
-        anyhow::ensure!(
-            prev.is_none_or(|v| v.revision == r.revision),
-            "Zmieniono rekord w tle. Otwórz ponownie wersję lokalną."
-        );
-        r.revision = prev.map_or(1, |v| v.revision + 1);
-        r.modified = now();
-        r.author = self.author.clone();
-        self.stamp("record", r.id);
-        self.reg().records.insert(r.id, r);
-        Ok(())
-    }
-    pub fn next_snapshot_number(&self) -> u32 {
-        self.snapshots
-            .iter()
-            .map(|s| s.number)
-            .max()
-            .unwrap_or_default()
-            .saturating_add(1)
-    }
-    pub fn snapshot(&mut self, profile: Profile, local: Local, cutoff: Time) -> Id {
-        let id = Id::new_v4();
-        self.snapshots.push(Arc::new(Snapshot {
-            site: self.site.clone(),
-            origin: self.id,
-            id,
-            number: self.next_snapshot_number(),
-            at: now(),
-            cutoff,
-            author: self.author.clone(),
-            profile,
-            incomplete: local.incomplete,
-            local,
-            register: self.data.clone(),
-            map: self.map.clone(),
-            approved: false,
-            versions: fields([
-                ("app", env!("CARGO_PKG_VERSION")),
-                ("rules", crate::audit::rules::VERSION),
-            ]),
-        }));
-        self.touch();
-        id
     }
 }

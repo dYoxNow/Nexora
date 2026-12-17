@@ -116,7 +116,9 @@ impl Notices {
     pub fn write_to(&self, dir: &Path) -> Result<()> {
         std::fs::create_dir(dir.join("LICENSES"))?;
         for (file, body) in self.files() {
-            crate::batch::write_new(&dir.join(file), body)?
+            let mut f = std::fs::File::create_new(dir.join(file))?;
+            f.write_all(body.as_bytes())?;
+            f.sync_all()?;
         }
         Ok(())
     }
