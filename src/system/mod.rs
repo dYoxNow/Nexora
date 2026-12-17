@@ -190,24 +190,6 @@ fn open_path(path: &OsStr) -> Result<()> {
 
 pub mod pktmon;
 
-/// Called during eframe creation, on the thread owning the current GL context.
-#[cfg(feature = "glow")]
-pub(crate) fn gl_info(cc: &eframe::CreationContext<'_>) -> String {
-    use eframe::glow::{HasContext, RENDERER, VERSION};
-    let Some(gl) = &cc.gl else {
-        return "OpenGL / glow".to_owned();
-    };
-    // SAFETY: eframe makes the initialized context current while invoking
-    // AppCreator. RENDERER and VERSION are valid glGetString selectors.
-    unsafe {
-        format!(
-            "OpenGL / {} / {}",
-            gl.get_parameter_string(RENDERER),
-            gl.get_parameter_string(VERSION)
-        )
-    }
-}
-
 pub fn startup_message() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     let body = wide(concat!(

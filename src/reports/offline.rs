@@ -79,7 +79,7 @@ fn cell(s: &str) -> String {
         s.into()
     }
 }
-fn encode(rows: impl IntoIterator<Item = Vec<String>>) -> Result<Vec<u8>> {
+pub(crate) fn encode(rows: impl IntoIterator<Item = Vec<String>>) -> Result<Vec<u8>> {
     let mut out = csv::WriterBuilder::new()
         .delimiter(b';')
         .terminator(csv::Terminator::CRLF)
