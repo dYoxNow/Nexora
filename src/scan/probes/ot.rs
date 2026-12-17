@@ -1,5 +1,3 @@
-//! Read-only controller queries, each behind its own switch in the plan.
-//! None of them writes, logs in or changes controller state.
 use super::{ANSWER, Exchange, Found, Target, field, text, tpkt_done, u16_be, u16_le, u32_le};
 use crate::model::ObservationKey;
 
@@ -21,7 +19,6 @@ fn modbus_pdu(x: &mut dyn Exchange, unit: u8, pdu: &[u8]) -> Option<Vec<u8>> {
     Some(r[7..6 + usize::from(u16_be(&r, 4)?)].to_vec())
 }
 
-/// Function 43 / MEI 14: Read Device Identification, basic objects.
 pub fn modbus(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let pdu = modbus_pdu(x, MBAP_UNIT, &[0x2b, 0x0e, 0x01, 0x00])?;
     match pdu.first()? {
@@ -56,7 +53,6 @@ pub fn modbus(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     }
 }
 
-/// Function 3, two holding registers at 40000: the SunSpec marker.
 pub fn sunspec(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let pdu = modbus_pdu(x, 1, &[0x03, 0x9c, 0x40, 0x00, 0x02])?;
     match pdu.as_slice() {
@@ -97,7 +93,6 @@ fn szl_request(id: u16, index: u16) -> Vec<u8> {
     r
 }
 
-/// Records of an SZL answer: (record length, records).
 fn szl(r: &[u8]) -> Option<(usize, &[u8])> {
     let s7 = r.get(7..)?;
     if s7.first() != Some(&0x32) || s7.get(1) != Some(&0x07) {
@@ -113,8 +108,6 @@ fn szl(r: &[u8]) -> Option<(usize, &[u8])> {
     Some((len, data.get(12..12 + len * count)?))
 }
 
-/// COTP connect to rack 0 slot 2, S7 setup, then two system status list
-/// reads: 0x0011 (order number, firmware) and 0x001C (names, serial).
 pub fn s7(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     if !cotp_cc(&x.ask(&cotp_cr(0x0100, 0x0102), ANSWER, &tpkt_done)) {
         return None;
@@ -161,14 +154,11 @@ pub fn s7(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     Some(found)
 }
 
-/// COTP connect with the TSAPs used by IEC 61850 servers. A confirm shows
-/// an ISO transport service; the MMS layers above it are not opened.
 pub fn mms(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     cotp_cc(&x.ask(&cotp_cr(0x0001, 0x0001), ANSWER, &tpkt_done))
         .then(|| Found::new("mms", "ISO-TSAP (możliwe IEC 61850 MMS)"))
 }
 
-/// OPC UA Hello; any server answers Acknowledge or Error.
 pub fn opcua(x: &mut dyn Exchange, t: &Target) -> Option<Found> {
     let url = format!("opc.tcp://{}:{}", t.ip, t.port);
     let mut msg = b"HELF".to_vec();
@@ -192,7 +182,6 @@ pub fn opcua(x: &mut dyn Exchange, t: &Target) -> Option<Found> {
     }
 }
 
-/// IEC 60870-5-104 TESTFR act; the station answers TESTFR con.
 pub fn iec104(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let r = x.ask(&[0x68, 0x04, 0x43, 0x00, 0x00, 0x00], ANSWER, &|b| {
         b.len() >= 6
@@ -216,7 +205,6 @@ pub fn dnp3_crc(data: &[u8]) -> u16 {
     !crc
 }
 
-/// Link layer "Request Link Status" (function 9) to outstation 1.
 pub fn dnp3_request() -> Vec<u8> {
     let mut frame = vec![0x05, 0x64, 0x05, 0xc9, 0x01, 0x00, 0x03, 0x00];
     let crc = dnp3_crc(&frame);
@@ -243,7 +231,6 @@ pub fn enip_request() -> Vec<u8> {
     r
 }
 
-/// EtherNet/IP ListIdentity answer: vendor, product name, revision, serial.
 pub fn enip_reply(r: &[u8]) -> Option<Found> {
     if u16_le(r, 0)? != 0x63 || u16_le(r, 24)? == 0 || u16_le(r, 26)? != 0x0c {
         return None;
@@ -273,7 +260,6 @@ pub fn enip(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     enip_reply(&x.ask(&enip_request(), ANSWER, &done))
 }
 
-/// Niagara Fox hello; the station answers with its own hello.
 pub fn fox(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let hello = b"fox a 1 -1 fox hello\n{\nfox.version=s:1.0\nid=i:1\n};;\n";
     let r = x.ask(hello, ANSWER, &|b| b.windows(3).any(|w| w == b"};;"));

@@ -1,4 +1,3 @@
-//! Evidence scoped to an individual device, broadcast domain and observation window.
 use super::*;
 mod identity;
 mod learning;
@@ -150,7 +149,6 @@ impl Builder<'_> {
         let stp = Stp::collect(self, &ports);
         self.memberships(&ports);
         self.advertisements(&ports, &stp);
-        // Decide contested ports before using a neighbour as the next switch.
         self.flag_conflicts();
         let peers = neighbours(&self.out);
         self.learn(&ports, &stp, &peers);
@@ -272,7 +270,6 @@ impl Builder<'_> {
                 }
                 if old.row.at == r.at {
                     old.refs.extend(refs);
-                    // A simultaneous withdrawal or invalid TTL must not be hidden.
                     if !current(r, self.at, 0) || r.get("single_frame") == "yes" {
                         old.row = r
                     }
@@ -337,7 +334,6 @@ impl Builder<'_> {
                 }
             };
             let mut details = r.data.clone();
-            // Values derived by this procedure must not be supplied by an input file.
             for field in ["window_a", "window_b", "STP", "STP_peer", "ttl_peer"] {
                 details.remove(field);
             }

@@ -1,4 +1,3 @@
-//! Offline reports and embedded typefaces.
 use serde::{Deserialize, Serialize};
 pub mod offline;
 pub mod pages;
@@ -6,10 +5,8 @@ pub mod pdf;
 mod typeface;
 pub use pages::{Op, Page, Paper};
 pub use pdf::pdf;
-// Give the arrays one identity across codegen units. A const byte slice
-// alone allowed the linker to keep a full copy for each consumer.
-static REGULAR_BYTES: [u8; 656568] = *include_bytes!("../../assets/Lato-Regular.ttf");
-static BOLD_BYTES: [u8; 656544] = *include_bytes!("../../assets/Lato-Bold.ttf");
+static REGULAR_BYTES: [u8; 656568] = *include_bytes!("../../assets/lato-regular.ttf");
+static BOLD_BYTES: [u8; 656544] = *include_bytes!("../../assets/lato-bold.ttf");
 static BACKUP_BYTES: [u8; 3137674] = *include_bytes!("../../assets/unifont-15.0.06.ttf.zlib");
 pub const REGULAR: &[u8] = &REGULAR_BYTES;
 pub const BOLD: &[u8] = &BOLD_BYTES;

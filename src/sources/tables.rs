@@ -1,4 +1,3 @@
-//! Text-only workbooks and delimited files. No field is interpreted as spreadsheet code.
 use crate::domain::Fields;
 use anyhow::{Context, Result, bail, ensure};
 use calamine::{DataRef, Reader as _, Xlsx};

@@ -1,5 +1,4 @@
 #requires -Version 7.4
-# Run in a Windows x64 Visual Studio developer shell. See docs/BUILD.md.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$LlvmRoot,
@@ -14,7 +13,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
-. "$PSScriptRoot/Resolve-Packages.ps1"
+. "$PSScriptRoot/resolve-packages.ps1"
 $target='x86_64-pc-windows-msvc'
 $tools=(Resolve-Path -LiteralPath $LlvmRoot).Path.TrimEnd('\','/')
 $archive="$tools.zip"
@@ -73,7 +72,7 @@ try {
     if($verified -lt 14){throw 'Incomplete native toolchain'}
     [void][IO.Directory]::CreateDirectory($destination)
     $licenses=Join-Path $destination 'Legal'
-    $collected=& "$PSScriptRoot/Collect-Licenses.ps1" -Backend $Backend -VerifySources:$VerifySources -Output $licenses
+    $collected=& "$PSScriptRoot/collect-licenses.ps1" -Backend $Backend -VerifySources:$VerifySources -Output $licenses
     $buildLog=Join-Path $destination 'compiler.jsonl'
     $cargoArgs=@('build','--release','--locked','--target',$target,'--no-default-features','--features',$Backend,'--bin','Nexora','--message-format=json-render-diagnostics')
     cargo @cargoArgs > $buildLog
@@ -99,7 +98,7 @@ try {
         & signtool.exe verify /pa /all $binary
         if($LASTEXITCODE){throw 'Authenticode signature verification failed'}
     }
-    $binaryInfo=& "$PSScriptRoot/Test-Binary.ps1" -Exe $binary -Backend $Backend -LlvmRoot $tools -LinkMap $mapCopy -Licenses $licenses -Output (Join-Path $destination 'Test')
+    $binaryInfo=& "$PSScriptRoot/test-binary.ps1" -Exe $binary -Backend $Backend -LlvmRoot $tools -LinkMap $mapCopy -Licenses $licenses -Output (Join-Path $destination 'Test')
     [ordered]@{
         target=$target;backend=$Backend;sha256=$binaryInfo.Sha256;version=(Get-Item $binary).VersionInfo.FileVersion
         rustc=rustc -V;cargo=cargo -V;sdk=([string]$env:WindowsSDKVersion).TrimEnd('\','/');sdkTools=(Get-Command mt.exe -CommandType Application).Version.ToString()

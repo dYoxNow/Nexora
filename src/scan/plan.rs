@@ -1,4 +1,3 @@
-//! Validate an operator's proposed scope without generating a list of targets.
 use crate::domain::Adapter;
 use anyhow::{Context, Result, ensure};
 use ipnet::{Ipv4Net, Ipv6Net};
@@ -42,20 +41,13 @@ pub struct ScanPlan {
     pub confirmed_large: bool,
     pub ot: OtOptions,
     pub egress: bool,
-    /// Probe TCP ports on every target, not only on hosts that answered ARP
-    /// or ICMP (`--assume-up`). Off by default.
     pub assume_up: bool,
-    /// Operator's TCP port list. Empty means the profile's base list.
     pub tcp_ports: Vec<u16>,
-    /// Hosts to check on every TCP port 1-65535 ("Pełny TCP").
     pub full_tcp: Vec<IpAddr>,
     pub snmp: Snmp,
-    /// Recognise services on open ports and ask UDP services. Off only for
-    /// the TCP connect test of the limiter.
     pub identify: bool,
 }
 
-/// SNMP read access. The community is never written to the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snmp {
     pub enabled: bool,
@@ -71,7 +63,6 @@ impl Default for Snmp {
     }
 }
 
-/// IPv6 evidence must be from the same observation window on the selected interface.
 #[derive(Debug, Default)]
 pub struct Ipv6Evidence {
     pub iface_guid: String,
@@ -97,12 +88,10 @@ fn ipv4_prefixes(card: &Adapter) -> impl Iterator<Item = Ipv4Net> + '_ {
         })
 }
 
-/// Own addresses plus the network and broadcast address of each prefix.
 fn excluded(card: &Adapter) -> BTreeSet<Ipv4Addr> {
     let mut excluded = BTreeSet::from([Ipv4Addr::BROADCAST]);
     for prefix in ipv4_prefixes(card) {
         excluded.insert(prefix.addr());
-        // Point-to-point and host routes have no reserved broadcast address.
         if prefix.prefix_len() <= 30 {
             excluded.extend([prefix.network(), prefix.broadcast()]);
         }
@@ -110,12 +99,10 @@ fn excluded(card: &Adapter) -> BTreeSet<Ipv4Addr> {
     excluded
 }
 
-/// IPv4 prefixes of the card, for on-link decisions and the source address.
 pub fn card_prefixes(card: &Adapter) -> Vec<Ipv4Net> {
     ipv4_prefixes(card).collect()
 }
 
-/// The prefix whose address the scan uses as its source.
 pub fn source_prefix(card: &Adapter) -> Option<Ipv4Net> {
     default_prefix(card)
 }
@@ -213,8 +200,6 @@ impl ScanPlan {
         })
     }
 
-    /// The validated targets in ascending order, without duplicates and
-    /// without the addresses that `validate` reports as skipped.
     pub fn targets(&self, current: &Adapter, evidence: &Ipv6Evidence) -> Result<Vec<IpAddr>> {
         self.validate(current, evidence)?;
         if self.profile == Profile::PassiveOnly {

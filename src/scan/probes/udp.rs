@@ -1,5 +1,3 @@
-//! One-datagram probes. Silence never proves anything; an ICMP "port
-//! unreachable" proves the port is closed.
 use super::ber::{self, Reader};
 use super::dns::{self, NBSTAT, PTR, SOA};
 use super::{Found, Target, field, ot, text, u16_be};
@@ -34,12 +32,10 @@ fn snmp_pdu(community: &[u8], tag: u8, id: i64, a: i64, b: i64, oids: &[&[u32]])
     ])
 }
 
-/// SNMP v2c GetRequest.
 pub fn snmp_get(community: &[u8], id: i64, oids: &[&[u32]]) -> Vec<u8> {
     snmp_pdu(community, 0xa0, id, 0, 0, oids)
 }
 
-/// SNMP v2c GetBulkRequest with max-repetitions 10.
 pub fn snmp_bulk(community: &[u8], id: i64, oid: &[u32]) -> Vec<u8> {
     snmp_pdu(community, 0xa5, id, 0, 10, &[oid])
 }
@@ -51,7 +47,6 @@ pub struct Bind {
     pub value: Vec<u8>,
 }
 
-/// Varbinds of a v2c Response with the expected request id.
 pub fn snmp_response(r: &[u8], id: i64) -> Option<Vec<Bind>> {
     let mut msg = Reader::new(Reader::new(r).expect(0x30)?);
     msg.expect(0x02)?;
@@ -106,7 +101,6 @@ fn enterprise(oid: &[u32]) -> Option<&'static str> {
     })
 }
 
-/// What `sysServices` says about the device, and the layer 2 bit.
 pub fn snmp_system(binds: &[Bind]) -> Option<(Found, bool)> {
     let mut found = Found::new("snmp", "SNMP v2c");
     let mut bridge = false;
@@ -459,7 +453,6 @@ fn unescape(s: &str) -> String {
     text(&out)
 }
 
-/// ONVIF ProbeMatch: scopes carry name, hardware and location.
 pub fn wsd_parse(r: &[u8]) -> Option<Found> {
     let xml = String::from_utf8_lossy(r);
     if !xml.contains("ProbeMatch") {
@@ -509,7 +502,6 @@ pub fn mdns_query() -> Vec<u8> {
     dns::query(0x4e58, 0, "_services._dns-sd._udp.local", PTR, 1)
 }
 
-/// Service types and host name announced over mDNS.
 pub fn mdns_parse(r: &[u8]) -> Option<Found> {
     let msg = dns::parse(r)?;
     if msg.flags & 0x8000 == 0 {

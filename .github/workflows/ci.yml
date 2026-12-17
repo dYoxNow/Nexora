@@ -60,4 +60,4 @@ jobs:
       - name: Build and verify the portable executable
         run: |
           $native = (Resolve-Path ".tools/$env:LLVM_MINGW").Path
-          ./scripts/Build.ps1 -LlvmRoot $native -Backend glow -Output .work/ci-glow
+          ./scripts/build.ps1 -LlvmRoot $native -Backend glow -Output .work/ci-glow

@@ -1,4 +1,3 @@
-//! Conservative reconciliation of already recorded device identities.
 use crate::{
     classify::{Review, index},
     model::*,
@@ -163,14 +162,12 @@ pub fn possible(old: &Scan, now: &Scan) -> BTreeMap<Uuid, Vec<Uuid>> {
         .collect()
 }
 
-/// Apply only unique matches. Consult the most recent sighting of each
-/// identity. An obsolete DHCP address cannot override newer evidence.
 pub fn correlate(mut scan: Scan, history: &[Review], known: &[Host]) -> Review {
     let mut prior = BTreeMap::new();
     for r in history
         .iter()
         .rev()
-        .filter(|r| r.scan.is_demo() == scan.is_demo() && r.scan.started <= scan.started)
+        .filter(|r| r.scan.started <= scan.started)
     {
         for (id, i) in identities(&r.scan) {
             prior.entry(id).or_insert(i);
@@ -183,8 +180,6 @@ pub fn correlate(mut scan: Scan, history: &[Review], known: &[Host]) -> Review {
     let current = identities(&scan);
     let mut local = Lookup::default();
     let mut remap = BTreeMap::new();
-    // Resolve physical addresses first to avoid merging two different
-    // addresses through a third, incomplete record.
     let mut order = current.iter().collect::<Vec<_>>();
     order.sort_by_key(|(_, i)| i.macs.is_empty());
     let mut claims = BTreeMap::<Uuid, Vec<Uuid>>::new();

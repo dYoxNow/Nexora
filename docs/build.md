@@ -2,7 +2,7 @@
 
 Run these commands in the repository root. The program itself needs no Rust environment. The checks described below use developer tools. They are separate from the files delivered to an operator.
 
-## Toolchain used for the candidate
+## Toolchain
 
 | Component | Configuration |
 |---|---|
@@ -32,7 +32,7 @@ cargo audit
 
 The application selects exactly one graphics backend. Cargo's default is glow. The alternative uses wgpu with DX12 and the Windows FXC compiler. Combining the features is rejected. The checks in `deny.toml` resolve the union of both Windows dependency graphs.
 
-The direct developer build uses a conventional Microsoft static runtime for testing. Do not copy that executable into a Portable package. The linker map of the comparison build contained Microsoft CRT objects. The dedicated script below builds the binary intended for distribution. It preserves Rust's MSVC target and unwind ABI, uses rust-lld and the C ABI for SQLite, embeds a Windows icon, manifest and version, and links specific MinGW-w64 runtime objects. See [runtime licensing](LICENCJE_PL.md). The source of the small ABI descriptor is `native/runtime.cpp`.
+The direct developer build uses a conventional Microsoft static runtime for testing. Do not copy that executable into a Portable package. The linker map of the comparison build contained Microsoft CRT objects. The dedicated script below builds the binary intended for distribution. It preserves Rust's MSVC target and unwind ABI, uses rust-lld and the C ABI for SQLite, embeds a Windows icon, manifest and version, and links specific MinGW-w64 runtime objects. The source of the small ABI descriptor is `native/runtime.cpp`.
 
 ## Portable build
 
@@ -40,8 +40,8 @@ In the following example `$native` is the absolute directory holding the extract
 
 ```powershell
 $native = (Resolve-Path .tools/llvm-mingw-20261215-ucrt-x86_64).Path
-$gl = ./scripts/Build.ps1 -LlvmRoot $native -Backend glow -VerifySources -Offline -Output .work/review-gl
-$dx = ./scripts/Build.ps1 -LlvmRoot $native -Backend dx12 -VerifySources -Offline -Output .work/review-dx
+$gl = ./scripts/build.ps1 -LlvmRoot $native -Backend glow -VerifySources -Offline -Output .work/review-gl
+$dx = ./scripts/build.ps1 -LlvmRoot $native -Backend dx12 -VerifySources -Offline -Output .work/review-dx
 $gl
 $dx
 ```
@@ -55,25 +55,23 @@ The application depends on [Windows API sets](https://learn.microsoft.com/en-us/
 Only after a review of a dependency change or a new Rust version, refresh the exact manifests for both renderers.
 
 ```powershell
-./scripts/Collect-Licenses.ps1 -Backend glow -WriteAssets -VerifySources
-./scripts/Collect-Licenses.ps1 -Backend dx12 -WriteAssets -VerifySources
+./scripts/collect-licenses.ps1 -Backend glow -WriteAssets -VerifySources
+./scripts/collect-licenses.ps1 -Backend dx12 -WriteAssets -VerifySources
 ```
 
 Check new license texts and native object sources before committing. A new exporter must have matching manifest, executable and ZIP contents. An obsolete asset fails the portable build. The target SBOM contains Cargo build dependencies separately from ordinary libraries, plus resources and native libraries. The compiler link map and the target graph serve different purposes.
 
 ## Optional Authenticode
 
-Signing is an explicit build choice. Use a current-user certificate with a private key protected by the certificate store or hardware. Supply `-SigningThumbprint` and an organization-approved HTTPS `-TimestampServer` to `Build.ps1`. The thumbprint identifies the certificate. [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) signs and timestamps with SHA-256, then verifies the signature. That step requires an online authorized build environment for the timestamp. Never put a private key or a password in the tree. Perform every final check on the resulting signed binary if signing is used. Signing an already tested EXE changes its file hash. The current 2.0.0 offline candidate is unsigned and retains the Windows prerelease flag.
+Signing is an explicit build choice. Use a current-user certificate with a private key protected by the certificate store or hardware. Supply `-SigningThumbprint` and an organization-approved HTTPS `-TimestampServer` to `build.ps1`. The thumbprint identifies the certificate. [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) signs and timestamps with SHA-256, then verifies the signature. That step requires an online authorized build environment for the timestamp. Never put a private key or a password in the tree. Perform every final check on the resulting signed binary if signing is used. Signing an already tested EXE changes its file hash. Release builds are unsigned unless a signing certificate is supplied.
 
 ## Package the portable build
 
-Use the output directory from `Build.ps1`. Its `build.json` records the EXE, SBOM and notice digests and the license count. Choose a new output directory for each package. PowerShell 7.4 or newer is sufficient.
+Use the output directory from `build.ps1`. Its `build.json` records the EXE, SBOM and notice digests and the license count. Choose a new output directory for each package. PowerShell 7.4 or newer is sufficient.
 
 ```powershell
 ./tests/package.ps1
-./scripts/Package.ps1 -Build .work/review-dx -Output dist/review-dx
+./scripts/package.ps1 -Build .work/review-dx -Output dist/review-dx
 ```
 
-The output contains `Nexora.exe`, `Nexora-Portable.zip` and `SHA256SUMS.txt`. The script reads back the two SHA-256 entries and checks them against the files on disk. The ZIP contains the executable, `LICENSES/`, `THIRD_PARTY_NOTICES.txt`, `SBOM.cdx.json`, `README.md` and `docs/INSTRUKCJA_PL.md`.
-
-The [P63 archive](https://github.com/dYoxNow/Nexora/tree/v1.0.0-rc.1-archive) preserves the original 1.x acceptance procedures, reports and tooling.
+The output contains `Nexora.exe`, `Nexora-Portable.zip` and `SHA256SUMS.txt`. The script reads back the two SHA-256 entries and checks them against the files on disk. The ZIP contains the executable, `LICENSES/`, `THIRD_PARTY_NOTICES.txt`, `SBOM.cdx.json`, `readme.md` and `docs/instrukcja.md`.

@@ -1,4 +1,3 @@
-//! Public assignment data. See scripts/Build-Oui.ps1 for the offline build.
 use flate2::read::ZlibDecoder;
 use std::{collections::HashMap, io::Read, sync::LazyLock};
 

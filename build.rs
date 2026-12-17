@@ -1,5 +1,3 @@
-//! Windows PE resources and optional portable linkage. All build-time tools and
-//! packages are supplied by the builder. This script never downloads anything.
 #![forbid(unsafe_code)]
 use std::{
     env, fs,
@@ -93,7 +91,7 @@ fn portable(out: &Path, root: &Path) {
             .unwrap_or_default()
             .split(',')
             .any(|f| f == "crt-static"),
-        "Use scripts/Build.ps1 for the portable MSVC link configuration"
+        "Use scripts/build.ps1 for the portable MSVC link configuration"
     );
     assert!(
         env::var("CC_x86_64_pc_windows_msvc")
@@ -122,9 +120,6 @@ fn portable(out: &Path, root: &Path) {
     link(format!("/libpath:{}", um.display()));
     link(format!("/libpath:{}", lib.display()));
     link(object.display());
-    // Request the MinGW startup convention for .ctors and .dtors. The target,
-    // type descriptors, unwind ABI, Rust libraries and PE linker mode stay MSVC.
-    // The x86-64 LLVM helper ___chkstk_ms probes stack pages with the same ABI.
     for arg in [
         "/lldmingw",
         "/entry:mainCRTStartup",

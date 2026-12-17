@@ -1,4 +1,3 @@
-//! DNS wire format for the DNS, mDNS and NetBIOS probes.
 use super::{u16_be, u32_be};
 
 pub const A: u16 = 1;
@@ -29,8 +28,6 @@ pub fn encode(name: &str) -> Vec<u8> {
     out
 }
 
-/// Read a possibly compressed name starting at `at`. Returns the name and
-/// the offset after it in the original position.
 pub fn name(msg: &[u8], mut at: usize) -> Option<(String, usize)> {
     let mut labels = Vec::new();
     let mut end = None;
@@ -73,7 +70,6 @@ pub struct Message<'a> {
     pub records: Vec<Record<'a>>,
 }
 
-/// Parse a response: header, questions skipped, then every resource record.
 pub fn parse(msg: &[u8]) -> Option<Message<'_>> {
     let id = u16_be(msg, 0)?;
     let flags = u16_be(msg, 2)?;

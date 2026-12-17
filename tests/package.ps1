@@ -1,8 +1,7 @@
 #requires -Version 7.4
-# Standalone regression test. The synthetic EXE is never run.
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$package=Join-Path $PSScriptRoot '../scripts/Package.ps1'
+$package=Join-Path $PSScriptRoot '../scripts/package.ps1'
 $temp=[IO.Directory]::CreateTempSubdirectory('Nexora-')
 $build=Join-Path $temp.FullName 'Źródła 例'
 $out=Join-Path $temp.FullName 'Portable 1'
@@ -31,8 +30,8 @@ try {
         'Nexora.exe'="$build/Nexora.exe"
         'SBOM.cdx.json'="$build/Legal/SBOM.cdx.json"
         'THIRD_PARTY_NOTICES.txt'="$build/Legal/THIRD_PARTY_NOTICES.txt"
-        'README.md'="$PSScriptRoot/../README.md"
-        'docs/INSTRUKCJA_PL.md'="$PSScriptRoot/../docs/INSTRUKCJA_PL.md"
+        'readme.md'="$PSScriptRoot/../readme.md"
+        'docs/instrukcja.md'="$PSScriptRoot/../docs/instrukcja.md"
         $license="$build/Legal/$license"
     }
     @{

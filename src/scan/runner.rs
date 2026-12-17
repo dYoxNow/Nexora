@@ -1,6 +1,3 @@
-//! Scan engine: card context, ARP for on-link targets, ICMP for off-link
-//! targets, then TCP connect to live hosts only (all targets with
-//! `assume_up`). Every packet is booked with the shared limiter first.
 use super::api::UdpReply;
 use super::api::{Mac, NetApi};
 use super::catalog::CATALOG;
@@ -37,9 +34,7 @@ use uuid::Uuid;
 #[cfg(test)]
 mod tests;
 
-/// More open ports than this on one host: probably a firewall or tarpit.
 pub const TARPIT: usize = 200;
-/// More addresses than this with one MAC: proxy ARP is likely.
 pub const PROXY_ARP: usize = 5;
 const LINK_POLL: Duration = Duration::from_millis(200);
 
@@ -51,8 +46,6 @@ pub struct ScanHandle {
 }
 
 impl ScanHandle {
-    /// "Zatrzymaj": no new packet is booked after this; waiting workers
-    /// notice within [`STEP`] and in-flight connects within their poll step.
     pub fn stop(&self) {
         self.cancel.store(true, Ordering::Release);
     }
@@ -103,8 +96,6 @@ struct Ctx {
     packets: Arc<AtomicU64>,
 }
 
-/// Validate the plan against the card as it is now and start the scan on a
-/// background thread. Validation errors are returned before any packet.
 pub fn start(
     api: Arc<dyn NetApi>,
     plan: &ScanPlan,
@@ -181,7 +172,6 @@ impl Ctx {
         self.cancel.load(Ordering::Acquire)
     }
 
-    /// Bounded channel: wait for the UI, but never past a stop.
     fn emit(&self, mut event: ScanEvent) {
         loop {
             match self.tx.send_timeout(event, STEP) {
@@ -255,8 +245,6 @@ impl Ctx {
         status
     }
 
-    /// Cable unplugged or card gone: stop and report "przerwany". Never
-    /// switches to another card.
     fn watch_link(&self, done: &AtomicBool) {
         while !done.load(Ordering::Acquire) && !self.cancelled() {
             if !self.api.link_up(self.luid) {
@@ -268,7 +256,6 @@ impl Ctx {
         }
     }
 
-    /// Run `work` on up to `limits.hosts` workers, one item at a time.
     fn pool<T: Sync>(
         &self,
         limits: &SafetyLimits,
@@ -308,7 +295,6 @@ impl Ctx {
         let off_link = targets
             .iter()
             .any(|ip| matches!(ip, IpAddr::V4(v4) if !self.on_link(*v4)));
-        // The gateway's MAC first, so later echoes do not trigger ARP.
         let gateway = match (off_link, self.gateway, self.source4) {
             (false, ..) => None,
             (true, None, _) | (true, _, None) => {
@@ -348,7 +334,6 @@ impl Ctx {
                 });
             };
             let v4 = match ip {
-                // Already proven by neighbour cache or multicast replies.
                 IpAddr::V6(_) => return up(None, Source::Windows, None, None),
                 IpAddr::V4(v4) => v4,
             };
@@ -439,7 +424,6 @@ impl Ctx {
                                 None => return,
                                 Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
                                 Some(Ok(state)) => {
-                                    // A connect aborted by Stop proves nothing.
                                     if self.cancelled() && state == PortState::Filtered {
                                         return;
                                     }
@@ -471,7 +455,6 @@ impl Ctx {
         });
     }
 
-    /// Recognise services port by port, one connection at a time.
     fn services(&self, limits: &SafetyLimits, src: IpAddr, open: &[SocketAddr]) {
         let Some(first) = open.first() else { return };
         let Some(slot) = limits.try_acquire(host_key(first.ip())) else {
@@ -499,8 +482,6 @@ impl Ctx {
         }
     }
 
-    /// UDP questions to live hosts: SNMP and NetBIOS by default, DNS and NTP
-    /// in the IT profile, controller protocols only when enabled.
     fn udp(&self, limits: &SafetyLimits, hosts: &[IpAddr]) -> Vec<(IpAddr, String)> {
         let probes: Vec<&UdpProbe> = UNICAST
             .iter()
@@ -648,9 +629,6 @@ impl Ctx {
         });
     }
 
-    /// WS-Discovery, SSDP and mDNS once per scan on the selected card, only
-    /// when the approved range includes the card's own subnet. Replies from
-    /// addresses outside the range are ignored.
     fn multicast(&self, limits: &SafetyLimits) -> Vec<IpAddr> {
         let Some(src) = self.source4 else {
             return Vec::new();

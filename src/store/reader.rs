@@ -1,4 +1,3 @@
-//! Restricted schema-2 reader. Only verified unencrypted project records reach conversion.
 use crate::{domain::*, system};
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::ZlibDecoder;

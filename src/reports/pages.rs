@@ -1,4 +1,3 @@
-//! Page coordinates in PDF points, from the top left. Text uses a baseline.
 use super::typeface::font;
 use super::*;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Default)]
@@ -24,8 +23,6 @@ pub enum Op {
         y: f32,
         pt: f32,
         bold: bool,
-        // Old stored editions used Lato for every character, including
-        // missing glyphs. Retain their original layout in the print preview.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fallback: bool,
         rgb: [u8; 3],
@@ -74,8 +71,6 @@ pub fn fit(s: &str, max: f32, pt: f32, bold: bool) -> String {
     data.push('…');
     data
 }
-// Keep short overlong tokens such as file names or hashes legible. Prefer
-// a separator near the middle when two complete lines suffice.
 fn balanced_split(word: &str, w: f32, max: f32, bold: bool) -> Option<(usize, f32)> {
     if w > 2. * max {
         return None;
@@ -230,10 +225,10 @@ impl Page {
 }
 #[test]
 fn wrap_does_not_leave_a_single_letter_on_a_new_line() {
-    let word = "Arkusze-DEMO.xlsx";
+    let word = "Arkusze-TEST.xlsx";
     let target = width(word, 8.6, false) - 1.;
     let result = wrap(word, target, 8.6, false);
-    assert_eq!(result, ["Arkusze-", "DEMO.xlsx"]);
+    assert_eq!(result, ["Arkusze-", "TEST.xlsx"]);
     let digest = crate::domain::hash(word);
     let target = width(&digest, 8.6, false) * 0.84;
     let result = wrap(&digest, target, 8.6, false);
