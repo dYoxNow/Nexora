@@ -1,5 +1,6 @@
 //! Transactional SQLite project store. Only the creation path initializes a file.
 mod baseline;
+mod edit;
 mod legacy;
 #[cfg(test)]
 mod tests;

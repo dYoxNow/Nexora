@@ -90,6 +90,7 @@ impl NetApi for Fixture {
                     if second && n == 10 { "1.1" } else { "1.0" }.into(),
                 ),
                 (Vlan, "10".into()),
+                (Gateway, "192.0.2.1".into()),
             ]
             .into_iter()
             .map(|(key, value)| Observation {
