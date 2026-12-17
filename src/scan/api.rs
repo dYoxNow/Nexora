@@ -2,8 +2,8 @@
 //! implementation lives in `crate::system` (the one place with `unsafe`);
 //! tests and the offline stub use [`super::fake::FakeNet`].
 //!
-//! Each method sends at most the packets listed in its `*_SCHEDULE` doc, and
-//! the runner books exactly that schedule with the rate limiter first.
+//! Each method sends at most the packets its caller booked with the rate
+//! limiter first.
 use std::{
     io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -38,11 +38,42 @@ impl std::fmt::Debug for TcpOutcome {
     }
 }
 
-/// An established connection. Step 4 only closes it; identification probes
-/// extend this trait with bounded reads and writes.
+/// An established connection with bounded reads and writes.
 pub trait TcpSession: Send {
+    /// Write all of `data` (one segment for the short requests used here).
+    fn send(&mut self, data: &[u8]) -> io::Result<()>;
+
+    /// Wait up to `timeout` for data. `Ok(Some(0))` is an orderly close by
+    /// the peer, `Ok(None)` is silence.
+    fn recv(
+        &mut self,
+        buf: &mut [u8],
+        timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Option<usize>>;
+
     /// Abortive close: exactly one RST (`SO_LINGER` 0).
     fn close(self: Box<Self>);
+}
+
+/// The answer to one UDP datagram.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum UdpReply {
+    Data(Vec<u8>),
+    /// ICMP port unreachable (Windows reports `WSAECONNRESET`).
+    Unreachable,
+    /// Nothing before the timeout: open or filtered.
+    Silent,
+}
+
+/// One hop of an ICMP path probe with a limited TTL.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Hop {
+    /// A router answered "TTL exceeded".
+    Router(Ipv4Addr),
+    /// The target itself answered.
+    Reached,
+    Silent,
 }
 
 pub trait NetApi: Send + Sync {
@@ -72,6 +103,36 @@ pub trait NetApi: Send + Sync {
         timeout: Duration,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<TcpOutcome>;
+
+    /// One datagram from `source` to `target`, then wait for one reply.
+    fn udp_exchange(
+        &self,
+        source: IpAddr,
+        target: SocketAddr,
+        payload: &[u8],
+        timeout: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<UdpReply>;
+
+    /// One datagram to a link-local multicast `group` (TTL 1) through the
+    /// card's address, then collect unicast replies for `window`.
+    fn udp_discover(
+        &self,
+        source: Ipv4Addr,
+        group: SocketAddr,
+        payload: &[u8],
+        window: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Vec<(SocketAddr, Vec<u8>)>>;
+
+    /// One ICMP echo with the given TTL, for the egress path test.
+    fn icmp_hop(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        timeout: Duration,
+    ) -> io::Result<Hop>;
 
     /// `false` once the card is down or gone, e.g. cable unplugged.
     fn link_up(&self, luid: u64) -> bool;

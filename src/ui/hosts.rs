@@ -588,6 +588,10 @@ impl App {
             );
         }
         ui.add_space(8.);
+        let can_full =
+            !self.busy() && !self.project.locked() && self.profile != Profile::PassiveOnly;
+        let minutes = 65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
+        let mut full = None;
         ScrollArea::vertical().id_salt(id).show(ui, |ui| {
             let section = |ui: &mut Ui, name: &str| {
                 ui.add_space(10.);
@@ -647,6 +651,26 @@ impl App {
                         }
                     });
                 ui.add_space(4.);
+            }
+            if let Some(ip) = values(ev, Ip)
+                .split(", ")
+                .next()
+                .and_then(|v| v.parse::<std::net::IpAddr>().ok())
+                && !old
+            {
+                ui.add_space(4.);
+                if ui
+                    .add_enabled(
+                        can_full,
+                        theme::ghost(&p, &format!("Pełny skan TCP 1–65535 · ok. {minutes} min")),
+                    )
+                    .on_hover_text(
+                        "Sprawdza wszystkie porty TCP tylko tego hosta, w wybranym profilu.",
+                    )
+                    .clicked()
+                {
+                    full = Some(ip);
+                }
             }
             section(ui, "Położenie w sieci");
             for g in &self.map.groups {
@@ -732,6 +756,14 @@ impl App {
         }
         if !close {
             self.draft = Some(h);
+        }
+        if let Some(ip) = full {
+            self.full_tcp = Some(ip);
+            self.action(|s| {
+                s.start_scan()?;
+                s.page = 0;
+                Ok(())
+            });
         }
     }
 }

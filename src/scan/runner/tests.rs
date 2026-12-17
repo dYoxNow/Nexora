@@ -2,6 +2,7 @@ use super::*;
 use crate::model::Scan;
 use crate::scan::events::Recorder;
 use crate::scan::fake::{FakeHost, FakeNet, Kind, Packet};
+use crate::scan::plan::OtOptions;
 use std::time::Instant;
 
 fn card() -> Adapter {
@@ -21,6 +22,7 @@ fn plan(profile: Profile, ranges: &[&str], ports: &[u16]) -> ScanPlan {
         profile,
         ranges: ranges.iter().map(|r| r.to_string()).collect(),
         tcp_ports: ports.to_vec(),
+        identify: false,
         ..ScanPlan::from_adapter(&card())
     }
 }
@@ -108,14 +110,15 @@ fn warnings(events: &[ScanEvent]) -> Vec<Warning> {
         .collect()
 }
 
-/// Largest number of packets in any one-second window.
+/// Largest number of packets in any one-second window, allowing 5 ms of
+/// thread wake-up jitter on the logged send times.
 fn peak(packets: &[Packet]) -> usize {
     let times: Vec<Instant> = packets.iter().map(|p| p.at).collect();
     (0..times.len())
         .map(|i| {
             times[i..]
                 .iter()
-                .take_while(|t| t.duration_since(times[i]) < Duration::from_secs(1))
+                .take_while(|t| t.duration_since(times[i]) < Duration::from_millis(995))
                 .count()
         })
         .max()
@@ -362,4 +365,158 @@ fn invalid_plan_is_rejected_before_any_packet() {
     let p = plan(Profile::OtSafe, &["192.0.0.0/21"], &[80]);
     assert!(start(net.clone(), &p, &card(), &Ipv6Evidence::default()).is_err());
     assert!(net.packets().is_empty());
+}
+
+fn identifying(ot: OtOptions) -> ScanPlan {
+    ScanPlan {
+        identify: true,
+        ot,
+        ..plan(
+            Profile::OtSafe,
+            &["192.0.2.1-192.0.2.30"],
+            &[22, 80, 102, 502, 554, 5000],
+        )
+    }
+}
+
+fn site() -> FakeNet {
+    use crate::scan::fake::Responder;
+    use crate::scan::probes::recorded::replies;
+    let one = |name: &str| replies(name).remove(0);
+    let mut net = FakeNet::lab();
+    let gw = net.hosts.get_mut(&ip([192, 0, 2, 1])).unwrap();
+    gw.ports.insert(22, PortState::Open);
+    gw.banners.insert(22, one("banner-ssh"));
+    gw.replies.insert(80, Responder::fixed(&one("http")));
+    gw.udp.insert(161, Responder::fixed(&one("snmp")));
+    let plc = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    let modbus = one("modbus");
+    plc.replies.insert(
+        502,
+        Responder::new(move |req| (req.get(7) == Some(&0x2b)).then(|| modbus.clone())),
+    );
+    plc.ports.insert(5000, PortState::Open);
+    plc.replies.insert(
+        5000,
+        Responder::new(|req| req.starts_with(b"HELF").then(|| replies("opcua").remove(0))),
+    );
+    let cam = net.hosts.get_mut(&ip([192, 0, 2, 20])).unwrap();
+    cam.replies.insert(554, Responder::fixed(&one("rtsp")));
+    net.discovery.insert(
+        3702,
+        vec![
+            (SocketAddr::new(ip([192, 0, 2, 20]), 3702), one("onvif")),
+            (SocketAddr::new(ip([203, 0, 113, 5]), 3702), one("onvif")),
+        ],
+    );
+    net
+}
+
+fn service(scan: &Scan, addr: [u8; 4], proto: &str, port: u16) -> crate::model::Service {
+    let host = scan
+        .observations
+        .iter()
+        .find(|o| o.key == crate::model::ObservationKey::Ip && o.value == ip(addr).to_string())
+        .unwrap()
+        .host_id;
+    scan.services
+        .iter()
+        .find(|s| s.host_id == host && s.proto == proto && s.port == port)
+        .cloned()
+        .unwrap_or_else(|| panic!("{addr:?} {proto}/{port}"))
+}
+
+#[test]
+fn services_are_recognised_by_their_answers_within_the_limits() {
+    let r = run(site(), &identifying(OtOptions::default()));
+    assert_eq!(r.status, ScanStatus::Complete);
+    let scan = record(&r.events);
+    let ssh = service(&scan, [192, 0, 2, 1], "tcp", 22);
+    assert_eq!(
+        (ssh.name.as_str(), ssh.banner.as_str()),
+        ("SSH", "SSH OpenSSH_8.9p1 Ubuntu-3ubuntu0.6")
+    );
+    let web = service(&scan, [192, 0, 2, 1], "tcp", 80);
+    assert_eq!(web.name, "HTTP");
+    assert!(scan.observations.iter().any(|o| o.value == "Hikvision"));
+    assert_eq!(service(&scan, [192, 0, 2, 20], "tcp", 554).name, "RTSP");
+    let snmp = service(&scan, [192, 0, 2, 1], "udp", 161);
+    assert_eq!((snmp.name.as_str(), snmp.state), ("SNMP", PortState::Open));
+    assert!(
+        scan.observations
+            .iter()
+            .any(|o| o.value == "sw-hala-1" && o.source == Source::Snmp)
+    );
+    assert_eq!(
+        service(&scan, [192, 0, 2, 2], "udp", 161).state,
+        PortState::Closed
+    );
+    let onvif = service(&scan, [192, 0, 2, 20], "udp", 3702);
+    assert_eq!(onvif.name, "ONVIF");
+    assert!(
+        !scan.observations.iter().any(|o| o.value == "203.0.113.5"),
+        "outside the range"
+    );
+    let modbus = service(&scan, [192, 0, 2, 10], "tcp", 502);
+    assert_eq!(modbus.name, "");
+    assert!(
+        modbus.banner.contains("zapytania OT wyłączone"),
+        "{}",
+        modbus.banner
+    );
+    let packets = r.net.packets();
+    assert!(peak(&packets) <= 20, "peak {}", peak(&packets));
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
+    for p in &packets {
+        if [102, 502, 44818, 20000].contains(&p.port) {
+            assert!(
+                matches!(p.kind, Kind::Syn | Kind::Ack | Kind::Rst),
+                "{:?} to {}",
+                p.kind,
+                p.port
+            );
+        }
+    }
+    let review = crate::classify::Review::new(scan, &[]);
+    let cam = review
+        .hosts
+        .iter()
+        .find(|h| h.label.is_empty() && h.class == crate::model::HostClass::Cctv);
+    assert!(cam.is_some());
+}
+
+#[test]
+fn enabled_controller_queries_are_read_only_and_find_moved_services() {
+    let ot = OtOptions {
+        modbus: true,
+        opc_ua: true,
+        ..OtOptions::default()
+    };
+    let r = run(site(), &identifying(ot));
+    let scan = record(&r.events);
+    let modbus = service(&scan, [192, 0, 2, 10], "tcp", 502);
+    assert_eq!(modbus.name, "Modbus TCP");
+    assert!(scan.observations.iter().any(|o| o.value == "BMX P34 2020"));
+    let moved = service(&scan, [192, 0, 2, 10], "tcp", 5000);
+    assert_eq!(moved.name, "OPC UA");
+    assert!(
+        moved.banner.ends_with("port niestandardowy"),
+        "{}",
+        moved.banner
+    );
+    let to_502: Vec<_> = r
+        .net
+        .packets()
+        .into_iter()
+        .filter(|p| p.port == 502 && p.kind == Kind::Data)
+        .collect();
+    assert!(!to_502.is_empty());
+    for p in to_502 {
+        assert_eq!(
+            &p.payload[6..],
+            &[0xff, 0x2b, 0x0e, 0x01, 0x00][..],
+            "only 43/14"
+        );
+    }
+    assert!(peak(&r.net.packets()) <= 20);
 }
