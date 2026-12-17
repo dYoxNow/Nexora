@@ -155,7 +155,7 @@ impl App {
         ensure!(!self.busy(), "Skan już trwa.");
         ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
         let (plan, card, evidence) = self.plan()?;
-        let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet::default());
+        let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet);
         let handle = crate::scan::start(api, &plan, &card, &evidence)?;
         let mut scan = Scan::new(now(), ScanStatus::Interrupted);
         scan.iface_guid.clone_from(&card.guid);
