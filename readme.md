@@ -59,6 +59,8 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-## Licencje
+## Licencja
+
+Copyright 2026 dYoxNow. Nexora jest udostępniana na licencji [Apache License 2.0](LICENSE). Program jest dostarczany „tak jak jest”, bez żadnych gwarancji, a odpowiedzialność za skanowanie sieci spoczywa na osobie, która je uruchamia.
 
 Archiwum przenośne zawiera wykaz składników `SBOM.cdx.json`, informacje o pochodzeniu `THIRD_PARTY_NOTICES.txt` oraz teksty licencji w folderze `LICENSES/`. Te same teksty można zapisać z **Ustawień** programu.
