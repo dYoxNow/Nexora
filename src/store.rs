@@ -186,9 +186,36 @@ impl Store {
                 role: r.get(6)?,
                 location: r.get(7)?,
                 note: r.get(8)?,
+                ..Host::new(Uuid::nil(), 0)
             })
         })?
-        .collect()
+        .collect::<Result<Vec<Host>>>()
+        .and_then(|mut hosts| {
+            let mut stmt = self
+                .db
+                .prepare("SELECT key,value FROM meta WHERE key GLOB 'host.*.manual'")?;
+            let manual = stmt
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (key, value) in manual {
+                let Some(id) = key
+                    .strip_prefix("host.")
+                    .and_then(|k| k.strip_suffix(".manual"))
+                else {
+                    continue;
+                };
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&value) else {
+                    continue;
+                };
+                if let Some(h) = hosts.iter_mut().find(|h| h.id.to_string() == id) {
+                    let text = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+                    h.vendor = text("vendor");
+                    h.model = text("model");
+                    h.firmware = text("firmware");
+                }
+            }
+            Ok(hosts)
+        })
     }
 
     pub fn scans(&self) -> Result<Vec<Uuid>> {
@@ -334,6 +361,7 @@ impl Store {
                 ])
             },
         )?;
+        save_manual(&tx, hosts)?;
         insert(
             &tx,
             "observation(scan_id,host_id,source,key,value,at)",
@@ -421,6 +449,27 @@ fn rows<T>(
     decode: impl FnMut(&Row) -> Result<T>,
 ) -> Result<Vec<T>> {
     db.prepare(sql)?.query_and_then([scan], decode)?.collect()
+}
+
+/// Ręczne pola hosta (producent, model, firmware) w tabeli meta, bez zmiany schematu pliku.
+pub(crate) fn save_manual(db: &Connection, hosts: &[Host]) -> Result<()> {
+    for h in hosts {
+        let key = format!("host.{}.manual", h.id);
+        if h.vendor.is_empty() && h.model.is_empty() && h.firmware.is_empty() {
+            db.execute("DELETE FROM meta WHERE key=?1", params![key])?;
+        } else {
+            let value = serde_json::json!({
+                "vendor": h.vendor, "model": h.model, "firmware": h.firmware,
+            })
+            .to_string();
+            db.execute(
+                "INSERT INTO meta(key,value) VALUES (?1,?2)
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                params![key, value],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn insert<T, const N: usize>(

@@ -18,6 +18,26 @@ pub(super) fn home_dir() -> Option<PathBuf> {
 }
 
 /// Usuwa z nazwy znaki niedozwolone w nazwach plików Windows.
+/// „Review_Hala A_2026-12-17_1627”: czas bez dwukropków, nazwa projektu bez znaków
+/// zabronionych w Windows.
+pub(super) fn export_file_name(kind: &str, project: &str, time: &str) -> String {
+    let stamp: String = time
+        .chars()
+        .filter_map(|c| match c {
+            ' ' | 'T' => Some('_'),
+            ':' => None,
+            c if c.is_ascii_digit() || c == '-' => Some(c),
+            _ => None,
+        })
+        .collect();
+    let project = file_name(project);
+    if stamp.is_empty() {
+        format!("{kind}_{project}")
+    } else {
+        format!("{kind}_{project}_{stamp}")
+    }
+}
+
 pub(super) fn file_name(text: &str) -> String {
     let clean: String = text
         .chars()
@@ -347,20 +367,27 @@ impl App {
     }
 
     /// Domyślna nazwa eksportu: „Obiekt - rodzaj RRRR-MM-DD”.
+    /// Nazwa eksportu: „{Rodzaj}_{Projekt}_{rrrr-mm-dd_ggmm}” z czasem przeglądu.
     pub(super) fn export_name(&self, kind: &str) -> String {
-        let site = if self.project.site.trim().is_empty() {
-            "Nexora"
-        } else {
-            self.project.site.trim()
-        };
-        let date = self
+        let project = self
+            .project
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| self.project.site.clone());
+        let time = self
             .project
             .reviews
             .get(self.current)
             .map(|r| crate::domain::local(r.scan.started))
-            .and_then(|d| d.get(..10).map(str::to_owned))
             .unwrap_or_default();
-        format!("{site} - {kind} {date}").trim().to_owned()
+        export_file_name(kind, &project, &time)
+    }
+
+    /// Eksporty są dostępne dopiero po zapisaniu projektu na dysk.
+    pub(super) fn can_export(&self) -> bool {
+        self.project.db.is_some()
     }
 
     pub(super) fn export(&mut self, name: &str, ext: &str, bytes: &[u8]) -> Result<()> {
@@ -574,6 +601,9 @@ impl App {
                 old.role.clone_from(&h.role);
                 old.location.clone_from(&h.location);
                 old.note.clone_from(&h.note);
+                old.vendor.clone_from(&h.vendor);
+                old.model.clone_from(&h.model);
+                old.firmware.clone_from(&h.firmware);
             }
         }
         self.refresh();
@@ -589,6 +619,9 @@ impl App {
                 old.role.clone_from(&h.role);
                 old.location.clone_from(&h.location);
                 old.note.clone_from(&h.note);
+                old.vendor.clone_from(&h.vendor);
+                old.model.clone_from(&h.model);
+                old.firmware.clone_from(&h.firmware);
             }
         }
         self.refresh();

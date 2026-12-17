@@ -156,6 +156,14 @@ fn export_names_get_extension_and_safe_characters() {
     assert_eq!(state::file_name("Zakład: hala 2/3?"), "Zakład hala 2 3");
     assert_eq!(state::file_name("  ..  "), "Nexora");
     assert_eq!(state::file_name("com1"), "Nexora");
+    assert_eq!(
+        state::export_file_name("Review", "Hala: A/1", "2026-12-17 16:27"),
+        "Review_Hala A 1_2026-12-17_1627"
+    );
+    assert_eq!(
+        state::export_file_name("Hosts", "Obiekt", "—"),
+        "Hosts_Obiekt"
+    );
     let (path, changed) = state::with_extension(PathBuf::from("raport"), "pdf");
     assert_eq!(path, PathBuf::from("raport.pdf"));
     assert!(changed);
@@ -220,4 +228,31 @@ fn autosave_writes_site_and_settings_after_first_save() -> Result<()> {
     assert_eq!(again.project.site, "Nowa nazwa");
     assert_eq!(again.range, "10.1.2.0/24");
     Ok(())
+}
+
+#[test]
+fn provenance_lists_each_field_once_with_all_sources() {
+    use crate::model::{Observation, ObservationKey, Scan, ScanStatus, Source};
+    let id = Uuid::new_v4();
+    let mut scan = Scan::new(1, ScanStatus::Complete);
+    for (key, source, at) in [
+        (ObservationKey::Ip, Source::Table, 5),
+        (ObservationKey::Mac, Source::Table, 5),
+        (ObservationKey::Ip, Source::Arp, 7),
+        (ObservationKey::Mac, Source::Arp, 6),
+        (ObservationKey::Ip, Source::Arp, 4),
+    ] {
+        scan.observations.push(Observation {
+            host_id: id,
+            key,
+            value: "x".into(),
+            at,
+            source,
+        });
+    }
+    let lines = super::hosts::provenance(&scan, id);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].1.len(), 2);
+    assert_eq!(lines[0].2, 7);
+    assert_eq!(lines[1].2, 6);
 }

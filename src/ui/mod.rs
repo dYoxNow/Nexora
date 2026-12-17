@@ -218,7 +218,7 @@ impl App {
         if ctrl(Key::S) && self.job.is_none() {
             self.action(Self::save_project);
         }
-        if ctrl(Key::E) && !self.project.reviews.is_empty() {
+        if ctrl(Key::E) && !self.project.reviews.is_empty() && self.can_export() {
             self.action(Self::csv);
         }
         if ctx.input(|i| i.key_pressed(Key::F5)) && !self.busy() && self.can_scan().is_ok() {

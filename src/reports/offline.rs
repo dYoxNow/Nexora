@@ -125,9 +125,12 @@ pub fn host_table(r: &Review, filter: Option<&BTreeSet<Uuid>>) -> Section {
             } else {
                 h.label.clone()
             },
-            values(e, Vendor),
-            values(e, Model),
-            values(e, Firmware),
+            h.manual(Vendor)
+                .map_or_else(|| values(e, Vendor), str::to_owned),
+            h.manual(Model)
+                .map_or_else(|| values(e, Model), str::to_owned),
+            h.manual(Firmware)
+                .map_or_else(|| values(e, Firmware), str::to_owned),
             ports,
             flags[&h.id].join(", "),
         ]);

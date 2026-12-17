@@ -81,11 +81,11 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             status,
             ip,
             values(e, Mac),
-            values(e, Vendor),
+            shown(h, e, Vendor),
             h.class.label_pl().to_owned(),
             name,
             services,
-            [values(e, Model), values(e, Firmware)].join(" "),
+            [shown(h, e, Model), shown(h, e, Firmware)].join(" "),
             last,
         ];
         let source = if h.label.is_empty() {
@@ -125,8 +125,8 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             fields[3].clone(),
             fields[5].clone(),
             ports.join(" · "),
-            values(e, Model),
-            values(e, Firmware),
+            shown(h, e, Model),
+            shown(h, e, Firmware),
             time,
         ];
         result.push(Row {
@@ -209,6 +209,66 @@ fn columns(width: f32, changes: bool) -> Vec<(usize, f32)> {
     cols
 }
 
+/// Wartość do pokazania: ręczna, jeśli ją wpisano, w przeciwnym razie wykryta.
+pub(super) fn shown(h: &Host, e: &crate::classify::Evidence<'_>, key: ObservationKey) -> String {
+    h.manual(key)
+        .map(str::to_owned)
+        .unwrap_or_else(|| values(e, key))
+}
+
+/// Jedna linia na rodzaj danych: wszystkie źródła razem i najnowszy czas.
+pub(super) fn provenance(
+    scan: &crate::model::Scan,
+    id: Uuid,
+) -> Vec<(crate::model::ObservationKey, Vec<&'static str>, i64)> {
+    let mut out: Vec<(crate::model::ObservationKey, Vec<&'static str>, i64)> = Vec::new();
+    for o in scan.observations.iter().filter(|o| o.host_id == id) {
+        let label = source_label(o.source);
+        match out.iter_mut().find(|(k, _, _)| *k == o.key) {
+            Some((_, sources, at)) => {
+                if !sources.contains(&label) {
+                    sources.push(label);
+                }
+                *at = (*at).max(o.at);
+            }
+            None => out.push((o.key, vec![label], o.at)),
+        }
+    }
+    out
+}
+
+/// Podsieci hosta znane z pewnego źródła, z opisem pochodzenia.
+pub(super) fn located(
+    e: &crate::classify::Evidence<'_>,
+    r: &Review,
+    cards: &[crate::domain::Adapter],
+) -> Vec<(ipnet::IpNet, &'static str)> {
+    let ips = e
+        .values(crate::model::ObservationKey::Ip)
+        .filter_map(|s| s.parse::<IpAddr>().ok())
+        .collect::<BTreeSet<_>>();
+    let mut out = Vec::new();
+    for net in e
+        .values(crate::model::ObservationKey::Prefix)
+        .filter_map(|s| s.parse::<ipnet::IpNet>().ok())
+    {
+        if ips.iter().any(|ip| net.contains(ip)) && !out.iter().any(|(n, _)| *n == net) {
+            out.push((net, "maska z urządzenia lub tablic"));
+        }
+    }
+    if out.is_empty()
+        && let Some(card) = cards.iter().find(|c| c.guid == r.scan.iface_guid)
+    {
+        for net in crate::scan::plan::card_prefixes(card) {
+            let net = ipnet::IpNet::V4(net.trunc());
+            if ips.iter().any(|ip| net.contains(ip)) {
+                out.push((net, "podsieć karty skanującej"));
+            }
+        }
+    }
+    out
+}
+
 fn cell(ui: &Ui, rect: egui::Rect, text: &str, font: FontId, color: C) {
     let p = ui
         .painter()
@@ -255,7 +315,7 @@ impl App {
                     .map(|i| self.rows[i].export.clone()),
             ),
         )?;
-        let name = self.export_name("hosty");
+        let name = self.export_name("Hosts");
         self.export(&name, "csv", &bytes)
     }
 
@@ -284,10 +344,12 @@ impl App {
                 .truncate(),
             );
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                let saved = self.can_export();
                 if self.view == View::L3
                     && ui
-                        .add(ghost(&p, "Eksport CSV"))
+                        .add_enabled(saved, ghost(&p, "Eksport CSV"))
                         .on_hover_text("Ctrl+E · tylko widoczne wiersze")
+                        .on_disabled_hover_text("Najpierw zapisz projekt na dysku (Ctrl+S).")
                         .clicked()
                 {
                     self.action(Self::csv);
@@ -554,7 +616,7 @@ impl App {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.add(egui::Label::new(Text::new(&title).font(bold(17.))).truncate());
-                let vendor = values(ev, Vendor);
+                let vendor = shown(&h, ev, Vendor);
                 ui.label(
                     Text::new(if vendor.is_empty() {
                         values(ev, Ip)
@@ -594,11 +656,16 @@ impl App {
                 .spacing([14., 6.])
                 .show(ui, |ui| {
                     for key in [Ip, Mac, Vendor, Name, Model, Firmware, Serial, Os, Vlan] {
-                        let v = values(ev, key);
+                        let v = shown(&h, ev, key);
                         if v.is_empty() {
                             continue;
                         }
-                        ui.label(Text::new(key_label(key)).color(p.muted));
+                        let title = if h.manual(key).is_some() {
+                            format!("{} (ręcznie)", key_label(key))
+                        } else {
+                            key_label(key).to_owned()
+                        };
+                        ui.label(Text::new(title).color(p.muted));
                         if matches!(key, Ip | Mac | Serial) {
                             ui.label(Text::new(v).monospace());
                         } else {
@@ -607,38 +674,63 @@ impl App {
                         ui.end_row();
                     }
                 });
-            section(ui, "Położenie w sieci");
-            for g in &self.map.groups {
-                if g.hosts.contains(&id) {
-                    ui.label(Text::new(&g.subnet).monospace());
-                    for gateway in &g.gateways {
-                        ui.label(
-                            Text::new(format!("Brama {gateway}"))
-                                .monospace()
-                                .color(p.muted),
-                        );
+            // Podsieć tylko z wiarygodnego źródła: maska zgłoszona przez urządzenie lub
+            // tablice (SNMP, import), albo podsieć karty, przez którą skanowano.
+            // Sam zakres skanu (np. /16) nie mówi nic o konfiguracji hosta.
+            let r = &self.project.reviews[self.current];
+            let nets = located(ev, r, &self.cards);
+            let links = self
+                .map
+                .links
+                .iter()
+                .filter(|l| l.a_host == id || l.b_host == id)
+                .collect::<Vec<_>>();
+            if !nets.is_empty() || !links.is_empty() {
+                section(ui, "Położenie w sieci");
+            }
+            for (net, how) in &nets {
+                ui.horizontal(|ui| {
+                    ui.label(Text::new(net.to_string()).monospace());
+                    ui.label(Text::new(*how).size(12.5).color(p.muted));
+                });
+                for g in &self.map.groups {
+                    if g.subnet == net.to_string() && g.hosts.contains(&id) {
+                        for gateway in &g.gateways {
+                            ui.label(
+                                Text::new(format!("Brama {gateway}"))
+                                    .monospace()
+                                    .color(p.muted),
+                            );
+                        }
                     }
                 }
             }
-            for l in &self.map.links {
-                if l.a_host == id || l.b_host == id {
-                    ui.label(format!("{}  ·  {}", relation(l), confidence(l.confidence)));
-                }
+            for l in links {
+                ui.label(format!("{}  ·  {}", relation(l), confidence(l.confidence)));
             }
             section(ui, "Opis");
             ui.add_enabled_ui(!self.project.locked(), |ui| {
-                for (title, v) in [
-                    ("Nazwa własna", &mut h.label),
-                    ("Rola", &mut h.role),
-                    ("Lokalizacja", &mut h.location),
+                let found = |key| values(ev, key);
+                for (title, v, hint) in [
+                    ("Nazwa własna", &mut h.label, String::new()),
+                    ("Rola", &mut h.role, String::new()),
+                    ("Lokalizacja", &mut h.location, String::new()),
+                    ("Producent", &mut h.vendor, found(Vendor)),
+                    ("Model", &mut h.model, found(Model)),
+                    ("Firmware", &mut h.firmware, found(Firmware)),
                 ] {
                     ui.label(Text::new(title).size(12.5).color(p.muted));
                     edited |= ui
                         .add(
                             egui::TextEdit::singleline(v)
-.min_size(egui::vec2(0., theme::FIELD_H))
+                                .min_size(egui::vec2(0., theme::FIELD_H))
                                 .desired_width(f32::INFINITY)
-                                .margin(Margin::symmetric(8, 6)),
+                                .margin(Margin::symmetric(8, 6))
+                                .hint_text(if hint.is_empty() {
+                                    "—".to_owned()
+                                } else {
+                                    format!("wykryto: {hint}")
+                                }),
                         )
                         .changed();
                 }
@@ -694,13 +786,22 @@ impl App {
                 .id_salt(("source", id))
                 .default_open(false)
                 .show_unindented(ui, |ui| {
-            for o in r.scan.observations.iter().filter(|o| o.host_id == id) {
+            for key in [Vendor, Model, Firmware] {
+                if h.manual(key).is_some() {
+                    ui.label(
+                        Text::new(format!("{}  ·  wpisano ręcznie", key_label(key)))
+                            .size(12.5)
+                            .color(p.muted),
+                    );
+                }
+            }
+            for (key, sources, at) in provenance(&r.scan, id) {
                 ui.label(
                     Text::new(format!(
                         "{}  ·  {}  ·  {}",
-                        key_label(o.key),
-                        source_label(o.source),
-                        local(o.at)
+                        key_label(key),
+                        sources.join(", "),
+                        local(at)
                     ))
                     .size(12.5)
                     .color(p.muted),

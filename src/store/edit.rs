@@ -20,7 +20,7 @@ impl Store {
             )? == 1,
             "Host nie istnieje."
         );
-        Ok(())
+        super::save_manual(&self.db, std::slice::from_ref(host))
     }
 
     pub fn set_site(&mut self, site: &str) -> Result<()> {

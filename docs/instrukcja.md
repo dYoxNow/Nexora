@@ -7,7 +7,7 @@ Rozpakuj paczkę na lokalnym dysku i uruchom **Nexora.exe**. Program działa z u
 - Nazwę obiektu wpisujesz bezpośrednio w górnym pasku, w dowolnym widoku. Po pierwszym zapisie zmiana nazwy trafia do pliku projektu.
 - Menu **Projekt** zawiera **Nowy projekt**, **Otwórz** i **Zapisz kopię**. Projekt tylko do odczytu pozwala przeglądać historię. Aby dopisać nowy przegląd, wybierz **Zapisz kopię**.
 - Wyniki skanu bez otwartego projektu zapiszesz przyciskiem **Zapisz projekt** (Ctrl+S).
-- Okna zapisu i otwierania startują w folderze **Dokumenty\Nexora** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.json`) program dopisuje sam. Nazwy eksportów mają postać „Obiekt - rodzaj RRRR-MM-DD”. Istniejący plik projektu nigdy nie jest nadpisywany.
+- Okna zapisu i otwierania startują w folderze **Dokumenty\Nexora** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_…”), z czasem przeglądu. Istniejący plik projektu nigdy nie jest nadpisywany.
 - **Autozapis** jest dostępny po pierwszym zapisaniu projektu na dysk, wcześniej przełącznik jest wyszarzony. Gdy jest włączony, zmiany nazwy obiektu, opisów hostów i ustawień skanu zapisują się 1,5 s po ostatniej edycji oraz przy zamykaniu okna. Bez autozapisu zapisuje je **Zapisz** (Ctrl+S). Wyniki skanów zapisują się zawsze od razu.
 - Plik z Nexory 1.x otwórz przez **Otwórz** i wybierz **Importuj do nowego projektu**. Oryginał pozostaje bez zmian.
 
@@ -60,7 +60,7 @@ W kolumnie `at` możesz podać czas UTC w milisekundach od początku 1970 r. Nie
 
 Widok **Sieć** pokazuje listę hostów z wyszukiwarką (Ctrl+F).
 
-Kliknij wiersz, aby otworzyć panel hosta. Panel pokazuje identyfikację, położenie w sieci, opis, historię i źródła danych, a na dole usługi: najpierw rozpoznane, potem otwarte porty bez rozpoznanej usługi. Zamknięte porty są tylko policzone. Szerokość panelu można zmieniać.
+Kliknij wiersz, aby otworzyć panel hosta. W sekcji Opis możesz po skanie wpisać ręcznie producenta, model i firmware; ręczne wartości mają pierwszeństwo przed wykrytymi, trafiają do raportów i zostają w projekcie po kolejnych skanach. Panel pokazuje identyfikację, położenie w sieci, opis, historię i źródła danych, a na dole usługi: najpierw rozpoznane, potem otwarte porty bez rozpoznanej usługi. Zamknięte porty są tylko policzone. Szerokość panelu można zmieniać.
 
 **Pełny skan TCP 1–65535** sprawdza wszystkie porty jednego hosta. Przycisk podaje szacowany czas dla wybranego profilu.
 

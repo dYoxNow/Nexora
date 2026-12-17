@@ -390,3 +390,28 @@ fn site_and_meta_updates_persist_and_respect_read_only() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn manual_vendor_model_firmware_survive_save_edit_and_reopen() -> Result<()> {
+    let d = tempdir()?;
+    let path = d.path().join("manual.nexora");
+    let (scan, mut hosts) = sample();
+    hosts[0].vendor = "Siemens".into();
+    let mut db = Store::create(&path, "Obiekt")?;
+    db.save_scan(&scan, &hosts)?;
+    let mut h = db.hosts()?[0].clone();
+    assert_eq!(h.vendor, "Siemens");
+    h.model = "S7-1500".into();
+    h.firmware = "V2.9".into();
+    db.edit_host(&h)?;
+    drop(db);
+    let db = Store::open(&path)?;
+    let h = &db.hosts()?[0];
+    assert_eq!(
+        (h.vendor.as_str(), h.model.as_str(), h.firmware.as_str()),
+        ("Siemens", "S7-1500", "V2.9")
+    );
+    assert_eq!(h.manual(ObservationKey::Model), Some("S7-1500"));
+    assert!(db.hosts()?[1].vendor.is_empty());
+    Ok(())
+}

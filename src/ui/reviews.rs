@@ -18,7 +18,7 @@ impl App {
             "json" => doc.json()?,
             _ => doc.pdf()?,
         };
-        let name = self.export_name(if changes { "zmiany" } else { "przegląd sieci" });
+        let name = self.export_name(if changes { "Changes" } else { "Review" });
         self.export(&name, kind, &data)
     }
 
@@ -127,8 +127,9 @@ impl App {
             ui.set_width(ui.available_width());
             ui.label(Text::new("Raporty").font(bold(16.)));
             ui.add_space(8.);
+            let saved = self.can_export();
             for changes in [false, true] {
-                ui.add_enabled_ui(!changes || self.previous.is_some(), |ui| {
+                ui.add_enabled_ui(saved && (!changes || self.previous.is_some()), |ui| {
                     ui.push_id(changes, |ui| {
                         ui.horizontal(|ui| {
                             let label = if changes {
@@ -156,7 +157,13 @@ impl App {
                 });
                 ui.add_space(4.);
             }
-            if self.previous.is_none() {
+            if !saved {
+                theme::caption(
+                    &p,
+                    ui,
+                    "Eksport wymaga zapisania projektu na dysku (Ctrl+S).",
+                );
+            } else if self.previous.is_none() {
                 theme::caption(&p, ui, "Raport zmian wymaga dwóch przeglądów.");
             }
         });
