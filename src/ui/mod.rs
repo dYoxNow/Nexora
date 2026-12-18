@@ -116,6 +116,8 @@ struct App {
     last_dir: Option<PathBuf>,
     /// Karta sieciowa zapamiętana z poprzedniego uruchomienia.
     preferred_card: Option<String>,
+    /// Karty wczytano przynajmniej raz (bez kart nie ponawiamy co klatkę).
+    cards_loaded: bool,
     saved_prefs: String,
     host_edits: BTreeMap<Uuid, Host>,
 }
@@ -179,6 +181,7 @@ impl Default for App {
             saved_at: None,
             last_dir: None,
             preferred_card: None,
+            cards_loaded: false,
             saved_prefs: String::new(),
             host_edits: BTreeMap::new(),
         }
@@ -689,7 +692,8 @@ impl App {
         self.poll_scan(&ctx);
         self.poll_ot_check(&ctx);
         self.shortcuts(&ctx);
-        if self.cards.is_empty() && self.range.is_empty() {
+        if !self.cards_loaded && self.cards.is_empty() && self.range.is_empty() {
+            self.cards_loaded = true;
             self.action(Self::load_cards);
         }
         self.autosave_tick(&ctx);

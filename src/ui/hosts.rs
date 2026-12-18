@@ -39,6 +39,14 @@ pub(super) struct Conditions {
     random: Option<bool>,
     current: Option<bool>,
     ot: bool,
+    /// Porty, których host nie może mieć otwartych.
+    exclude: String,
+    /// Host ma otwarty port bez ustalonej usługi.
+    unknown: Option<bool>,
+    /// Host ma jakikolwiek otwarty port.
+    listening: Option<bool>,
+    /// Rodzaj urządzenia (etykieta klasy).
+    class: String,
 }
 
 enum Subnet {
@@ -81,6 +89,11 @@ impl Conditions {
             self.ports.trim().is_empty() || !ports.is_empty(),
             "Podaj numery portów."
         );
+        let exclude = scan::parse_ports(&self.exclude)?;
+        ensure!(
+            self.exclude.trim().is_empty() || !exclude.is_empty(),
+            "Podaj numery portów do wykluczenia."
+        );
         Ok(move |r: &Row| {
             let fields = [
                 &r.fields[5],
@@ -111,6 +124,10 @@ impl Conditions {
                 && self.random.is_none_or(|b| r.random == Some(b))
                 && self.current.is_none_or(|b| b == !matches!(r.change, 2 | 3))
                 && (!self.ot || r.ot)
+                && !exclude.iter().any(|p| r.open.contains(p))
+                && self.unknown.is_none_or(|b| b == r.unknown)
+                && self.listening.is_none_or(|b| b == !r.open.is_empty())
+                && (self.class.is_empty() || self.class == r.fields[4])
         })
     }
 
@@ -179,6 +196,34 @@ impl Conditions {
                 ));
             }
         }
+        if !self.exclude.is_empty() {
+            list.push((15, format!("Bez portów: {}", self.exclude)));
+        }
+        if let Some(b) = self.unknown {
+            list.push((
+                16,
+                if b {
+                    "Usługa nieustalona"
+                } else {
+                    "Usługi ustalone"
+                }
+                .into(),
+            ));
+        }
+        if let Some(b) = self.listening {
+            list.push((
+                17,
+                if b {
+                    "Ma otwarte porty"
+                } else {
+                    "Bez otwartych portów"
+                }
+                .into(),
+            ));
+        }
+        if !self.class.is_empty() {
+            list.push((18, format!("Rodzaj: {}", self.class)));
+        }
         list
     }
     fn remove(&mut self, i: usize) {
@@ -195,7 +240,11 @@ impl Conditions {
             6 => self.random = None,
             7 => self.current = None,
             8 => self.ot = false,
-            _ => self.empty[i - 9] = None,
+            9..=14 => self.empty[i - 9] = None,
+            15 => self.exclude.clear(),
+            16 => self.unknown = None,
+            17 => self.listening = None,
+            _ => self.class.clear(),
         }
     }
 }
@@ -206,7 +255,10 @@ struct SavedFilter {
     conditions: Conditions,
 }
 
-fn builtins() -> [SavedFilter; 5] {
+/// Liczba wbudowanych filtrów (zapisane przez użytkownika są po nich).
+const BUILTINS: usize = 8;
+
+fn builtins() -> [SavedFilter; BUILTINS] {
     let mut empty = [None; 6];
     empty[2] = Some(true);
     [
@@ -235,6 +287,28 @@ fn builtins() -> [SavedFilter; 5] {
             "Sterowniki OT",
             Conditions {
                 ot: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "Nieustalone usługi",
+            Conditions {
+                unknown: Some(true),
+                ..Default::default()
+            },
+        ),
+        (
+            "Bez szyfrowania",
+            Conditions {
+                ports: "21, 23, 80, 8080".into(),
+                ..Default::default()
+            },
+        ),
+        (
+            "Bez nazwy",
+            Conditions {
+                empty: [Some(true), None, None, None, None, None],
+                current: Some(true),
                 ..Default::default()
             },
         ),
@@ -286,26 +360,61 @@ impl Filters {
     }
 }
 
-fn option(ui: &mut Ui, label: &str, value: &mut Option<bool>, yes: &str, no: &str) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        egui::ComboBox::from_id_salt(label)
-            .selected_text(match value {
-                Some(true) => yes,
-                Some(false) => no,
-                None => "Dowolne",
-            })
-            .show_ui(ui, |ui| {
-                for (v, title) in [(None, "Dowolne"), (Some(true), yes), (Some(false), no)] {
-                    ui.selectable_value(value, v, title);
-                }
-            });
-    });
+/// Szerokość kolumny etykiet i pól w panelu filtrów.
+const FILTER_LABEL: f32 = 104.;
+const FILTER_FIELD: f32 = 220.;
+
+fn filter_label(p: &Palette, ui: &mut Ui, label: &str) {
+    ui.allocate_ui_with_layout(
+        vec2(FILTER_LABEL, theme::FIELD_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_size(vec2(FILTER_LABEL, theme::FIELD_H));
+            ui.add(egui::Label::new(Text::new(label).color(p.muted)).truncate());
+        },
+    );
+}
+
+/// Wiersz siatki: etykieta i lista Dowolne / tak / nie.
+fn option(p: &Palette, ui: &mut Ui, label: &str, value: &mut Option<bool>, yes: &str, no: &str) {
+    filter_label(p, ui, label);
+    egui::ComboBox::from_id_salt(label)
+        .width(FILTER_FIELD)
+        .selected_text(match value {
+            Some(true) => yes,
+            Some(false) => no,
+            None => "Dowolne",
+        })
+        .show_ui(ui, |ui| {
+            for (v, title) in [(None, "Dowolne"), (Some(true), yes), (Some(false), no)] {
+                ui.selectable_value(value, v, title);
+            }
+        });
+    ui.end_row();
+}
+
+/// Wiersz siatki: etykieta i lista wartości występujących w przeglądzie.
+fn choice(p: &Palette, ui: &mut Ui, label: &str, value: &mut String, choices: BTreeSet<&String>) {
+    filter_label(p, ui, label);
+    egui::ComboBox::from_id_salt(label)
+        .width(FILTER_FIELD)
+        .selected_text(if value.is_empty() {
+            "Dowolne"
+        } else {
+            value.as_str()
+        })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(value, String::new(), "Dowolne");
+            for c in choices {
+                ui.selectable_value(value, c.clone(), c);
+            }
+        });
+    ui.end_row();
 }
 
 fn filter_text<'a>(s: &'a mut String, hint: &'static str) -> egui::TextEdit<'a> {
     egui::TextEdit::singleline(s)
-        .margin(Margin::ZERO)
+        .margin(Margin::symmetric(8, 0))
         .align(egui::Align2::LEFT_CENTER)
         .min_size(vec2(0., theme::FIELD_H))
         .desired_width(200.)
@@ -318,6 +427,7 @@ pub(super) struct Row {
     random: Option<bool>,
     services: BTreeSet<String>,
     ot: bool,
+    unknown: bool,
     pub h: Host,
     pub address: Option<IpAddr>,
     pub fields: [String; 10],
@@ -443,6 +553,10 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             || services.iter().any(|name| {
                 crate::scan::catalog::CATALOG.class_of(name) == Some(crate::model::HostClass::Ot)
             });
+        let unknown = e
+            .services
+            .iter()
+            .any(|s| s.state == crate::model::PortState::Open && s.name.is_empty());
         let random = e
             .values(Mac)
             .filter_map(crate::scan::oui::mac)
@@ -453,6 +567,7 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             services,
             random,
             ot,
+            unknown,
             export,
             h: h.clone(),
             address: ips.first().copied(),
@@ -821,73 +936,131 @@ impl App {
     fn filter_panel(&mut self, ui: &mut Ui) {
         let f = &mut self.filters.active;
         let p = self.p;
+        let rows = &self.rows;
         card(&p).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.columns(2, |cols| {
-                let ui = &mut cols[0];
-                caption(&p, ui, "Zmiana");
-                ui.horizontal_wrapped(|ui| {
-                    for (on, label) in f.changes.iter_mut().zip(CHANGES) {
-                        ui.checkbox(on, label);
-                    }
-                });
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(filter_text(&mut f.ports, "Otwarte porty"));
-                    ui.selectable_value(&mut f.all, false, "Dowolny z");
-                    ui.selectable_value(&mut f.all, true, "Wszystkie z");
-                });
-                for (label, value, choices) in [
-                    (
+            caption(&p, ui, "Zmiana");
+            ui.horizontal_wrapped(|ui| {
+                for (on, label) in f.changes.iter_mut().zip(CHANGES) {
+                    ui.checkbox(on, label);
+                }
+                ui.add_space(12.);
+                ui.checkbox(&mut f.ot, "Tylko sterowniki OT");
+            });
+            ui.add_space(8.);
+            let grid = |ui: &mut Ui, id: &str, body: &mut dyn FnMut(&mut Ui)| {
+                egui::Grid::new(id)
+                    .num_columns(2)
+                    .spacing([8., 6.])
+                    .show(ui, |ui| body(ui));
+            };
+            let wide = ui.available_width() >= 2. * (FILTER_LABEL + FILTER_FIELD + 40.);
+            let mut ports = |ui: &mut Ui| {
+                caption(&p, ui, "Porty i usługi");
+                grid(ui, "filter-ports", &mut |ui| {
+                    filter_label(&p, ui, "Otwarte porty");
+                    ui.add(
+                        filter_text(&mut f.ports, "np. 22, 80, 502").desired_width(FILTER_FIELD),
+                    );
+                    ui.end_row();
+                    filter_label(&p, ui, "Dopasowanie");
+                    theme::segmented(
+                        &p,
+                        ui,
+                        &mut f.all,
+                        &[(false, "Dowolny z listy"), (true, "Wszystkie")],
+                        FILTER_FIELD,
+                    );
+                    ui.end_row();
+                    filter_label(&p, ui, "Bez portów");
+                    ui.add(filter_text(&mut f.exclude, "np. 23, 3389").desired_width(FILTER_FIELD));
+                    ui.end_row();
+                    option(
+                        &p,
+                        ui,
+                        "Nasłuch",
+                        &mut f.listening,
+                        "Ma otwarte porty",
+                        "Brak otwartych",
+                    );
+                    option(
+                        &p,
+                        ui,
+                        "Nieustalone",
+                        &mut f.unknown,
+                        "Usługa nieustalona",
+                        "Wszystkie ustalone",
+                    );
+                    choice(
+                        &p,
+                        ui,
                         "Usługa",
                         &mut f.service,
-                        self.rows
-                            .iter()
-                            .flat_map(|r| r.services.iter())
-                            .collect::<BTreeSet<_>>(),
-                    ),
-                    (
+                        rows.iter().flat_map(|r| r.services.iter()).collect(),
+                    );
+                });
+            };
+            let mut device = |ui: &mut Ui| {
+                caption(&p, ui, "Urządzenie");
+                grid(ui, "filter-device", &mut |ui| {
+                    choice(
+                        &p,
+                        ui,
                         "Producent",
                         &mut f.vendor,
-                        self.rows
-                            .iter()
+                        rows.iter()
                             .map(|r| &r.fields[3])
                             .filter(|s| !s.is_empty())
                             .collect(),
-                    ),
-                ] {
-                    ui.horizontal(|ui| {
-                        ui.label(label);
-                        egui::ComboBox::from_id_salt(label)
-                            .width(215.)
-                            .selected_text(if value.is_empty() {
-                                "Dowolne"
-                            } else {
-                                value.as_str()
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(value, String::new(), "Dowolne");
-                                for choice in choices {
-                                    ui.selectable_value(value, choice.clone(), choice);
-                                }
-                            });
-                    });
-                }
-                ui.add(filter_text(&mut f.subnet, "Podsieć CIDR lub od–do"));
-                option(ui, "MAC losowy", &mut f.random, "Tak", "Nie");
-                option(
-                    ui,
-                    "Widziany",
-                    &mut f.current,
-                    "W bieżącym przeglądzie",
-                    "Tylko w starszych",
-                );
-                let ui = &mut cols[1];
+                    );
+                    choice(
+                        &p,
+                        ui,
+                        "Rodzaj",
+                        &mut f.class,
+                        rows.iter()
+                            .map(|r| &r.fields[4])
+                            .filter(|s| !s.is_empty())
+                            .collect(),
+                    );
+                    filter_label(&p, ui, "Podsieć");
+                    ui.add(
+                        filter_text(&mut f.subnet, "CIDR lub od–do").desired_width(FILTER_FIELD),
+                    );
+                    ui.end_row();
+                    option(&p, ui, "MAC losowy", &mut f.random, "Tak", "Nie");
+                    option(
+                        &p,
+                        ui,
+                        "Widziany",
+                        &mut f.current,
+                        "W bieżącym przeglądzie",
+                        "Tylko w starszych",
+                    );
+                });
+            };
+            let mut fields = |ui: &mut Ui| {
                 caption(&p, ui, "Pola opisu");
-                for (field, label) in f.empty.iter_mut().zip(EMPTY_FIELDS) {
-                    option(ui, label, field, "Puste", "Niepuste");
-                }
-                ui.checkbox(&mut f.ot, "Sterowniki OT");
-            });
+                grid(ui, "filter-fields", &mut |ui| {
+                    for (field, label) in f.empty.iter_mut().zip(EMPTY_FIELDS) {
+                        option(&p, ui, label, field, "Puste", "Wypełnione");
+                    }
+                });
+            };
+            if wide {
+                ui.columns(2, |cols| {
+                    ports(&mut cols[0]);
+                    cols[0].add_space(8.);
+                    device(&mut cols[0]);
+                    fields(&mut cols[1]);
+                });
+            } else {
+                ports(ui);
+                ui.add_space(8.);
+                device(ui);
+                ui.add_space(8.);
+                fields(ui);
+            }
         });
     }
 
@@ -925,8 +1098,8 @@ impl App {
                         item.name.clone()
                     };
                 }
-                if i >= 5 && !locked {
-                    let index = i - 5;
+                if i >= BUILTINS && !locked {
+                    let index = i - BUILTINS;
                     response.context_menu(|ui| {
                         if ui.button("Zmień nazwę").clicked() {
                             f.naming = Some((Some(index), item.name.clone()));
@@ -1324,7 +1497,7 @@ impl App {
                                             .add(
                                                 egui::TextEdit::singleline(v)
                                                     .min_size(vec2(0., theme::FIELD_H))
-                                                    .margin(Margin::ZERO)
+                                                    .margin(Margin::symmetric(8, 0))
                                                     .align(egui::Align2::LEFT_CENTER)
                                                     .desired_width(ui.available_width())
                                                     .hint_text(if hint.is_empty() {
@@ -1377,46 +1550,51 @@ impl App {
                                     }
                                 });
                             if !old && let Some(ip) = ev.first(Ip).parse().ok() {
-                                let minutes =
-                                    65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
-                                if ui
-                                    .add_enabled(
-                                        !self.busy()
-                                            && !self.project.locked()
-                                            && self.profile != Profile::PassiveOnly,
-                                        ghost(&p, "Pełny skan TCP"),
-                                    )
-                                    .on_hover_text(format!(
-                                        "Porty 1–65535 tego hosta · ok. {minutes} min"
-                                    ))
-                                    .clicked()
-                                {
-                                    actions.full = Some(ip);
-                                }
-                                if !super::ot_check::unknown_ports(&ev.services).is_empty() {
-                                    let name = if h.label.trim().is_empty() {
-                                        values(ev, Name)
-                                    } else {
-                                        h.label.trim().to_owned()
-                                    };
-                                    let title = if name.is_empty() {
-                                        ip.to_string()
-                                    } else {
-                                        format!("{name} · {ip}")
-                                    };
-                                    let response = ui
+                                ui.add_space(6.);
+                                ui.horizontal_wrapped(|ui| {
+                                    let minutes =
+                                        65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
+                                    if ui
                                         .add_enabled(
-                                            !self.busy() && !self.project.locked(),
-                                            ghost(
-                                                &p,
-                                                "Sprawdź usługi OT na nierozpoznanych portach",
-                                            ),
+                                            !self.busy()
+                                                && !self.project.locked()
+                                                && self.profile != Profile::PassiveOnly,
+                                            ghost(&p, "Pełny skan TCP"),
                                         )
-                                        .on_disabled_hover_text("Dostępne po zakończeniu skanu");
-                                    if response.clicked() {
-                                        actions.check = Some((id, ip, title));
+                                        .on_hover_text(format!(
+                                            "Porty 1–65535 tego hosta · ok. {minutes} min"
+                                        ))
+                                        .clicked()
+                                    {
+                                        actions.full = Some(ip);
                                     }
-                                }
+                                    if !super::ot_check::unknown_ports(&ev.services).is_empty() {
+                                        let name = if h.label.trim().is_empty() {
+                                            values(ev, Name)
+                                        } else {
+                                            h.label.trim().to_owned()
+                                        };
+                                        let title = if name.is_empty() {
+                                            ip.to_string()
+                                        } else {
+                                            format!("{name} · {ip}")
+                                        };
+                                        let response = ui
+                                            .add_enabled(
+                                                !self.busy() && !self.project.locked(),
+                                                ghost(
+                                                    &p,
+                                                    "Sprawdź usługi OT na nierozpoznanych portach",
+                                                ),
+                                            )
+                                            .on_disabled_hover_text(
+                                                "Dostępne po zakończeniu skanu",
+                                            );
+                                        if response.clicked() {
+                                            actions.check = Some((id, ip, title));
+                                        }
+                                    }
+                                });
                             }
                         }
                         _ => {
@@ -1452,11 +1630,20 @@ impl App {
                         }
                     }
                 };
-                if avail < 940. {
+                if avail < 620. {
                     for i in 0..3 {
                         ui.push_id(i, |ui| section(ui, i));
                         ui.add_space(6.);
                     }
+                } else if avail < 940. {
+                    // Węższe okno: opis po lewej, porty i usługi jedne pod drugimi po prawej.
+                    ui.columns(2, |cols| {
+                        section(&mut cols[0], 0);
+                        let right = &mut cols[1];
+                        right.push_id(1, |ui| section(ui, 1));
+                        right.add_space(8.);
+                        right.push_id(2, |ui| section(ui, 2));
+                    });
                 } else {
                     ui.columns(3, |cols| {
                         for (i, col) in cols.iter_mut().enumerate() {
@@ -1689,6 +1876,87 @@ mod tests {
         a.set_mode(&ctx, Mode::Dark);
         let mut out = ctx.run_ui(Default::default(), |ui| a.filters(ui));
         out.textures_delta.clear();
+        Ok(())
+    }
+
+    #[test]
+    fn excluded_ports_unknown_services_and_kind_narrow_the_list() -> Result<()> {
+        let mut a = App::default();
+        a.show_sample()?;
+        a.rows.truncate(2);
+        a.rows[0].open = [23, 502].into();
+        a.rows[0].unknown = true;
+        a.rows[0].fields[4] = "Sterownik".into();
+        a.rows[1].open.clear();
+        a.rows[1].unknown = false;
+        a.rows[1].fields[4] = "Komputer".into();
+        let mut count = |conditions: Conditions| {
+            a.filters.active = conditions;
+            a.visible().len()
+        };
+        let base = Conditions::default();
+        let exclude = |s: &str| Conditions {
+            exclude: s.into(),
+            ..Default::default()
+        };
+        assert_eq!(count(exclude("23")), 1);
+        assert_eq!(count(exclude("80, 443")), 2);
+        assert_eq!(
+            count(exclude("abc")),
+            0,
+            "błędna lista portów nie pokazuje nic"
+        );
+        let unknown = |b| Conditions {
+            unknown: Some(b),
+            ..Default::default()
+        };
+        assert_eq!(count(unknown(true)), 1);
+        assert_eq!(count(unknown(false)), 1);
+        let listening = |b| Conditions {
+            listening: Some(b),
+            ..Default::default()
+        };
+        assert_eq!(count(listening(true)), 1);
+        assert_eq!(count(listening(false)), 1);
+        assert_eq!(
+            count(Conditions {
+                class: "Komputer".into(),
+                ..base.clone()
+            }),
+            1
+        );
+        // Porty 502 bez 23: tylko host bez telnetu.
+        assert_eq!(
+            count(Conditions {
+                ports: "502".into(),
+                exclude: "23".into(),
+                ..base.clone()
+            }),
+            0
+        );
+        let named = |name: &str| {
+            builtins()
+                .into_iter()
+                .find(|f| f.name == name)
+                .expect("wbudowany filtr")
+                .conditions
+        };
+        assert_eq!(count(named("Nieustalone usługi")), 1);
+        assert_eq!(count(named("Bez szyfrowania")), 1);
+        // Każdy nowy warunek ma etykietę i daje się usunąć z paska.
+        let mut all = Conditions {
+            exclude: "23".into(),
+            unknown: Some(true),
+            listening: Some(false),
+            class: "Komputer".into(),
+            ..base
+        };
+        let tags = all.tags();
+        assert_eq!(tags.len(), 4);
+        for (key, _) in tags {
+            all.remove(key);
+        }
+        assert!(all == Conditions::default());
         Ok(())
     }
 

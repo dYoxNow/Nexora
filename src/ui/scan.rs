@@ -564,29 +564,37 @@ fn parse_ot_ports(text: &str) -> Result<Vec<u16>> {
     Ok(ports.into_iter().collect())
 }
 
-fn ot_field(ui: &mut Ui, p: &Palette, key: &'static str, text: &mut String, enabled: bool) {
+fn ot_field(
+    ui: &mut Ui,
+    p: &Palette,
+    key: &'static str,
+    text: &mut String,
+    enabled: bool,
+    width: f32,
+) {
     let default = OtOptions::default_port(key).expect("znany protokół OT");
-    let response = ui.add_enabled(
-        enabled,
-        egui::TextEdit::singleline(text)
-            .id_salt(("ot-port", key))
-            .desired_width(ui.available_width())
-            .min_size(vec2(0., theme::FIELD_H))
-            .margin(Margin::ZERO)
-            .align(egui::Align2::LEFT_CENTER)
-            .hint_text(Text::new(default.to_string()).color(p.muted)),
-    );
+    let response = ui
+        .add_enabled(
+            enabled,
+            egui::TextEdit::singleline(text)
+                .id_salt(("ot-port", key))
+                .desired_width(width)
+                .min_size(vec2(0., theme::FIELD_H))
+                .margin(Margin::symmetric(8, 0))
+                .align(egui::Align2::LEFT_CENTER)
+                .hint_text(Text::new(default.to_string()).color(p.muted)),
+        )
+        .on_hover_text("Porty po przecinku. Puste pole: port domyślny.");
     if response.changed() {
         text.retain(ot_char);
     }
-    if enabled && let Err(e) = parse_ot_ports(text) {
+    if enabled && parse_ot_ports(text).is_err() {
         ui.painter().rect_stroke(
             response.rect,
             4.,
             Stroke::new(1., p.bad),
             egui::StrokeKind::Inside,
         );
-        ui.colored_label(p.bad, e.to_string());
     }
 }
 
@@ -1922,37 +1930,50 @@ impl App {
                     });
                     ui.add_space(4.);
                     ui.label(Text::new("Puste pole: port domyślny. Porty z pól TCP są dopisywane do skanu, a zapytanie trafia tylko na otwarte. UDP: na każdy port z pola.").size(12.).color(p.muted));
-                    let columns = if inner >= 420. { 2 } else { 1 };
-                    let col = (inner - 12.) / columns as f32;
+                    // Jedna linia na usługę: przełącznik z nazwą i wyrównane pole portów.
+                    let columns = if inner >= 600. { 2 } else { 1 };
+                    let name_w = 170.;
+                    let field = ((inner - 16. * (columns - 1) as f32) / columns as f32 - name_w - 8.)
+                        .clamp(90., 220.);
                     let mut ot = self.ot.clone();
+                    let mut error = None;
                     egui::Grid::new("otgrid")
-                        .num_columns(columns)
-                        .min_col_width(col)
-                        .max_col_width(col)
-                        .spacing([12., 4.])
+                        .num_columns(columns * 2)
+                        .min_col_width(0.)
+                        .spacing([8., 4.])
                         .show(ui, |ui| {
                             for (n, ((name, what), flag)) in
                                 OT_PROBES.iter().zip(ot_flags(&mut ot)).enumerate()
                             {
-                                ui.vertical(|ui| {
-                                    ui.set_width(col);
-                                    theme::switch_row(&p, ui, flag, name).on_hover_text(*what);
-                                    let key = OT_KEYS[n];
-                                    let text = self.ot_ports.entry(key.into()).or_default();
-                                    ot_field(ui, &p, key, text, *flag);
-                                });
+                                let key = OT_KEYS[n];
+                                let text = self.ot_ports.entry(key.into()).or_default();
+                                ui.allocate_ui_with_layout(
+                                    vec2(name_w, theme::FIELD_H),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_size(vec2(name_w, theme::FIELD_H));
+                                        theme::switch_row(&p, ui, flag, name).on_hover_text(*what);
+                                    },
+                                );
+                                ot_field(ui, &p, key, text, *flag, field);
+                                if *flag && error.is_none() && let Err(e) = parse_ot_ports(text) {
+                                    error = Some(format!("{name}: {e}"));
+                                }
                                 if (n + 1) % columns == 0 {
                                     ui.end_row();
                                 }
                             }
                         });
+                    if let Some(e) = error {
+                        ui.colored_label(p.bad, Text::new(e).size(12.));
+                    }
                     self.ot = ot;
                     if enabled > 0 {
                         ui.add_space(4.);
                         if ui
                             .add(
-                                Button::new(Text::new("Wyłącz wszystkie").size(12.5).color(p.muted))
-                                    .frame(false),
+                                Button::new(Text::new("Wyłącz wszystkie").size(12.5).color(p.text))
+                                    .min_size(vec2(0., 28.)),
                             )
                             .clicked()
                         {
