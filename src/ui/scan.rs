@@ -7,7 +7,7 @@ use crate::{
         Recorder, ScanHandle,
         api::Mac,
         arp,
-        events::{Phase, ScanEvent, Stage, Warning},
+        events::{CheckResult, Phase, ScanEvent, Stage, Warning},
         plan::{Ipv6Evidence, ScanPlan, ScopeSummary, card_prefixes, source_prefix},
         tcp,
     },
@@ -1214,7 +1214,28 @@ impl App {
                     }
                 }
                 ScanEvent::EgressCheck(check) => term.push(Tone::Info, format!("egress {check}")),
-                ScanEvent::OtChecked { .. } => {}
+                ScanEvent::OtChecked {
+                    target,
+                    probe,
+                    result,
+                } => {
+                    // Rozpoznanie jest już wypisane jako usługa; tu widać zapytania bez wyniku.
+                    if matches!(result, CheckResult::Found(_)) {
+                        continue;
+                    }
+                    let line = format!(
+                        "ot     {:<21}  tcp  {:<15}  {}",
+                        target.to_string(),
+                        super::ot_check::protocol_name(probe),
+                        result.label()
+                    );
+                    if let Some(cmd) = &mut term.parallel {
+                        cmd.results += 1;
+                        term.insert_parallel(Tone::Quiet, line);
+                    } else {
+                        term.push(Tone::Quiet, line);
+                    }
+                }
                 ScanEvent::Egress { report, .. } => {
                     let line = format!("{} · {}", report.line(), report.checks.join(" · "));
                     if let Some(cmd) = &mut term.active {

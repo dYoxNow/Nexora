@@ -621,6 +621,29 @@ fn listed_ot_ports_join_the_tcp_scan() {
 }
 
 #[test]
+fn scan_reports_every_ot_query_even_without_answer() {
+    let mut net = site();
+    let host = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    host.ports.insert(10502, PortState::Open);
+    let mut p = identifying(OtOptions {
+        modbus: true,
+        ports: [("modbus", vec![502, 10502])].into(),
+        ..Default::default()
+    });
+    p.ranges = vec!["192.0.2.10/32".into()];
+    p.tcp_ports = vec![502];
+    let r = run(net, &p);
+    let results = checked(&r.events);
+    assert!(results.contains(&(502, "modbus", CheckResult::Found("Modbus TCP".into()))));
+    assert!(
+        results.contains(&(10502, "modbus", CheckResult::NoAnswer)),
+        "silent port is reported, not dropped: {results:?}"
+    );
+    assert!(peak(&r.net.packets()) <= 20);
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
+}
+
+#[test]
 fn listed_ports_of_disabled_queries_are_not_scanned() {
     let mut p = identifying(OtOptions {
         ports: [("modbus", vec![10502]), ("opc_ua", vec![5000, 4841])].into(),

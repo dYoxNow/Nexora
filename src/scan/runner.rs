@@ -308,25 +308,23 @@ pub fn probe_ports(
                         } else if found {
                             CheckResult::Skipped
                         } else {
-                            match service::check(&*api, &slot, src, target, probe, &cancelled) {
-                                Some(id) => {
-                                    found = true;
-                                    let name = id.name.clone();
-                                    emit(ScanEvent::Service {
-                                        target,
-                                        proto: "tcp",
-                                        probe: id.probe,
-                                        state: PortState::Open,
-                                        source: Source::OtCheck,
-                                        name: id.name,
-                                        detail: id.detail,
-                                        fields: id.fields,
-                                        at: now(),
-                                    });
-                                    CheckResult::Found(name)
-                                }
-                                None => CheckResult::NoAnswer,
+                            let (hit, result) =
+                                service::check(&*api, &slot, src, target, probe, &cancelled);
+                            if let Some(id) = hit {
+                                found = true;
+                                emit(ScanEvent::Service {
+                                    target,
+                                    proto: "tcp",
+                                    probe: id.probe,
+                                    state: PortState::Open,
+                                    source: Source::OtCheck,
+                                    name: id.name,
+                                    detail: id.detail,
+                                    fields: id.fields,
+                                    at: now(),
+                                });
                             }
+                            result
                         };
                         emit(ScanEvent::OtChecked {
                             target,
@@ -675,6 +673,13 @@ impl Ctx {
                 fields: id.fields,
                 at: now(),
             });
+            for (probe, result) in id.attempts {
+                self.emit(ScanEvent::OtChecked {
+                    target,
+                    probe,
+                    result,
+                });
+            }
         }
     }
 
@@ -900,6 +905,7 @@ impl Ctx {
                     detail: found.detail,
                     fields: found.fields,
                     probe: found.probe,
+                    attempts: Vec::new(),
                 };
                 seen.insert(ip);
                 self.emit(ScanEvent::Service {

@@ -920,7 +920,8 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
-        self.shell(root)
+        self.shell(root);
+        theme::pointer_on_clickable(root.ctx());
     }
 }
 

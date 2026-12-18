@@ -24,7 +24,10 @@ pub fn modbus(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     match pdu.first()? {
         0xab => Some(Found::new(
             "modbus",
-            "Modbus TCP bez identyfikacji (wyjątek)",
+            match pdu.get(1) {
+                Some(0x0a | 0x0b) => "Modbus TCP · brama, urządzenie za bramą nie odpowiada",
+                _ => "Modbus TCP bez identyfikacji (wyjątek)",
+            },
         )),
         0x2b if pdu.get(1) == Some(&0x0e) => {
             let mut found = Found::new("modbus", "Modbus TCP");
@@ -49,7 +52,12 @@ pub fn modbus(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
             }
             Some(found)
         }
-        _ => None,
+        // Poprawna ramka MBAP z inną funkcją lub wyjątkiem: to nadal Modbus TCP.
+        f if f & 0x80 != 0 => Some(Found::new(
+            "modbus",
+            "Modbus TCP bez identyfikacji (wyjątek)",
+        )),
+        _ => Some(Found::new("modbus", "Modbus TCP")),
     }
 }
 
@@ -186,8 +194,18 @@ pub fn iec104(x: &mut dyn Exchange, _t: &Target) -> Option<Found> {
     let r = x.ask(&[0x68, 0x04, 0x43, 0x00, 0x00, 0x00], ANSWER, &|b| {
         b.len() >= 6
     });
-    (r.len() >= 6 && r[0] == 0x68 && r[1] == 0x04 && r[2] == 0x83)
-        .then(|| Found::new("iec104", "IEC 60870-5-104"))
+    if r.len() < 6 || r[0] != 0x68 || usize::from(r[1]) < 4 {
+        return None;
+    }
+    // TESTFR con to pełne potwierdzenie; inna ramka APCI też dowodzi protokołu.
+    Some(Found::new(
+        "iec104",
+        if r[1] == 0x04 && r[2] == 0x83 {
+            "IEC 60870-5-104"
+        } else {
+            "IEC 60870-5-104 (odpowiedź APCI)"
+        },
+    ))
 }
 
 pub fn dnp3_crc(data: &[u8]) -> u16 {

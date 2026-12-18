@@ -1,5 +1,6 @@
 use super::api::{NetApi, TcpOutcome, TcpSession, UdpReply};
 use super::catalog::{CATALOG, Entry, Level};
+use super::events::CheckResult;
 use super::plan::OtOptions;
 use super::probes::{self, Exchange, Found, LIMIT, Target, udp::UdpProbe, web};
 use super::rate::Slot;
@@ -59,6 +60,8 @@ pub struct Identified {
     pub detail: String,
     pub fields: Vec<(ObservationKey, String)>,
     pub probe: &'static str,
+    /// Wyniki kolejnych zapytań OT wysłanych na ten port.
+    pub attempts: Vec<(&'static str, CheckResult)>,
 }
 
 impl Identified {
@@ -81,6 +84,7 @@ impl Identified {
             detail,
             fields,
             probe: found.probe,
+            attempts: Vec::new(),
         }
     }
 }
@@ -95,6 +99,8 @@ struct Session<'a> {
     deadline: Instant,
     last: Vec<u8>,
     closed: bool,
+    /// Ostatnia próba połączenia się nie powiodła.
+    failed: bool,
 }
 
 impl Session<'_> {
@@ -115,9 +121,13 @@ impl Session<'_> {
             Ok(TcpOutcome::Open(conn)) => {
                 self.conn = Some(conn);
                 self.closed = false;
+                self.failed = false;
                 true
             }
-            _ => false,
+            _ => {
+                self.failed = true;
+                false
+            }
         }
     }
 
@@ -204,17 +214,21 @@ pub fn identify(
         deadline: Instant::now() + BANNER_WAIT + PORT_BUDGET,
         last: Vec::new(),
         closed: false,
+        failed: false,
     };
-    let result = run(&mut s, &t, ot);
+    let mut attempts = Vec::new();
+    let result = run(&mut s, &t, ot, &mut attempts);
     s.close();
     if cancelled() && result.is_none() {
         return None;
     }
-    Some(result.unwrap_or_else(|| unknown(&s.last, port, ot)))
+    let mut id = result.unwrap_or_else(|| unknown(&s.last, port, ot));
+    id.attempts = attempts;
+    Some(id)
 }
 
-/// Ręczne sprawdzenie: dokładnie jedno zapytanie wybranego protokołu OT na porcie,
-/// bez banera, TLS i HTTP. `None` oznacza brak rozpoznania.
+/// Ręczne sprawdzenie: jedno zapytanie wybranego protokołu OT na porcie
+/// (Modbus może powtórzyć je dla jednostki 1), bez banera, TLS i HTTP.
 pub fn check(
     api: &dyn NetApi,
     slot: &Slot<'_>,
@@ -222,13 +236,14 @@ pub fn check(
     target: SocketAddr,
     probe: &str,
     cancelled: &dyn Fn() -> bool,
-) -> Option<Identified> {
+) -> (Option<Identified>, CheckResult) {
     let probe = if probe == "opc_ua" { "opcua" } else { probe };
-    let query = probes::tcp(probe).filter(|_| OT_ORDER.contains(&probe))?;
-    let port = target.port();
+    let Some(probe) = OT_ORDER.iter().copied().find(|p| *p == probe) else {
+        return (None, CheckResult::Skipped);
+    };
     let t = Target {
         ip: target.ip(),
-        port,
+        port: target.port(),
         source,
     };
     let mut s = Session {
@@ -241,16 +256,52 @@ pub fn check(
         deadline: Instant::now() + PORT_BUDGET,
         last: Vec::new(),
         closed: false,
+        failed: false,
     };
-    let hit = query(&mut s, &t).map(|found| {
-        let entry = CATALOG.named(found.probe, port);
-        Identified::from(found, entry, port)
-    });
+    let result = attempt(&mut s, &t, probe);
     s.close();
-    hit
+    result
 }
 
-fn run(s: &mut Session<'_>, t: &Target, ot: &OtOptions) -> Option<Identified> {
+/// Jedno zapytanie OT z opisem wyniku: rozpoznanie, brak odpowiedzi,
+/// zamknięte połączenie albo nierozpoznana odpowiedź.
+fn attempt(
+    s: &mut Session<'_>,
+    t: &Target,
+    probe: &'static str,
+) -> (Option<Identified>, CheckResult) {
+    let Some(query) = probes::tcp(probe) else {
+        return (None, CheckResult::Skipped);
+    };
+    let before = std::mem::take(&mut s.last);
+    s.closed = false;
+    let hit = query(s, t).map(|found| {
+        let entry = CATALOG.named(found.probe, t.port);
+        Identified::from(found, entry, t.port)
+    });
+    let result = match &hit {
+        Some(id) => CheckResult::Found(if id.name.is_empty() {
+            id.detail.clone()
+        } else {
+            id.name.clone()
+        }),
+        None if s.failed => CheckResult::PortClosed,
+        None if !s.last.is_empty() => CheckResult::Unrecognised(probes::sample(&s.last)),
+        None if s.closed => CheckResult::Closed,
+        None => CheckResult::NoAnswer,
+    };
+    if s.last.is_empty() {
+        s.last = before;
+    }
+    (hit, result)
+}
+
+fn run(
+    s: &mut Session<'_>,
+    t: &Target,
+    ot: &OtOptions,
+    attempts: &mut Vec<(&'static str, CheckResult)>,
+) -> Option<Identified> {
     let port = t.port;
     let mut plan: Vec<&str> = OT_ORDER
         .iter()
@@ -298,7 +349,16 @@ fn run(s: &mut Session<'_>, t: &Target, ot: &OtOptions) -> Option<Identified> {
     plan.dedup();
     for probe in plan.into_iter().take(ATTEMPTS) {
         if (s.cancelled)() || Instant::now() >= s.deadline {
-            return None;
+            break;
+        }
+        if let Some(ot) = OT_ORDER.iter().copied().find(|p| *p == probe) {
+            let (hit, result) = attempt(s, t, ot);
+            s.close();
+            attempts.push((ot, result));
+            if hit.is_some() {
+                return hit;
+            }
+            continue;
         }
         s.closed = false;
         let hit = if probe == "http" {

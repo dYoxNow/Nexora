@@ -103,6 +103,24 @@ pub enum CheckResult {
     PortClosed,
     /// Pominięto, bo na porcie rozpoznano już inną usługę.
     Skipped,
+    /// Serwer zamknął połączenie bez odpowiedzi (np. lista dozwolonych adresów).
+    Closed,
+    /// Przyszła odpowiedź, ale nie pasuje do protokołu (próbka bajtów).
+    Unrecognised(String),
+}
+
+impl CheckResult {
+    /// Opis wyniku zapytania OT do terminala.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Found(name) => format!("rozpoznano: {name}"),
+            Self::NoAnswer => "brak odpowiedzi".into(),
+            Self::PortClosed => "port nie jest już otwarty".into(),
+            Self::Skipped => "pominięto".into(),
+            Self::Closed => "serwer zamknął połączenie bez odpowiedzi".into(),
+            Self::Unrecognised(sample) => format!("odpowiedź nierozpoznana: {sample}"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
