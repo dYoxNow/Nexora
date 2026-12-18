@@ -3,14 +3,11 @@ use std::io::{Cursor, Write};
 
 #[test]
 fn operator_guide_csv_imports_two_hosts_without_claiming_coverage() -> anyhow::Result<()> {
-    let csv = include_str!("../docs/instrukcja.md")
-        .split_once("```csv")
-        .unwrap()
-        .1
-        .split_once("```")
-        .unwrap()
-        .0
-        .trim();
+    // Przykład z dawnej sekcji „Import z pliku” instrukcji (od 2.2.2 import nie ma
+    // karty w widoku Skan, ale format tabel pozostaje obsługiwany).
+    let csv = "section;ip;mac;name;prefix;gateway\n\
+               arp;192.0.2.10;02:00:00:00:00:10;Panel;192.0.2.0/24;192.0.2.1\n\
+               dhcp;192.0.2.11;02:00:00:00:00:11;Biuro;192.0.2.0/24;192.0.2.1";
     let scan = nexora_scan::sources::offline::parse(
         "guide.csv",
         csv.as_bytes(),
