@@ -1909,7 +1909,7 @@ impl App {
                         .on_hover_text("Każde zapytanie jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch.");
                     });
                     ui.add_space(4.);
-                    ui.label(Text::new("Pola ograniczają zapytania do portów skanu. Dla UDP dostępne są tylko porty domyślne.").size(12.).color(p.muted));
+                    ui.label(Text::new("Puste pole: port domyślny. Porty z pól TCP są dopisywane do skanu, a zapytanie trafia tylko na otwarte. UDP: na każdy port z pola.").size(12.).color(p.muted));
                     let columns = if inner >= 420. { 2 } else { 1 };
                     let col = (inner - 12.) / columns as f32;
                     let mut ot = self.ot.clone();
