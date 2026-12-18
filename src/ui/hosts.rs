@@ -490,6 +490,7 @@ pub(super) fn source_label(s: crate::model::Source) -> &'static str {
         S::LegacyXml => "import 1.x",
         S::LegacyAsset => "rejestr 1.x",
         S::Oui => "rejestr IEEE",
+        S::OtCheck => "ręczne sprawdzenie OT",
         #[allow(unreachable_patterns)]
         _ => "inne",
     }
@@ -610,6 +611,14 @@ impl TableState {
         }
         changed
     }
+}
+
+/// Akcje wybrane w rozwiniętej karcie hosta, wykonywane po narysowaniu tabeli.
+#[derive(Default)]
+struct CardActions {
+    save: bool,
+    full: Option<IpAddr>,
+    check: Option<(Uuid, IpAddr, String)>,
 }
 
 fn port_groups<'a>(
@@ -1108,8 +1117,7 @@ impl App {
         let width = widths.iter().sum::<f32>();
         let height = (ui.available_height() - 54.).max(60.);
         let mut changed = None;
-        let mut save = false;
-        let mut full = None;
+        let mut actions = CardActions::default();
         card(&p).inner_margin(Margin::ZERO).show(ui, |ui| {
             ui.set_width(avail);
             ui.spacing_mut().item_spacing.y = 0.;
@@ -1222,7 +1230,7 @@ impl App {
                             let start = ui.cursor().top();
                             ui.push_id(id, |ui| {
                                 ui.spacing_mut().item_spacing.y = 5.;
-                                if self.detail(ui, &mut host, width, avail, &mut save, &mut full) {
+                                if self.detail(ui, &mut host, width, avail, &mut actions) {
                                     changed = Some(host);
                                 }
                             });
@@ -1243,8 +1251,12 @@ impl App {
             self.touch(|d| d.host = true);
             self.apply_host(&h);
         }
+        let CardActions { save, full, check } = actions;
         if save {
             self.action(Self::save_host_edits);
+        }
+        if let Some((id, ip, title)) = check {
+            self.open_ot_check(id, ip, title);
         }
         if let Some(ip) = full {
             self.full_tcp = Some(ip);
@@ -1262,8 +1274,7 @@ impl App {
         h: &mut Host,
         width: f32,
         avail: f32,
-        save: &mut bool,
-        full: &mut Option<IpAddr>,
+        actions: &mut CardActions,
     ) -> bool {
         let p = self.p;
         let id = h.id;
@@ -1334,7 +1345,7 @@ impl App {
                                     )
                                     .changed();
                                 if self.dirty.host || edited {
-                                    *save |= ui.add(ghost(&p, "Zapisz opis")).clicked();
+                                    actions.save |= ui.add(ghost(&p, "Zapisz opis")).clicked();
                                 }
                             });
                         }
@@ -1380,7 +1391,31 @@ impl App {
                                     ))
                                     .clicked()
                                 {
-                                    *full = Some(ip);
+                                    actions.full = Some(ip);
+                                }
+                                if !super::ot_check::unknown_ports(&ev.services).is_empty() {
+                                    let name = if h.label.trim().is_empty() {
+                                        values(ev, Name)
+                                    } else {
+                                        h.label.trim().to_owned()
+                                    };
+                                    let title = if name.is_empty() {
+                                        ip.to_string()
+                                    } else {
+                                        format!("{name} · {ip}")
+                                    };
+                                    let response = ui
+                                        .add_enabled(
+                                            !self.busy() && !self.project.locked(),
+                                            ghost(
+                                                &p,
+                                                "Sprawdź usługi OT na nierozpoznanych portach",
+                                            ),
+                                        )
+                                        .on_disabled_hover_text("Dostępne po zakończeniu skanu");
+                                    if response.clicked() {
+                                        actions.check = Some((id, ip, title));
+                                    }
                                 }
                             }
                         }

@@ -23,6 +23,7 @@ pub enum Source {
     LegacyXml,
     LegacyAsset,
     Oui,
+    OtCheck,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

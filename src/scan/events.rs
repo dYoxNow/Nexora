@@ -68,6 +68,12 @@ pub enum ScanEvent {
         at: i64,
     },
     EgressCheck(String),
+    /// Wynik ręcznego sprawdzenia jednej pary port/protokół OT.
+    OtChecked {
+        target: SocketAddr,
+        probe: &'static str,
+        result: CheckResult,
+    },
     Egress {
         station: IpAddr,
         report: super::egress::Report,
@@ -86,6 +92,17 @@ pub enum ScanEvent {
         status: ScanStatus,
         at: i64,
     },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CheckResult {
+    /// Rozpoznano usługę o tej nazwie.
+    Found(String),
+    NoAnswer,
+    /// Port przy próbie połączenia nie był już otwarty.
+    PortClosed,
+    /// Pominięto, bo na porcie rozpoznano już inną usługę.
+    Skipped,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -264,7 +281,10 @@ impl Recorder {
                     crate::topology::offline::from_switches(&mut self.scan, &self.switches, time);
                 }
             }
-            ScanEvent::Progress { .. } | ScanEvent::Stage(_) | ScanEvent::EgressCheck(_) => {}
+            ScanEvent::Progress { .. }
+            | ScanEvent::Stage(_)
+            | ScanEvent::EgressCheck(_)
+            | ScanEvent::OtChecked { .. } => {}
         }
     }
 
