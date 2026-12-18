@@ -410,6 +410,15 @@ impl Terminal {
     }
 }
 
+/// Np. „32 portów TCP + 2 z zapytań OT”.
+fn port_summary(total: usize, ot: usize) -> String {
+    if ot == 0 {
+        format!("{total} portów TCP")
+    } else {
+        format!("{} portów TCP + {ot} z zapytań OT", total - ot)
+    }
+}
+
 pub(super) fn port_list(profile: Profile) -> String {
     tcp::default_ports(profile)
         .iter()
@@ -1031,6 +1040,7 @@ impl App {
                     targets,
                     skipped,
                     ports,
+                    ot_ports,
                     ..
                 } => {
                     live.targets = *targets;
@@ -1038,8 +1048,8 @@ impl App {
                     term.push(
                         Tone::Info,
                         format!(
-                            "cel: {targets} adresów, {skipped} pominiętych, {} portów TCP",
-                            ports.len()
+                            "cel: {targets} adresów, {skipped} pominiętych, {}",
+                            port_summary(ports.len(), *ot_ports)
                         ),
                     );
                     if *targets > 0 {
@@ -1899,7 +1909,7 @@ impl App {
                         .on_hover_text("Każde zapytanie jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch.");
                     });
                     ui.add_space(4.);
-                    ui.label(Text::new("Pola ograniczają zapytania do portów skanu. Dla UDP dostępne są tylko porty domyślne.").size(12.).color(p.muted));
+                    ui.label(Text::new("Puste pole: port domyślny. Porty z pól TCP są dopisywane do skanu, a zapytanie trafia tylko na otwarte. UDP: na każdy port z pola.").size(12.).color(p.muted));
                     let columns = if inner >= 420. { 2 } else { 1 };
                     let col = (inner - 12.) / columns as f32;
                     let mut ot = self.ot.clone();
@@ -2017,6 +2027,12 @@ mod tests {
     use super::*;
     use crate::scan::{Fixture, replay};
     #[test]
+    fn port_summary_names_ports_added_by_ot_queries() {
+        assert_eq!(port_summary(32, 0), "32 portów TCP");
+        assert_eq!(port_summary(34, 2), "32 portów TCP + 2 z zapytań OT");
+    }
+
+    #[test]
     fn ot_lists_and_settings_are_restrictive() -> Result<()> {
         assert!(parse_ot_ports("")?.is_empty());
         assert_eq!(parse_ot_ports("502, 10502 ,")?, vec![502, 10502]);
@@ -2092,6 +2108,7 @@ mod tests {
             targets,
             skipped: 0,
             ports: numbers.into_iter().collect(),
+            ot_ports: 0,
             at,
         })?;
         for h in hosts {

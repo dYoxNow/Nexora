@@ -3,6 +3,7 @@ use super::dns::{self, NBSTAT, PTR, SOA};
 use super::{Found, Target, field, ot, text, u16_be};
 use crate::model::ObservationKey;
 
+#[derive(Clone, Copy)]
 pub struct UdpProbe {
     pub id: &'static str,
     pub port: u16,

@@ -52,6 +52,51 @@ impl OtOptions {
         })
     }
 
+    /// Usługi OT odpytywane po TCP (klucze jak w `OT_KEYS`).
+    pub const TCP_KEYS: [&'static str; 9] = [
+        "modbus", "sunspec", "s7", "mms", "opc_ua", "iec104", "dnp3", "enip", "fox",
+    ];
+
+    pub fn enabled(&self, key: &str) -> bool {
+        match key {
+            "modbus" => self.modbus,
+            "sunspec" => self.sunspec,
+            "s7" => self.s7,
+            "mms" => self.mms,
+            "opc_ua" | "opcua" => self.opc_ua,
+            "iec104" => self.iec104,
+            "dnp3" => self.dnp3,
+            "enip" => self.enip,
+            "bacnet" => self.bacnet,
+            "fins" => self.fins,
+            "fox" => self.fox,
+            "knx" => self.knx,
+            "coap" => self.coap,
+            _ => false,
+        }
+    }
+
+    /// Porty, na których wolno odpytać usługę: z pola albo domyślny.
+    pub fn ports_for(&self, key: &str) -> Vec<u16> {
+        let key = if key == "opcua" { "opc_ua" } else { key };
+        match self.ports.get(key) {
+            Some(ports) if !ports.is_empty() => ports.iter().copied().filter(|p| *p != 0).collect(),
+            _ => Self::default_port(key).into_iter().collect(),
+        }
+    }
+
+    /// Porty wpisane w polach włączonych usług TCP; trzeba je dopisać do skanu TCP.
+    pub fn listed_tcp_ports(&self) -> BTreeSet<u16> {
+        Self::TCP_KEYS
+            .iter()
+            .filter(|key| self.enabled(key))
+            .filter_map(|key| self.ports.get(key))
+            .flatten()
+            .copied()
+            .filter(|p| *p != 0)
+            .collect()
+    }
+
     pub fn allows(&self, key: &str, port: u16) -> bool {
         let key = if key == "opcua" { "opc_ua" } else { key };
         let Some(default) = Self::default_port(key) else {
