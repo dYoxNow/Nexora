@@ -41,7 +41,7 @@ pub const OT_PORTS: &[(u16, u16)] = &[
     (48010, 48010),
 ];
 
-const OT_ORDER: &[&str] = &[
+pub const OT_ORDER: &[&str] = &[
     "opcua", "modbus", "enip", "iec104", "dnp3", "s7", "fox", "sunspec", "mms",
 ];
 
@@ -211,6 +211,43 @@ pub fn identify(
         return None;
     }
     Some(result.unwrap_or_else(|| unknown(&s.last, port, ot)))
+}
+
+/// Ręczne sprawdzenie: dokładnie jedno zapytanie wybranego protokołu OT na porcie,
+/// bez banera, TLS i HTTP. `None` oznacza brak rozpoznania.
+pub fn check(
+    api: &dyn NetApi,
+    slot: &Slot<'_>,
+    source: IpAddr,
+    target: SocketAddr,
+    probe: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Option<Identified> {
+    let probe = if probe == "opc_ua" { "opcua" } else { probe };
+    let query = probes::tcp(probe).filter(|_| OT_ORDER.contains(&probe))?;
+    let port = target.port();
+    let t = Target {
+        ip: target.ip(),
+        port,
+        source,
+    };
+    let mut s = Session {
+        api,
+        slot,
+        source,
+        target,
+        cancelled,
+        conn: None,
+        deadline: Instant::now() + PORT_BUDGET,
+        last: Vec::new(),
+        closed: false,
+    };
+    let hit = query(&mut s, &t).map(|found| {
+        let entry = CATALOG.named(found.probe, port);
+        Identified::from(found, entry, port)
+    });
+    s.close();
+    hit
 }
 
 fn run(s: &mut Session<'_>, t: &Target, ot: &OtOptions) -> Option<Identified> {

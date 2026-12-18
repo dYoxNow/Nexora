@@ -435,6 +435,67 @@ impl Store {
         Ok(())
     }
 
+    /// Zastępuje wiersze usług TCP hosta w istniejącym przeglądzie i dopisuje obserwacje
+    /// (np. po ręcznym sprawdzeniu usług OT). Schemat pliku bez zmian.
+    pub fn update_services(
+        &mut self,
+        scan: Uuid,
+        host: Uuid,
+        services: &[Service],
+        observations: &[Observation],
+    ) -> Result<()> {
+        self.ensure_writable()?;
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let id = scan.to_string();
+        let host_text = host.to_string();
+        for s in services {
+            ensure!(s.host_id == host, "Usługa innego hosta.");
+            tx.execute(
+                "DELETE FROM service WHERE scan_id=?1 AND host_id=?2 AND proto=?3 AND port=?4",
+                params![id, host_text, s.proto, s.port],
+            )?;
+        }
+        insert(
+            &tx,
+            "service(scan_id,host_id,proto,port,state,name,banner,at)",
+            "",
+            services,
+            |s| {
+                Ok([
+                    id.clone().into(),
+                    s.host_id.to_string().into(),
+                    s.proto.clone().into(),
+                    s.port.into(),
+                    tag(s.state)?,
+                    s.name.clone().into(),
+                    s.banner.clone().into(),
+                    s.at.into(),
+                ])
+            },
+        )?;
+        insert(
+            &tx,
+            "observation(scan_id,host_id,source,key,value,at)",
+            "",
+            observations,
+            |o| {
+                ensure!(o.host_id == host, "Obserwacja innego hosta.");
+                Ok([
+                    id.clone().into(),
+                    o.host_id.to_string().into(),
+                    tag(o.source)?,
+                    tag(o.key)?,
+                    o.value.clone().into(),
+                    o.at.into(),
+                ])
+            },
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     fn ensure_writable(&self) -> Result<()> {
         ensure!(
             !self.read_only,

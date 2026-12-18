@@ -2,7 +2,7 @@ use super::api::UdpReply;
 use super::api::{Mac, NetApi};
 use super::catalog::CATALOG;
 use super::egress::{self, Station};
-use super::events::{CHANNEL, Phase, ScanEvent, Stage, Warning};
+use super::events::{CHANNEL, CheckResult, Phase, ScanEvent, Stage, Warning};
 use super::plan::{Ipv6Evidence, Profile, ScanPlan, card_prefixes, source_prefix};
 use super::plan::{OtOptions, Snmp};
 use super::probes::udp::{
@@ -135,11 +135,7 @@ pub fn start(
         luid: card.luid,
         v6_scope: card.v6_index,
         source4: source_prefix(card).map(|p| p.addr()),
-        sources6: card
-            .ips
-            .iter()
-            .filter_map(|s| s.split(['/', '%']).next()?.parse::<Ipv6Addr>().ok())
-            .collect(),
+        sources6: card_sources6(card),
         gateway: card
             .gateways
             .iter()
@@ -188,6 +184,178 @@ fn with_listed_ot_ports(ports: &mut Vec<u16>, plan: &ScanPlan) -> usize {
     ports.sort_unstable();
     ports.dedup();
     ports.len() - before
+}
+
+fn endpoint(
+    source4: Option<Ipv4Addr>,
+    sources6: &[Ipv6Addr],
+    v6_scope: u32,
+    ip: IpAddr,
+) -> Option<(IpAddr, SocketAddr)> {
+    match ip {
+        IpAddr::V4(_) => Some((IpAddr::V4(source4?), SocketAddr::new(ip, 0))),
+        IpAddr::V6(v6) => {
+            let link_local = v6.is_unicast_link_local();
+            let src = *sources6
+                .iter()
+                .find(|s| s.is_unicast_link_local() == link_local)?;
+            let scope = if link_local { v6_scope } else { 0 };
+            Some((
+                IpAddr::V6(src),
+                SocketAddr::V6(SocketAddrV6::new(v6, 0, 0, scope)),
+            ))
+        }
+    }
+}
+
+fn card_sources6(card: &Adapter) -> Vec<Ipv6Addr> {
+    card.ips
+        .iter()
+        .filter_map(|s| s.split(['/', '%']).next()?.parse::<Ipv6Addr>().ok())
+        .collect()
+}
+
+/// Ręczne sprawdzenie usług OT na wybranych portach jednego hosta.
+#[derive(Clone, Debug)]
+pub struct TargetedProbe {
+    pub ip: IpAddr,
+    pub ports: Vec<u16>,
+    /// Klucze jak w `OtOptions` (np. `opc_ua`, `modbus`); tylko protokoły TCP.
+    pub protocols: Vec<&'static str>,
+}
+
+/// Sprawdza wybrane porty jednego hosta wybranymi protokołami OT. Bez wykrywania hostów
+/// i skanu portów: dla każdego portu najpierw jedna próba połączenia, potem po jednym
+/// zapytaniu każdego protokołu, aż do pierwszego rozpoznania. Limity zawsze jak w profilu OT.
+pub fn probe_ports(
+    api: Arc<dyn NetApi>,
+    plan: TargetedProbe,
+    card: &Adapter,
+) -> Result<ScanHandle> {
+    anyhow::ensure!(
+        !plan.ports.is_empty() && !plan.ports.contains(&0),
+        "Wybierz co najmniej jeden port."
+    );
+    let mut protocols: Vec<&'static str> = service::OT_ORDER
+        .iter()
+        .copied()
+        .filter(|p| {
+            let key = if *p == "opcua" { "opc_ua" } else { p };
+            plan.protocols.contains(&key) || plan.protocols.contains(p)
+        })
+        .collect();
+    protocols.dedup();
+    anyhow::ensure!(!protocols.is_empty(), "Wybierz co najmniej jeden protokół.");
+    let (src, base) = endpoint(
+        source_prefix(card).map(|p| p.addr()),
+        &card_sources6(card),
+        card.v6_index,
+        plan.ip,
+    )
+    .context("Brak adresu źródłowego dla tego hosta na wybranej karcie.")?;
+    let mut ports = plan.ports.clone();
+    ports.sort_unstable();
+    ports.dedup();
+    let (tx, events) = bounded(CHANNEL);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let packets = Arc::new(AtomicU64::new(0));
+    let flag = cancel.clone();
+    let counter = packets.clone();
+    let thread = thread::Builder::new()
+        .name("nexora-ot-check".into())
+        .spawn(move || {
+            let emit = |event: ScanEvent| {
+                while let Err(SendTimeoutError::Timeout(_)) = tx.send_timeout(event.clone(), STEP) {
+                    if flag.load(Ordering::Acquire) {
+                        return;
+                    }
+                }
+            };
+            emit(ScanEvent::Started {
+                targets: 1,
+                skipped: 0,
+                ports: ports.clone(),
+                ot_ports: 0,
+                at: now(),
+            });
+            let cancelled = || flag.load(Ordering::Acquire);
+            let limits =
+                SafetyLimits::new(Profile::OtSafe, flag.clone()).with_counter(counter.clone());
+            if let Some(slot) = limits.try_acquire(host_key(plan.ip)) {
+                for (done, &port) in ports.iter().enumerate() {
+                    if cancelled() {
+                        break;
+                    }
+                    let mut target = base;
+                    target.set_port(port);
+                    let state = match tcp::probe(&*api, &slot, src, target, &cancelled) {
+                        Some(Ok(state)) => state,
+                        Some(Err(_)) => PortState::Filtered,
+                        None => break,
+                    };
+                    emit(ScanEvent::Port {
+                        target,
+                        state,
+                        at: now(),
+                    });
+                    let mut found = false;
+                    for &probe in &protocols {
+                        if cancelled() {
+                            break;
+                        }
+                        let result = if state != PortState::Open {
+                            CheckResult::PortClosed
+                        } else if found {
+                            CheckResult::Skipped
+                        } else {
+                            match service::check(&*api, &slot, src, target, probe, &cancelled) {
+                                Some(id) => {
+                                    found = true;
+                                    let name = id.name.clone();
+                                    emit(ScanEvent::Service {
+                                        target,
+                                        proto: "tcp",
+                                        probe: id.probe,
+                                        state: PortState::Open,
+                                        source: Source::OtCheck,
+                                        name: id.name,
+                                        detail: id.detail,
+                                        fields: id.fields,
+                                        at: now(),
+                                    });
+                                    CheckResult::Found(name)
+                                }
+                                None => CheckResult::NoAnswer,
+                            }
+                        };
+                        emit(ScanEvent::OtChecked {
+                            target,
+                            probe,
+                            result,
+                        });
+                    }
+                    emit(ScanEvent::Progress {
+                        phase: Phase::Services,
+                        done: done + 1,
+                        total: ports.len(),
+                    });
+                }
+            }
+            let status = if cancelled() {
+                ScanStatus::Stopped
+            } else {
+                ScanStatus::Complete
+            };
+            emit(ScanEvent::Finished { status, at: now() });
+            status
+        })
+        .context("Nie można uruchomić sprawdzania usług OT.")?;
+    Ok(ScanHandle {
+        events,
+        packets,
+        cancel,
+        thread: Some(thread),
+    })
 }
 
 fn host_key(ip: IpAddr) -> Uuid {
@@ -413,21 +581,7 @@ impl Ctx {
     }
 
     fn source_for(&self, ip: IpAddr) -> Option<(IpAddr, SocketAddr)> {
-        match ip {
-            IpAddr::V4(_) => Some((IpAddr::V4(self.source4?), SocketAddr::new(ip, 0))),
-            IpAddr::V6(v6) => {
-                let link_local = v6.is_unicast_link_local();
-                let src = *self
-                    .sources6
-                    .iter()
-                    .find(|s| s.is_unicast_link_local() == link_local)?;
-                let scope = if link_local { self.v6_scope } else { 0 };
-                Some((
-                    IpAddr::V6(src),
-                    SocketAddr::V6(SocketAddrV6::new(v6, 0, 0, scope)),
-                ))
-            }
-        }
+        endpoint(self.source4, &self.sources6, self.v6_scope, ip)
     }
 
     fn ports(&self, limits: &SafetyLimits, hosts: &[IpAddr]) {

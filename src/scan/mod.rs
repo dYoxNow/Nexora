@@ -20,4 +20,4 @@ pub mod tcp;
 pub use events::Recorder;
 #[cfg(test)]
 pub(crate) use fixture::{Fixture, ScanEvent, replay};
-pub use runner::{ScanHandle, start};
+pub use runner::{ScanHandle, TargetedProbe, probe_ports, start};

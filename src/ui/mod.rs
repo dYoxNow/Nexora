@@ -1,5 +1,6 @@
 mod hosts;
 mod map;
+mod ot_check;
 mod prefs;
 mod reviews;
 mod scan;
@@ -104,6 +105,8 @@ struct App {
     full_tcp: Option<std::net::IpAddr>,
     egress: bool,
     live: Option<scan::Live>,
+    ot_dialog: Option<ot_check::Dialog>,
+    ot_run: Option<ot_check::Run>,
     last: Option<scan::Summary>,
     term: scan::Terminal,
     autosave: bool,
@@ -166,6 +169,8 @@ impl Default for App {
             full_tcp: None,
             egress: false,
             live: None,
+            ot_dialog: None,
+            ot_run: None,
             last: None,
             term: scan::Terminal::default(),
             autosave: true,
@@ -194,7 +199,7 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.job.is_some() || self.live.is_some()
+        self.job.is_some() || self.live.is_some() || self.ot_run.is_some()
     }
 
     fn set_mode(&mut self, ctx: &egui::Context, mode: Mode) {
@@ -241,6 +246,9 @@ impl App {
         if let Some(live) = &self.live {
             live.handle.stop();
         }
+        if let Some(run) = &self.ot_run {
+            run.handle.stop();
+        }
     }
 
     /// Górny pasek: edytowalna nazwa obiektu, przycisk Skanuj, postęp i akcje projektu.
@@ -252,7 +260,7 @@ impl App {
             let compact = full < 1060.;
             ui.spacing_mut().item_spacing.x = 12.;
             if self.scan_button(ui).clicked() {
-                if self.live.is_some() {
+                if self.live.is_some() || self.ot_run.is_some() {
                     self.stop_all();
                 } else {
                     self.action(Self::start_scan);
@@ -323,7 +331,7 @@ impl App {
 
     fn scan_button(&mut self, ui: &mut Ui) -> egui::Response {
         let p = self.p;
-        let running = self.live.is_some();
+        let running = self.live.is_some() || self.ot_run.is_some();
         let ready = self.can_scan();
         let enabled = running || ready.is_ok();
         let label = if running { "Zatrzymaj" } else { "Skanuj" };
@@ -679,6 +687,7 @@ impl App {
         let ctx = root.ctx().clone();
         self.action(|s| s.poll(&ctx));
         self.poll_scan(&ctx);
+        self.poll_ot_check(&ctx);
         self.shortcuts(&ctx);
         if self.cards.is_empty() && self.range.is_empty() {
             self.action(Self::load_cards);
@@ -754,6 +763,7 @@ impl App {
                 }
             });
         self.windows(&ctx);
+        self.ot_check_window(&ctx);
     }
 
     fn empty(&mut self, ui: &mut Ui) {

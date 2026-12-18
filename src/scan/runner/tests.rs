@@ -1,5 +1,6 @@
 use super::*;
 use crate::model::Scan;
+use crate::scan::events::CheckResult;
 use crate::scan::events::Recorder;
 use crate::scan::fake::{FakeHost, FakeNet, Kind, Packet};
 use crate::scan::plan::OtOptions;
@@ -858,4 +859,134 @@ fn vpn_tunnels_find_hosts_by_ping_without_arp_or_multicast() {
             "{name}"
         );
     }
+}
+
+fn check(net: FakeNet, ports: &[u16], protocols: &[&'static str]) -> Run {
+    let net = Arc::new(net);
+    let plan = TargetedProbe {
+        ip: ip([192, 0, 2, 10]),
+        ports: ports.to_vec(),
+        protocols: protocols.to_vec(),
+    };
+    let handle = probe_ports(net.clone(), plan, &card()).unwrap();
+    let begun = Instant::now();
+    let mut events = Vec::new();
+    while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(30)) {
+        let last = matches!(event, ScanEvent::Finished { .. });
+        events.push(event);
+        if last {
+            break;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(60), "check hangs");
+    }
+    Run {
+        status: handle.join(),
+        events,
+        net,
+    }
+}
+
+fn checked(events: &[ScanEvent]) -> Vec<(u16, &'static str, CheckResult)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            ScanEvent::OtChecked {
+                target,
+                probe,
+                result,
+            } => Some((target.port(), *probe, result.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn manual_ot_check_queries_only_chosen_ports_and_protocols() {
+    let r = check(site(), &[5000, 10502], &["opc_ua"]);
+    assert_eq!(r.status, ScanStatus::Complete);
+    assert_eq!(
+        checked(&r.events),
+        vec![
+            (5000, "opcua", CheckResult::Found("OPC UA".into())),
+            (10502, "opcua", CheckResult::PortClosed),
+        ]
+    );
+    let service = r
+        .events
+        .iter()
+        .find_map(|e| match e {
+            ScanEvent::Service {
+                target,
+                name,
+                source,
+                ..
+            } => Some((target.port(), name.clone(), *source)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(service, (5000, "OPC UA".into(), Source::OtCheck));
+    let packets = r.net.packets();
+    assert!(packets.iter().all(|p| [5000, 10502].contains(&p.port)));
+    assert!(
+        packets
+            .iter()
+            .filter(|p| p.port == 10502)
+            .all(|p| matches!(p.kind, Kind::Syn | Kind::Rst | Kind::Ack)),
+        "only a connection attempt on a closed port"
+    );
+    let data: Vec<_> = packets.iter().filter(|p| p.kind == Kind::Data).collect();
+    assert!(!data.is_empty());
+    assert!(
+        data.iter()
+            .all(|p| p.port == 5000 && p.payload.starts_with(b"HELF")),
+        "no banner, TLS, HTTP or other protocol"
+    );
+    assert!(packets.iter().all(|p| p.kind != Kind::Udp));
+    assert!(peak(&packets) <= 20);
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
+}
+
+#[test]
+fn manual_ot_check_stops_at_the_first_recognised_protocol() {
+    let mut net = site();
+    let host = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    host.ports.insert(10502, PortState::Open);
+    let r = check(net, &[502, 10502], &["modbus", "opc_ua"]);
+    let results = checked(&r.events);
+    // Kolejność zapytań jak w skanie: najpierw OPC UA, potem Modbus.
+    assert_eq!(
+        results,
+        vec![
+            (502, "opcua", CheckResult::NoAnswer),
+            (502, "modbus", CheckResult::Found("Modbus TCP".into())),
+            (10502, "opcua", CheckResult::NoAnswer),
+            (10502, "modbus", CheckResult::NoAnswer),
+        ]
+    );
+    for p in r.net.packets().iter().filter(|p| p.kind == Kind::Data) {
+        assert!(
+            p.payload.starts_with(b"HELF") || p.payload[6..] == [0xff, 0x2b, 0x0e, 0x01, 0x00],
+            "only OPC UA HEL and Modbus 43/14"
+        );
+    }
+    assert!(peak(&r.net.packets()) <= 20);
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
+}
+
+#[test]
+fn manual_ot_check_rejects_empty_choice() {
+    let net = Arc::new(site());
+    for (ports, protocols) in [
+        (vec![], vec!["modbus"]),
+        (vec![502], vec![]),
+        (vec![502], vec!["http"]),
+    ] {
+        let plan = TargetedProbe {
+            ip: ip([192, 0, 2, 10]),
+            ports,
+            protocols,
+        };
+        assert!(probe_ports(net.clone(), plan, &card()).is_err());
+    }
+    assert!(net.packets().is_empty());
 }

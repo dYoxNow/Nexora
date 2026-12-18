@@ -348,6 +348,17 @@ impl Terminal {
         }
     }
 
+    /// Kończy bieżącą komendę własnym podsumowaniem.
+    pub(super) fn finish_with(&mut self, tone: Tone, summary: String) {
+        if let Some(cmd) = self.active.take()
+            && cmd.results == 0
+            && cmd.errors == 0
+        {
+            self.push(Tone::Quiet, "Brak odpowiedzi.");
+        }
+        self.push(tone, summary);
+    }
+
     pub(super) fn finish_command(&mut self, stopped: bool) {
         if let Some(cmd) = self.parallel.take() {
             if cmd.results == 0 {
@@ -1195,6 +1206,7 @@ impl App {
                     }
                 }
                 ScanEvent::EgressCheck(check) => term.push(Tone::Info, format!("egress {check}")),
+                ScanEvent::OtChecked { .. } => {}
                 ScanEvent::Egress { report, .. } => {
                     let line = format!("{} · {}", report.line(), report.checks.join(" · "));
                     if let Some(cmd) = &mut term.active {
