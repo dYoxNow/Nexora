@@ -305,7 +305,7 @@ impl NetApi for FakeNet {
         let schedule = tcp::connect_schedule(Duration::ZERO);
         let syns: &[Duration] = match state {
             PortState::Open => &schedule[..1],
-            _ => &[schedule[0], schedule[2], schedule[3]],
+            _ => &[schedule[1], schedule[2], schedule[3]],
         };
         self.send(syns, Kind::Syn, ip, target.port());
         thread::sleep(self.latency);

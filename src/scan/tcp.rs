@@ -10,13 +10,24 @@ use std::{
 
 pub const TIMEOUT: Duration = Duration::from_millis(1500);
 
+/// Rezerwacja połączenia TCP. Pierwszy slot jest zapasem na ACK, które system
+/// wysyła tuż po SYN-ACK, więc SYN wychodzi dopiero w drugim slocie
+/// ([`wait_connect`]); kolejne sloty to retransmisje SYN po 500 i 1000 ms.
+/// Dzięki temu SYN i natychmiastowe ACK nigdy nie przekraczają limitu w oknie
+/// 1 s, także zaraz po gęstej serii pingów.
 pub fn connect_schedule(period: Duration) -> [Duration; 4] {
+    let syn = period.min(Duration::from_millis(250));
     [
         Duration::ZERO,
-        period.min(Duration::from_millis(250)),
-        Duration::from_millis(500),
-        Duration::from_millis(1000),
+        syn,
+        syn + Duration::from_millis(500),
+        syn + Duration::from_millis(1000),
     ]
+}
+
+/// Czeka na rezerwację połączenia i na jego slot SYN.
+pub fn wait_connect(slot: &Slot<'_>, period: Duration) -> bool {
+    slot.wait_at(&connect_schedule(period), 1)
 }
 
 pub const CLOSE: [Duration; 1] = [Duration::ZERO];
@@ -53,7 +64,7 @@ pub fn probe(
     cancelled: &dyn Fn() -> bool,
 ) -> Option<io::Result<PortState>> {
     let period = slot.period()?;
-    if !slot.wait(&connect_schedule(period)) {
+    if !wait_connect(slot, period) {
         return None;
     }
     Some(
