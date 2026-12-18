@@ -189,6 +189,24 @@ impl Slot<'_> {
         }
     }
 
+    /// Rezerwuje połączenie TCP z wolnym miejscem przed SYN. Potwierdzenie ACK
+    /// wysyła system od razu po SYN‑ACK, czyli przed kolejnym slotem; pusty slot
+    /// przed SYN sprawia, że SYN i ACK razem mieszczą się w limicie pakietów/s
+    /// także zaraz po serii pingów.
+    pub fn wait_connect(&self, offsets: &[Duration]) -> bool {
+        let Some(period) = self.period() else {
+            return false;
+        };
+        let guarded: Vec<Duration> = std::iter::once(Duration::ZERO)
+            .chain(offsets.iter().map(|o| *o + period))
+            .collect();
+        if !self.wait(&guarded) {
+            return false;
+        }
+        std::thread::sleep(period);
+        !self.owner.cancelled.load(Ordering::Acquire)
+    }
+
     pub fn wait(&self, offsets: &[Duration]) -> bool {
         match self.reserve(offsets) {
             Some(start) => self.settle(start, offsets).is_some(),

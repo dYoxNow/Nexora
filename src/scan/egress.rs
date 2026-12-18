@@ -239,7 +239,7 @@ impl Checks<'_, '_> {
             self.seen.unsure = true;
             return;
         };
-        if (self.cancelled)() || !self.slot.wait(&tcp::connect_schedule(period)) {
+        if (self.cancelled)() || !self.slot.wait_connect(&tcp::connect_schedule(period)) {
             self.seen.unsure = true;
             return;
         }

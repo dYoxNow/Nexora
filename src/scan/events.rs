@@ -162,6 +162,66 @@ impl Recorder {
         host.id
     }
 
+    /// Wiąże adresy IP hostów z MAC z tablic przełącznika: własny MAC
+    /// przełącznika (chassis LLDP), adresy zarządzania sąsiadów LLDP i tablicę
+    /// ARP. Bez tego przez łącze punkt‑punkt (VPN) host z IP i ten sam host
+    /// z tablic przełącznika byłyby dwoma wierszami. Dodaje tylko jeden MAC na
+    /// host i tylko hostom wykrytym w tym skanie.
+    fn bind_switch_tables(&mut self, switch: IpAddr, records: &[crate::domain::Record], at: i64) {
+        use crate::scan::oui;
+        let mut pairs: Vec<(IpAddr, String, Source, String)> = Vec::new();
+        if let Some(device) = records.first().map(|r| r.get("device"))
+            && let Some(mac) = oui::mac(device)
+        {
+            pairs.push((switch, oui::format_mac(mac), Source::Lldp, String::new()));
+        }
+        for r in records.iter().filter(|r| r.section == "lldp") {
+            if let (Ok(ip), Some(mac)) = (r.get("to_ip").parse::<IpAddr>(), oui::mac(r.get("to"))) {
+                pairs.push((
+                    ip,
+                    oui::format_mac(mac),
+                    Source::Lldp,
+                    r.get("to_name").to_owned(),
+                ));
+            }
+        }
+        for r in records.iter().filter(|r| r.section == "arp") {
+            if let (Ok(ip), Some(mac)) = (r.get("ip").parse::<IpAddr>(), oui::mac(r.get("mac")))
+                && ip != switch
+            {
+                pairs.push((ip, oui::format_mac(mac), Source::Table, String::new()));
+            }
+        }
+        for (ip, mac, source, name) in pairs {
+            let Some(host_id) = self.hosts.get(&ip).map(|h| h.id) else {
+                continue;
+            };
+            let has_mac = self
+                .scan
+                .observations
+                .iter()
+                .any(|o| o.host_id == host_id && o.key == ObservationKey::Mac);
+            if !has_mac {
+                self.scan.observations.push(Observation {
+                    host_id,
+                    source,
+                    key: ObservationKey::Mac,
+                    value: mac,
+                    at,
+                });
+            }
+            if !name.trim().is_empty() {
+                self.scan.observations.push(Observation {
+                    host_id,
+                    source,
+                    key: ObservationKey::Name,
+                    value: name.trim().to_owned(),
+                    at,
+                });
+            }
+        }
+    }
+
     pub fn push(&mut self, event: &ScanEvent) {
         match event {
             ScanEvent::Started { at, .. } => self.scan.started = *at,
@@ -288,6 +348,7 @@ impl Recorder {
             }
             ScanEvent::Switch { ip, records, at } => {
                 self.host(*ip, *at);
+                self.bind_switch_tables(*ip, records, *at);
                 for r in records {
                     self.switches.records.insert(r.id, r.clone());
                 }
