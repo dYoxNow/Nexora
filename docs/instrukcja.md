@@ -1,4 +1,4 @@
-# Nexora Scan 2.2.0 · instrukcja
+# Nexora Scan 2.2.1 · instrukcja
 
 ## 1. Projekt
 
