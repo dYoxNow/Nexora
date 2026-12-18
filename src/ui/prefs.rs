@@ -26,6 +26,7 @@ impl App {
             "mode": mode,
             "operator": self.operator,
             "wide": self.wide,
+            "verbose": self.term.verbose,
             "columns": self.table_state.widths,
             "last_dir": self.last_dir.as_ref().map(|d| d.to_string_lossy().into_owned()),
             "card": self.cards.get(self.card).map(|c| c.guid.clone()).or_else(|| self.preferred_card.clone()),
@@ -52,6 +53,7 @@ impl App {
             self.operator = o.to_owned();
         }
         self.wide = v["wide"].as_bool().unwrap_or(true);
+        self.term.verbose = v["verbose"].as_bool().unwrap_or(false);
         self.last_dir = v["last_dir"]
             .as_str()
             .map(PathBuf::from)

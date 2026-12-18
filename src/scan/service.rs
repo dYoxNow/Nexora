@@ -317,7 +317,13 @@ fn run(
         if !banner.is_empty() {
             let (entry, version) = CATALOG.matching("banner", port, &banner)?;
             let detail = if version.is_empty() {
-                probes::text(&banner[..banner.len().min(120)])
+                // Pierwszy niepusty wiersz banera (FTP i inne wysyłają kilka).
+                let clean = probes::strip_terminal(&banner);
+                let line = clean
+                    .split(|b| *b == b'\n')
+                    .find(|l| !probes::text(l).is_empty())
+                    .unwrap_or(&clean);
+                probes::text(&line[..line.len().min(120)])
             } else {
                 format!("{} {version}", entry.service)
             };
