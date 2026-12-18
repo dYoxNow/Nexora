@@ -66,9 +66,9 @@ Kliknij wiersz, aby rozwinąć kartę hosta. Możesz otworzyć kilka kart naraz.
 
 W **Historii** zobaczysz porównanie wybranych przeglądów oraz zdarzenia od najnowszego. Kolejne przeglądy bez zmian mają jeden wspólny wpis. Rozwiń **Skąd to wiemy**, aby sprawdzić źródła danych.
 
-Otwórz **Filtry**, aby połączyć tekst, zmianę, otwarte porty, usługę, producenta, stan pól, podsieć, MAC i obecność w przeglądzie. Host musi spełniać wszystkie wybrane warunki. Przy portach wybierz **Dowolny z** lub **Wszystkie z**. Kliknij ✕ przy warunku, aby usunąć tylko ten warunek, albo **Wyczyść**, aby usunąć wszystkie.
+Otwórz **Filtry**, aby połączyć tekst, zmianę, otwarte porty, wykluczone porty, usługę, nieustalone usługi, producenta, rodzaj urządzenia, stan pól, podsieć, MAC i obecność w przeglądzie. Host musi spełniać wszystkie wybrane warunki. Przy portach wybierz **Dowolny z listy** lub **Wszystkie**. Pole **Bez portów** ukrywa hosty z którymkolwiek z podanych portów otwartym, np. 502 bez 23 to sterowniki Modbus bez Telnetu. **Nieustalone** pokazuje hosty z otwartym portem bez rozpoznanej usługi, czyli kandydatów do ręcznego sprawdzenia OT. Kliknij ✕ przy warunku, aby usunąć tylko ten warunek, albo **Wyczyść**, aby usunąć wszystkie.
 
-Wybierz **Zapisz filtr…** i nadaj nazwę. Kliknij zakładkę, aby zastosować filtr. Liczba w nawiasie pokazuje liczbę pasujących hostów. Prawy przycisk myszy na własnej zakładce pozwala ją przemianować, nadpisać lub usunąć. Wbudowane zakładki są dostępne w każdym projekcie.
+Wybierz **Zapisz filtr…** i nadaj nazwę. Kliknij zakładkę, aby zastosować filtr. Liczba w nawiasie pokazuje liczbę pasujących hostów. Prawy przycisk myszy na własnej zakładce pozwala ją przemianować, nadpisać lub usunąć. Wbudowane zakładki są dostępne w każdym projekcie: Zmiany, Bez firmware, Zdalny dostęp, Sterowniki OT, Nieustalone usługi, Bez szyfrowania (21, 23, 80, 8080), Bez nazwy i MAC losowy.
 
 Ctrl+E zapisuje tylko widoczne hosty w pojedynczym pliku CSV z nazwą filtra.
 
