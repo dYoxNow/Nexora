@@ -4,7 +4,7 @@ use crate::{
     correlate::correlate,
     scan::{Fixture, ScanEvent, replay},
 };
-use crate::{diff::diff, sources::offline, store::LegacyProject};
+use crate::{diff::diff, store::LegacyProject};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
@@ -243,6 +243,12 @@ impl App {
             .unwrap_or_default();
         self.filters.restore(&filters);
         self.reset_board();
+        let terminal = self
+            .project
+            .db
+            .as_ref()
+            .and_then(|db| db.meta("ui.terminal").ok().flatten());
+        self.term.restore(terminal.as_deref());
         self.table_state.collapse();
         self.view = View::L3;
         self.pending = None;
@@ -476,37 +482,6 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn import(&mut self) -> Result<()> {
-        ensure!(
-            self.job.is_none() && self.pending.is_none(),
-            "Najpierw zakończ poprzedni import."
-        );
-        ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
-        let Some(path) = self.ask_open(
-            "Tabele i zapisy ruchu",
-            &["csv", "xlsx", "pcap", "pcapng", "cap"],
-        ) else {
-            return Ok(());
-        };
-        let (send, recv) = crossbeam_channel::bounded(1);
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        let section = self.section;
-        let command = format!(
-            "nexora-scan import \"{}\"",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        );
-        std::thread::Builder::new()
-            .name("Import offline".into())
-            .spawn(move || {
-                let _ = send.send(offline::file(&path, section, &flag));
-            })?;
-        self.term.command(command);
-        self.job = Some((stop, recv));
-        self.message = "Odczyt pliku…".into();
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(super) fn show_sample(&mut self) -> Result<()> {
         self.replace(Project::sample()?);
@@ -594,6 +569,7 @@ impl App {
         for (key, json) in self.board.entries()? {
             db.set_meta(&key, &json)?;
         }
+        db.set_meta("ui.terminal", &self.term.json())?;
         let page = self.page;
         let expanded = std::mem::take(&mut self.table_state.expanded);
         self.replace(Project::read(db, path)?);
@@ -613,6 +589,7 @@ impl App {
         }
         let dirty = std::mem::take(&mut self.dirty);
         let settings = self.settings_json();
+        let terminal = dirty.terminal.then(|| self.term.json());
         let db = self.project.db.as_mut().context("Brak projektu.")?;
         if dirty.site {
             let site = self.project.site.trim();
@@ -622,6 +599,9 @@ impl App {
         }
         if dirty.settings {
             db.set_meta("ui.scan", &settings)?;
+        }
+        if let Some(json) = terminal {
+            db.set_meta("ui.terminal", &json)?;
         }
         if dirty.host {
             self.save_host_edits()?;

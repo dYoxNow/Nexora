@@ -169,7 +169,7 @@ impl Preset {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Tone {
     Prompt,
     Info,
@@ -179,6 +179,7 @@ pub(super) enum Tone {
     Warn,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Line {
     time: String,
     tone: Tone,
@@ -195,6 +196,9 @@ pub(super) struct Terminal {
     pub prompt: String,
     /// Pokazuj także wiersze szczegółowe.
     pub verbose: bool,
+    /// Licznik zmian dziennika i jego wartość przy ostatnim zapisie w projekcie.
+    pub changes: u64,
+    pub saved: u64,
 }
 
 impl Default for Terminal {
@@ -205,6 +209,8 @@ impl Default for Terminal {
             lines: VecDeque::new(),
             prompt: "nexora-scan".into(),
             verbose: false,
+            changes: 0,
+            saved: 0,
         };
         t.push(
             Tone::Info,
@@ -307,6 +313,7 @@ impl Terminal {
         if self.lines.len() >= TERMINAL_LINES {
             self.lines.pop_front();
         }
+        self.changes += 1;
         self.lines.push_back(Line {
             time: clock(),
             tone,
@@ -377,6 +384,7 @@ impl Terminal {
         if index == 0 && self.lines.len() == TERMINAL_LINES {
             return;
         }
+        self.changes += 1;
         self.lines.insert(
             index,
             Line {
@@ -448,6 +456,30 @@ impl Terminal {
             Stage::Switches(n) => self.begin(&format!("snmp-walk bridge --switches {n}")),
             Stage::Egress => self.begin("egress-test"),
         }
+    }
+
+    /// Dziennik do zapisu w pliku projektu (tabela meta, klucz `ui.terminal`).
+    pub(super) fn json(&self) -> String {
+        serde_json::to_string(&self.lines).unwrap_or_default()
+    }
+
+    /// Przywraca dziennik zapisany w projekcie; bez zapisu zaczyna od nowa.
+    pub(super) fn restore(&mut self, json: Option<&str>) {
+        let lines = json.and_then(|j| serde_json::from_str::<VecDeque<Line>>(j).ok());
+        let fresh = Self::default();
+        self.active = None;
+        self.parallel = None;
+        self.lines = match lines {
+            Some(mut lines) => {
+                while lines.len() > TERMINAL_LINES {
+                    lines.pop_front();
+                }
+                lines
+            }
+            None => fresh.lines,
+        };
+        self.changes += 1;
+        self.saved = self.changes;
     }
 
     fn text(&self) -> String {
@@ -750,13 +782,7 @@ impl App {
         match preset {
             Preset::Ot => self.profile = Profile::OtSafe,
             Preset::It => self.profile = Profile::ItStandard,
-            Preset::Custom => {
-                self.profile = if self.listen {
-                    Profile::PassiveOnly
-                } else {
-                    Profile::Custom(self.custom)
-                }
-            }
+            Preset::Custom => self.profile = Profile::Custom(self.custom),
         }
     }
 
@@ -775,7 +801,6 @@ impl App {
             "preset": self.preset.key(),
             "tempo": tempo,
             "custom": [self.custom.per_second as usize,self.custom.hosts,self.custom.per_host],
-            "listen": self.listen,
             "ports": self.ports,
             "ot_ports": self.ot_ports.iter().filter(|(_,v)| !v.is_empty()).collect::<BTreeMap<_,_>>(),
             "assume_up": self.assume_up,
@@ -804,7 +829,6 @@ impl App {
         }
         self.profile = match v["tempo"].as_str() {
             Some("it") => Profile::ItStandard,
-            Some("passive") => Profile::PassiveOnly,
             _ => Profile::OtSafe,
         };
         self.preset = match v["preset"].as_str() {
@@ -817,9 +841,6 @@ impl App {
         } else {
             Profile::OtSafe
         };
-        self.listen = v["listen"]
-            .as_bool()
-            .unwrap_or(self.profile == Profile::PassiveOnly);
         self.custom = serde_json::from_value::<(u32, usize, usize)>(v["custom"].clone())
             .map(|(per_second, hosts, per_host)| crate::scan::rate::Limits {
                 per_second,
@@ -1429,8 +1450,6 @@ impl App {
                     .show(ui, |ui| {
                         let w = ui.available_width();
                         self.settings_card(ui, w);
-                        ui.add_space(12.);
-                        self.import_card(ui, w);
                     });
             });
             ui.allocate_rect(area, egui::Sense::hover());
@@ -1446,8 +1465,6 @@ impl App {
                     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                         self.terminal(ui, rect);
                     });
-                    ui.add_space(12.);
-                    self.import_card(ui, w);
                 });
         }
         if self.settings_json() != before {
@@ -1568,6 +1585,9 @@ impl App {
         );
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(body));
         inner.spacing_mut().item_spacing = vec2(0., 0.);
+        // Zanikanie krawędzi przewijania bierze kolor tła okna, a terminal jest zawsze
+        // ciemny: w jasnym motywie dawało to jasny gradient u góry terminala.
+        inner.spacing_mut().scroll.fade.strength = 0.;
         let row = 19.;
         let font = FontId::monospace(12.5);
         let running = self.live.is_some();
@@ -1672,6 +1692,7 @@ impl App {
             });
         if clear {
             self.term.lines.clear();
+            self.term.changes += 1;
         }
     }
 
@@ -1993,7 +2014,7 @@ impl App {
         };
         if custom {
             self.set_preset(Preset::Custom);
-            if ports == 0 && !self.listen {
+            if ports == 0 {
                 ui.colored_label(p.bad, "Wybierz od 1 do 4096 portów TCP.");
             }
         }
@@ -2008,15 +2029,6 @@ impl App {
         );
         ui.add(egui::Label::new(Text::new(&label).size(11.).color(p.muted)).truncate())
             .on_hover_text(label);
-        if custom {
-            theme::switch_row(
-                &p,
-                ui,
-                &mut self.listen,
-                "Tylko nasłuch (bez wysyłania pakietów)",
-            );
-            self.set_preset(Preset::Custom);
-        }
     }
 
     fn ot_probes(&mut self, ui: &mut Ui, inner: f32, active: bool) {
@@ -2116,48 +2128,6 @@ impl App {
             tcp::default_ports(self.profile).len()
         } as u64;
         (arp + hosts * ports * 4) / u64::from(limits.per_second) / 60 + 1
-    }
-
-    fn import_card(&mut self, ui: &mut Ui, width: f32) {
-        let p = self.p;
-        card(&p).show(ui, |ui| {
-            let inner = width - 38.;
-            ui.set_width(inner);
-            theme::heading(&p, ui, "Import z pliku");
-            ui.label(
-                Text::new("Tabele ARP/LLDP/FDB/DHCP z przełączników (CSV, XLSX) albo zapis ruchu (PCAP, PCAPNG). Każdy plik tworzy osobny przegląd.")
-                    .size(12.5)
-                    .color(p.muted),
-            );
-            ui.add_space(6.);
-            ui.horizontal(|ui| {
-                ui.label(Text::new("Tabela bez oznaczeń to").size(13.).color(p.muted));
-                egui::ComboBox::from_id_salt("section")
-                    .width(90.)
-                    .selected_text(self.section)
-                    .show_ui(ui, |ui| {
-                        for name in crate::sources::offline::SECTIONS {
-                            ui.selectable_value(&mut self.section, name, name);
-                        }
-                    });
-                ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                    if self.job.is_some() {
-                        if ui.add(ghost(&p, "Anuluj")).clicked() {
-                            self.stop_all();
-                        }
-                        ui.spinner();
-                    } else if ui
-                        .add_enabled(
-                            !self.busy() && !self.project.locked() && self.pending.is_none(),
-                            ghost(&p, "Wybierz plik…"),
-                        )
-                        .clicked()
-                    {
-                        self.action(Self::import);
-                    }
-                });
-            });
-        });
     }
 }
 

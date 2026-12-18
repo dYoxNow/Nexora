@@ -50,11 +50,12 @@ struct Dirty {
     host: bool,
     settings: bool,
     map: bool,
+    terminal: bool,
 }
 
 impl Dirty {
     fn any(self) -> bool {
-        self.site || self.host || self.settings || self.map
+        self.site || self.host || self.settings || self.map || self.terminal
     }
 }
 
@@ -64,7 +65,6 @@ struct App {
     project: Project,
     message: String,
     operator: String,
-    section: &'static str,
     legacy: Option<PathBuf>,
     job: Option<Job>,
     pending: Option<Review>,
@@ -95,7 +95,6 @@ struct App {
     preset: scan::Preset,
     profile: Profile,
     custom: crate::scan::rate::Limits,
-    listen: bool,
     ot: OtOptions,
     ot_ports: BTreeMap<String, String>,
     assume_up: bool,
@@ -130,7 +129,6 @@ impl Default for App {
             project: Project::default(),
             message: String::new(),
             operator: String::new(),
-            section: "arp",
             legacy: None,
             job: None,
             pending: None,
@@ -160,7 +158,6 @@ impl Default for App {
             preset: scan::Preset::Ot,
             profile: Profile::OtSafe,
             custom: Profile::OtSafe.limits(),
-            listen: false,
             ot: OtOptions::default(),
             ot_ports: BTreeMap::new(),
             assume_up: false,
@@ -694,6 +691,10 @@ impl App {
         if !self.cards_loaded && self.cards.is_empty() && self.range.is_empty() {
             self.cards_loaded = true;
             self.action(Self::load_cards);
+        }
+        if self.term.changes != self.term.saved {
+            self.term.saved = self.term.changes;
+            self.touch(|d| d.terminal = true);
         }
         self.autosave_tick(&ctx);
         self.save_prefs();

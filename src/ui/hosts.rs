@@ -255,77 +255,6 @@ struct SavedFilter {
     conditions: Conditions,
 }
 
-/// Liczba wbudowanych filtrów (zapisane przez użytkownika są po nich).
-const BUILTINS: usize = 8;
-
-fn builtins() -> [SavedFilter; BUILTINS] {
-    let mut empty = [None; 6];
-    empty[2] = Some(true);
-    [
-        (
-            "Zmiany",
-            Conditions {
-                changes: [true, true, true, true, false],
-                ..Default::default()
-            },
-        ),
-        (
-            "Bez firmware",
-            Conditions {
-                empty,
-                ..Default::default()
-            },
-        ),
-        (
-            "Zdalny dostęp",
-            Conditions {
-                ports: "22, 23, 3389, 5900".into(),
-                ..Default::default()
-            },
-        ),
-        (
-            "Sterowniki OT",
-            Conditions {
-                ot: true,
-                ..Default::default()
-            },
-        ),
-        (
-            "Nieustalone usługi",
-            Conditions {
-                unknown: Some(true),
-                ..Default::default()
-            },
-        ),
-        (
-            "Bez szyfrowania",
-            Conditions {
-                ports: "21, 23, 80, 8080".into(),
-                ..Default::default()
-            },
-        ),
-        (
-            "Bez nazwy",
-            Conditions {
-                empty: [Some(true), None, None, None, None, None],
-                current: Some(true),
-                ..Default::default()
-            },
-        ),
-        (
-            "MAC losowy",
-            Conditions {
-                random: Some(true),
-                ..Default::default()
-            },
-        ),
-    ]
-    .map(|(name, conditions)| SavedFilter {
-        name: name.into(),
-        conditions,
-    })
-}
-
 #[derive(Default)]
 pub(super) struct Filters {
     active: Conditions,
@@ -612,14 +541,51 @@ pub(super) fn source_label(s: crate::model::Source) -> &'static str {
 }
 
 const COLUMNS: [(&str, usize, f32); 7] = [
-    ("Zmiana", 0, 145.),
     ("IP", 1, 132.),
     ("MAC", 2, 151.),
-    ("Nazwa", 5, 130.),
-    ("Producent", 3, 122.),
-    ("Model", 7, 122.),
+    ("Nazwa", 5, 150.),
+    ("Producent", 3, 130.),
+    ("Model", 7, 130.),
+    ("Zmiana", 0, 140.),
     ("Widziany", 8, 107.),
 ];
+
+/// Najmniejsza szerokość kolumny listy hostów.
+pub(super) const MIN_COLUMN: f32 = 72.;
+
+/// Szerokości kolumn dopasowane do szerokości tabeli: proporcje z ustawień,
+/// suma równa `avail`, żadna kolumna węższa niż [`MIN_COLUMN`]. Gdy okno jest
+/// węższe niż suma minimów, tabela przewija się w poziomie.
+pub(super) fn fit_columns(widths: [f32; 7], avail: f32) -> [f32; 7] {
+    let wanted = widths.map(|w| w.max(MIN_COLUMN));
+    if avail <= MIN_COLUMN * 7. {
+        return [MIN_COLUMN; 7];
+    }
+    let mut out = wanted;
+    let mut fixed = [false; 7];
+    loop {
+        let free = avail - MIN_COLUMN * fixed.iter().filter(|f| **f).count() as f32;
+        let flexible = (0..7)
+            .filter(|i| !fixed[*i])
+            .map(|i| wanted[i])
+            .sum::<f32>();
+        let mut again = false;
+        for i in 0..7 {
+            if fixed[i] {
+                continue;
+            }
+            out[i] = wanted[i] * free / flexible;
+            if out[i] < MIN_COLUMN {
+                out[i] = MIN_COLUMN;
+                fixed[i] = true;
+                again = true;
+            }
+        }
+        if !again {
+            return out;
+        }
+    }
+}
 
 pub(super) struct TableState {
     pub widths: [f32; 7],
@@ -635,7 +601,7 @@ impl Default for TableState {
             widths: COLUMNS.map(|c| c.2),
             expanded: BTreeMap::new(),
             focus: None,
-            order: 1,
+            order: 0,
             descending: false,
             rendered: 0,
         }
@@ -669,7 +635,7 @@ impl TableState {
         ui.painter().rect_filled(rect, 6., p.raised);
         let mut x = rect.left();
         let mut changed = false;
-        for (i, (title, _, default)) in COLUMNS.iter().enumerate() {
+        for (i, (title, _, _)) in COLUMNS.iter().enumerate() {
             let area = egui::Rect::from_min_size(
                 egui::pos2(x, rect.top()),
                 vec2(widths[i], rect.height()),
@@ -701,6 +667,9 @@ impl TableState {
                 bold(13.),
                 if self.order == i { p.accent2 } else { p.text },
             );
+            if i + 1 == COLUMNS.len() {
+                continue;
+            }
             let handle =
                 egui::Rect::from_center_size(area.right_center() - vec2(2., 0.), vec2(8., 34.));
             let grip = ui
@@ -711,7 +680,7 @@ impl TableState {
                 )
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
                 .on_hover_text(
-                    "Przeciągnij krawędź lub kliknij dwukrotnie, aby przywrócić szerokość.",
+                    "Przeciągnij krawędź lub kliknij dwukrotnie, aby przywrócić szerokości.",
                 );
             ui.painter().vline(
                 handle.center().x,
@@ -719,9 +688,16 @@ impl TableState {
                 Stroke::new(1.5, if grip.hovered() { p.accent } else { p.border }),
             );
             if grip.double_clicked() {
-                self.widths[i] = *default;
+                self.widths = COLUMNS.map(|c| c.2);
             } else if grip.dragged() {
-                self.widths[i] = (widths[i] + grip.drag_delta().x).clamp(60., 4096.);
+                // Kolumna rośnie kosztem sąsiedniej, więc tabela nie wychodzi poza okno.
+                let d = grip
+                    .drag_delta()
+                    .x
+                    .clamp(MIN_COLUMN - widths[i], widths[i + 1] - MIN_COLUMN);
+                self.widths = widths;
+                self.widths[i] += d;
+                self.widths[i + 1] -= d;
             }
         }
         changed
@@ -1065,8 +1041,11 @@ impl App {
         let f = &mut self.filters;
         let mut delete = None;
         let mut changed = false;
+        if f.saved.is_empty() && f.naming.is_none() {
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
-            for (i, item) in builtins().iter().chain(f.saved.iter()).enumerate() {
+            for (index, item) in f.saved.iter().enumerate() {
                 let count = item
                     .conditions
                     .predicate()
@@ -1093,8 +1072,7 @@ impl App {
                         item.name.clone()
                     };
                 }
-                if i >= BUILTINS && !locked {
-                    let index = i - BUILTINS;
+                if !locked {
                     response.context_menu(|ui| {
                         if ui.button("Zmień nazwę").clicked() {
                             f.naming = Some((Some(index), item.name.clone()));
@@ -1142,11 +1120,11 @@ impl App {
                 });
                 ui.add(filter_text(&mut name, "Nazwa filtra").char_limit(48));
                 let key = name.trim().to_lowercase();
-                let duplicate = builtins().iter().any(|v| v.name.to_lowercase() == key)
-                    || f.saved
-                        .iter()
-                        .enumerate()
-                        .any(|(i, v)| Some(i) != index && v.name.to_lowercase() == key);
+                let duplicate = f
+                    .saved
+                    .iter()
+                    .enumerate()
+                    .any(|(i, v)| Some(i) != index && v.name.to_lowercase() == key);
                 let valid = !key.is_empty()
                     && !duplicate
                     && (index.is_some() || f.active.predicate().is_ok());
@@ -1280,8 +1258,7 @@ impl App {
     fn table(&mut self, ui: &mut Ui) {
         let p = self.p;
         let avail = ui.available_width() - 2.;
-        let mut widths = self.table_state.widths;
-        widths[6] = widths[6].max(avail - widths[..6].iter().sum::<f32>() - 12.);
+        let widths = fit_columns(self.table_state.widths, avail - 2.);
         let width = widths.iter().sum::<f32>();
         let height = (ui.available_height() - 54.).max(60.);
         let mut changed = None;
@@ -1372,7 +1349,7 @@ impl App {
                                 );
                                 area.min.x += 18.;
                             }
-                            let color = if j == 0 {
+                            let color = if field == 0 {
                                 [p.good, p.warn, p.bad, p.muted, p.text][row.change]
                             } else {
                                 p.text
@@ -1381,7 +1358,7 @@ impl App {
                                 ui,
                                 area,
                                 &row.fields[field],
-                                if j == 1 || j == 2 {
+                                if field == 1 || field == 2 {
                                     FontId::monospace(12.)
                                 } else {
                                     FontId::proportional(13.)
@@ -1994,7 +1971,13 @@ mod tests {
                 service == "Modbus",
             );
         }
-        check(builtins()[3].conditions.clone(), true);
+        check(
+            Conditions {
+                ot: true,
+                ..base.clone()
+            },
+            true,
+        );
         a.filters.panel = true;
         let ctx = egui::Context::default();
         a.set_mode(&ctx, Mode::Dark);
@@ -2058,15 +2041,20 @@ mod tests {
             }),
             0
         );
-        let named = |name: &str| {
-            builtins()
-                .into_iter()
-                .find(|f| f.name == name)
-                .expect("wbudowany filtr")
-                .conditions
-        };
-        assert_eq!(count(named("Nieustalone usługi")), 1);
-        assert_eq!(count(named("Bez szyfrowania")), 1);
+        assert_eq!(
+            count(Conditions {
+                unknown: Some(true),
+                ..base.clone()
+            }),
+            1
+        );
+        assert_eq!(
+            count(Conditions {
+                ports: "21, 23, 80, 8080".into(),
+                ..base.clone()
+            }),
+            1
+        );
         // Każdy nowy warunek ma etykietę i daje się usunąć z paska.
         let mut all = Conditions {
             exclude: "23".into(),
@@ -2134,6 +2122,17 @@ mod tests {
         let mut b = App::default();
         b.restore_prefs(&a.prefs_json());
         assert_eq!(b.table_state.widths, a.table_state.widths);
+        // Kolumny wypełniają tabelę i nie są węższe niż minimum.
+        for avail in [600., 900., 1366., 2400.] {
+            let w = fit_columns(a.table_state.widths, avail);
+            assert!((w.iter().sum::<f32>() - avail).abs() < 0.5, "{avail}");
+            assert!(w.iter().all(|w| *w >= MIN_COLUMN - 0.01));
+        }
+        assert_eq!(fit_columns(a.table_state.widths, 300.), [MIN_COLUMN; 7]);
+        // „Zmiana” stoi tuż przed „Widziany”, nie na początku.
+        let names = COLUMNS.map(|c| c.0);
+        assert_eq!(names[0], "IP");
+        assert_eq!(&names[5..], ["Zmiana", "Widziany"]);
         Ok(())
     }
 
