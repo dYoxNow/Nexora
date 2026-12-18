@@ -242,7 +242,7 @@ impl App {
             .and_then(|db| db.meta("ui.filters").ok().flatten())
             .unwrap_or_default();
         self.filters.restore(&filters);
-        self.pins.clear();
+        self.reset_board();
         self.table_state.collapse();
         self.view = View::L3;
         self.pending = None;
@@ -591,6 +591,9 @@ impl App {
         if let Some(data) = self.pair_json() {
             db.set_meta("ui.compare", &data)?;
         }
+        for (key, json) in self.board.entries()? {
+            db.set_meta(&key, &json)?;
+        }
         let page = self.page;
         let expanded = std::mem::take(&mut self.table_state.expanded);
         self.replace(Project::read(db, path)?);
@@ -622,6 +625,9 @@ impl App {
         }
         if dirty.host {
             self.save_host_edits()?;
+        }
+        if dirty.map {
+            self.save_maps(false)?;
         }
         self.saved_at = Some(crate::domain::local(crate::domain::now()));
         Ok(())

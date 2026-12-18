@@ -433,7 +433,7 @@ pub(super) struct Row {
     pub fields: [String; 10],
     pub search: String,
     export: Vec<String>,
-    change: usize,
+    pub change: usize,
     pub tooltip: String,
 }
 pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
@@ -734,6 +734,7 @@ struct CardActions {
     save: bool,
     full: Option<IpAddr>,
     check: Option<(Uuid, IpAddr, String)>,
+    map: Option<Uuid>,
 }
 
 fn port_groups<'a>(
@@ -862,11 +863,7 @@ impl App {
     pub(super) fn network(&mut self, ui: &mut Ui) {
         let p = self.p;
         let width = ui.available_width();
-        let side = width >= 1060. && self.view == View::L2;
-        let l2 = !self.map.links.is_empty();
-        if !l2 {
-            self.view = View::L3;
-        }
+        let side = width >= 900. && self.view == View::L2;
         ui.horizontal(|ui| {
             ui.label(Text::new("Sieć").font(bold(24.)));
             ui.add_space(6.);
@@ -893,17 +890,15 @@ impl App {
                 {
                     self.action(Self::csv);
                 }
-                if l2 {
-                    let mut view = self.view;
-                    theme::segmented(
-                        &p,
-                        ui,
-                        &mut view,
-                        &[(View::L3, "Lista hostów"), (View::L2, "Połączenia L2")],
-                        280.,
-                    );
-                    self.view = view;
-                }
+                let mut view = self.view;
+                theme::segmented(
+                    &p,
+                    ui,
+                    &mut view,
+                    &[(View::L3, "Lista hostów"), (View::L2, "Mapa")],
+                    240.,
+                );
+                self.view = view;
             });
         });
         ui.add_space(10.);
@@ -913,7 +908,7 @@ impl App {
         }
         let area = ui.available_rect_before_wrap();
         if side {
-            let sidebar = (width * 0.24).clamp(240., 320.);
+            let sidebar = (width * 0.22).clamp(240., 300.);
             let left = egui::Rect::from_min_size(area.min, vec2(sidebar, area.height()));
             let right = egui::Rect::from_min_max(
                 egui::pos2(area.left() + sidebar + 12., area.top()),
@@ -1291,6 +1286,11 @@ impl App {
         let height = (ui.available_height() - 54.).max(60.);
         let mut changed = None;
         let mut actions = CardActions::default();
+        let wires = if self.table_state.expanded.is_empty() {
+            Vec::new()
+        } else {
+            self.map_wires()
+        };
         card(&p).inner_margin(Margin::ZERO).show(ui, |ui| {
             ui.set_width(avail);
             ui.spacing_mut().item_spacing.y = 0.;
@@ -1403,7 +1403,7 @@ impl App {
                             let start = ui.cursor().top();
                             ui.push_id(id, |ui| {
                                 ui.spacing_mut().item_spacing.y = 5.;
-                                if self.detail(ui, &mut host, width, avail, &mut actions) {
+                                if self.detail(ui, &mut host, width, avail, &mut actions, &wires) {
                                     changed = Some(host);
                                 }
                             });
@@ -1424,7 +1424,15 @@ impl App {
             self.touch(|d| d.host = true);
             self.apply_host(&h);
         }
-        let CardActions { save, full, check } = actions;
+        let CardActions {
+            save,
+            full,
+            check,
+            map,
+        } = actions;
+        if let Some(id) = map {
+            self.show_on_map(id);
+        }
         if save {
             self.action(Self::save_host_edits);
         }
@@ -1448,6 +1456,7 @@ impl App {
         width: f32,
         avail: f32,
         actions: &mut CardActions,
+        wires: &[super::map::Wire],
     ) -> bool {
         let p = self.p;
         let id = h.id;
@@ -1467,31 +1476,128 @@ impl App {
             services: r.scan.services.iter().filter(|s| s.host_id == id).collect(),
         };
         let mut edited = false;
+        let ip = (!old)
+            .then(|| ev.first(Ip).parse::<IpAddr>().ok())
+            .flatten();
+        let detected = values(ev, Name);
+        let name = if h.label.trim().is_empty() {
+            detected.clone()
+        } else {
+            h.label.trim().to_owned()
+        };
+        let mine = wires
+            .iter()
+            .filter(|w| w.a == id || w.b == id)
+            .collect::<Vec<_>>();
+        let names = |other: Uuid| {
+            self.rows
+                .iter()
+                .find(|r| r.h.id == other)
+                .map_or_else(|| "—".to_owned(), super::map::short_name)
+        };
         Frame::new()
             .fill(p.raised.gamma_multiply(0.55))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.set_width(width - 28.);
+                // Nagłówek karty: kto to jest i co można z nim zrobić.
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        Text::new(if name.is_empty() {
+                            h.class.label_pl()
+                        } else {
+                            &name
+                        })
+                        .font(bold(16.))
+                        .color(p.text),
+                    );
+                    let ids = [values(ev, Ip), values(ev, Mac)]
+                        .into_iter()
+                        .filter(|v| !v.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("  ·  ");
+                    ui.label(Text::new(ids).font(FontId::monospace(12.5)).color(p.muted));
+                    ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(ghost(&p, "Pokaż na mapie"))
+                            .on_hover_text("Otwiera mapę z zaznaczonym hostem")
+                            .clicked()
+                        {
+                            actions.map = Some(id);
+                        }
+                        let Some(ip) = ip else {
+                            return;
+                        };
+                        if !super::ot_check::unknown_ports(&ev.services).is_empty() {
+                            let title = if name.is_empty() {
+                                ip.to_string()
+                            } else {
+                                format!("{name} · {ip}")
+                            };
+                            if ui
+                                .add_enabled(
+                                    !self.busy() && !self.project.locked(),
+                                    ghost(&p, "Sprawdź usługi OT"),
+                                )
+                                .on_hover_text("Zapytania OT na nierozpoznanych portach tego hosta")
+                                .on_disabled_hover_text("Dostępne po zakończeniu skanu")
+                                .clicked()
+                            {
+                                actions.check = Some((id, ip, title));
+                            }
+                        }
+                        let minutes = 65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
+                        if ui
+                            .add_enabled(
+                                !self.busy()
+                                    && !self.project.locked()
+                                    && self.profile != Profile::PassiveOnly,
+                                ghost(&p, "Pełny skan TCP"),
+                            )
+                            .on_hover_text(format!("Porty 1–65535 tego hosta · ok. {minutes} min"))
+                            .clicked()
+                        {
+                            actions.full = Some(ip);
+                        }
+                    });
+                });
+                ui.add_space(8.);
                 let mut section = |ui: &mut Ui, i: usize| {
-                    ui.set_max_width(ui.available_width());
-                    caption(&p, ui, ["Opis", "Porty", "Usługi"][i]);
+                    Frame::new()
+                        .fill(p.card)
+                        .stroke(Stroke::new(1., p.border))
+                        .corner_radius(10)
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let title = ["Opis", "Porty i usługi", "Połączenia"][i];
+                    let count = match i {
+                        2 => format!("  {}", mine.len()),
+                        _ => String::new(),
+                    };
+                    caption(&p, ui, &format!("{title}{count}"));
+                    ui.add_space(2.);
                     match i {
                         0 => {
                             ui.add_enabled_ui(!self.project.locked(), |ui| {
                                 for (title, v, hint) in [
-                                    ("Nazwa", &mut h.label, values(ev, Name)),
+                                    ("Nazwa", &mut h.label, detected.clone()),
                                     ("Rola", &mut h.role, String::new()),
                                     ("Lokalizacja", &mut h.location, String::new()),
-                                    ("Firmware", &mut h.firmware, values(ev, Firmware)),
                                     ("Producent", &mut h.vendor, values(ev, Vendor)),
                                     ("Model", &mut h.model, values(ev, Model)),
+                                    ("Firmware", &mut h.firmware, values(ev, Firmware)),
                                 ] {
                                     ui.horizontal(|ui| {
-                                        ui.add_sized(
-                                            [77., theme::FIELD_H],
-                                            egui::Label::new(
-                                                Text::new(title).size(12.).color(p.muted),
-                                            ),
+                                        ui.allocate_ui_with_layout(
+                                            vec2(84., theme::FIELD_H),
+                                            Flow::left_to_right(Align::Center),
+                                            |ui| {
+                                                ui.set_min_size(vec2(84., theme::FIELD_H));
+                                                ui.label(
+                                                    Text::new(title).size(12.5).color(p.muted),
+                                                );
+                                            },
                                         );
                                         edited |= ui
                                             .add(
@@ -1509,7 +1615,7 @@ impl App {
                                             .changed();
                                     });
                                 }
-                                ui.label(Text::new("Notatka").size(12.).color(p.muted));
+                                ui.label(Text::new("Notatka").size(12.5).color(p.muted));
                                 edited |= ui
                                     .add(
                                         egui::TextEdit::multiline(&mut h.note)
@@ -1518,86 +1624,11 @@ impl App {
                                     )
                                     .changed();
                                 if self.dirty.host || edited {
-                                    actions.save |= ui.add(ghost(&p, "Zapisz opis")).clicked();
+                                    actions.save |= ui.add(primary(&p, "Zapisz opis")).clicked();
                                 }
                             });
                         }
                         1 => {
-                            let groups = port_groups(&ev.services);
-                            if groups.is_empty() {
-                                ui.label(Text::new("Brak wyników").color(p.muted));
-                            }
-                            ScrollArea::vertical()
-                                .id_salt(("ports", id))
-                                .max_height(280.)
-                                .show(ui, |ui| {
-                                    for (name, list) in groups {
-                                        ui.label(
-                                            Text::new(format!("{name} ({})", list.len()))
-                                                .font(bold(13.)),
-                                        );
-                                        ui.horizontal_wrapped(|ui| {
-                                            ui.spacing_mut().item_spacing = vec2(4., 4.);
-                                            for s in list {
-                                                theme::pill(
-                                                    ui,
-                                                    &format!("{}/{}", s.proto, s.port),
-                                                    p.text,
-                                                    p.raised,
-                                                );
-                                            }
-                                        });
-                                    }
-                                });
-                            if !old && let Some(ip) = ev.first(Ip).parse().ok() {
-                                ui.add_space(6.);
-                                ui.horizontal_wrapped(|ui| {
-                                    let minutes =
-                                        65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
-                                    if ui
-                                        .add_enabled(
-                                            !self.busy()
-                                                && !self.project.locked()
-                                                && self.profile != Profile::PassiveOnly,
-                                            ghost(&p, "Pełny skan TCP"),
-                                        )
-                                        .on_hover_text(format!(
-                                            "Porty 1–65535 tego hosta · ok. {minutes} min"
-                                        ))
-                                        .clicked()
-                                    {
-                                        actions.full = Some(ip);
-                                    }
-                                    if !super::ot_check::unknown_ports(&ev.services).is_empty() {
-                                        let name = if h.label.trim().is_empty() {
-                                            values(ev, Name)
-                                        } else {
-                                            h.label.trim().to_owned()
-                                        };
-                                        let title = if name.is_empty() {
-                                            ip.to_string()
-                                        } else {
-                                            format!("{name} · {ip}")
-                                        };
-                                        let response = ui
-                                            .add_enabled(
-                                                !self.busy() && !self.project.locked(),
-                                                ghost(
-                                                    &p,
-                                                    "Sprawdź usługi OT na nierozpoznanych portach",
-                                                ),
-                                            )
-                                            .on_disabled_hover_text(
-                                                "Dostępne po zakończeniu skanu",
-                                            );
-                                        if response.clicked() {
-                                            actions.check = Some((id, ip, title));
-                                        }
-                                    }
-                                });
-                            }
-                        }
-                        _ => {
                             use crate::model::PortState::*;
                             let mut services = ev
                                 .services
@@ -1607,36 +1638,128 @@ impl App {
                                 .collect::<Vec<_>>();
                             services.sort_by_key(|s| (s.name.is_empty(), s.port, &s.proto));
                             if services.is_empty() {
-                                ui.label(Text::new("Brak usług").color(p.muted));
+                                ui.label(Text::new("Brak otwartych portów").color(p.muted));
                             }
                             ScrollArea::vertical()
                                 .id_salt(("services", id))
-                                .max_height(320.)
+                                .max_height(300.)
                                 .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 4.;
                                     for s in services {
-                                        let name = if s.name.is_empty() {
-                                            "usługa nieustalona"
-                                        } else {
-                                            &s.name
-                                        };
-                                        let mut label = format!("{}/{} {name}", s.proto, s.port);
-                                        if !s.banner.is_empty() && !s.name.is_empty() {
-                                            label.push_str(&format!(" · {}", s.banner));
-                                        }
-                                        ui.add(egui::Label::new(Text::new(label).size(13.)).wrap())
-                                            .on_hover_text(&s.banner);
+                                        ui.horizontal(|ui| {
+                                            theme::pill(
+                                                ui,
+                                                &format!("{}/{}", s.proto, s.port),
+                                                p.text,
+                                                p.raised,
+                                            );
+                                            let (text, color) = if s.name.is_empty() {
+                                                ("usługa nieustalona", p.muted)
+                                            } else {
+                                                (s.name.as_str(), p.text)
+                                            };
+                                            ui.label(Text::new(text).size(13.).color(color));
+                                            if !s.banner.is_empty() && !s.name.is_empty() {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        Text::new(&s.banner)
+                                                            .size(12.)
+                                                            .color(p.muted),
+                                                    )
+                                                    .truncate(),
+                                                )
+                                                .on_hover_text(&s.banner);
+                                            }
+                                        });
+                                    }
+                                    for (title, list) in port_groups(&ev.services)
+                                        .into_iter()
+                                        .filter(|(t, _)| *t == "Filtrowane" || *t == "Zamknięte")
+                                    {
+                                        ui.add_space(4.);
+                                        ui.label(
+                                            Text::new(format!("{title} ({})", list.len()))
+                                                .size(12.)
+                                                .color(p.muted),
+                                        );
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = vec2(4., 4.);
+                                            for s in list {
+                                                theme::pill(
+                                                    ui,
+                                                    &format!("{}/{}", s.proto, s.port),
+                                                    p.muted,
+                                                    p.raised,
+                                                );
+                                            }
+                                        });
+                                    }
+                                });
+                        }
+                        _ => {
+                            if mine.is_empty() {
+                                ui.label(
+                                    Text::new(
+                                        "Brak połączeń. Dodaj je na mapie (prawy przycisk na bloku hosta).",
+                                    )
+                                    .size(12.5)
+                                    .color(p.muted),
+                                );
+                            }
+                            ScrollArea::vertical()
+                                .id_salt(("links", id))
+                                .max_height(300.)
+                                .show(ui, |ui| {
+                                    for w in &mine {
+                                        let (other, here, there) = w.ends(id);
+                                        ui.horizontal(|ui| {
+                                            theme::pill(
+                                                ui,
+                                                w.medium.short(),
+                                                p.card,
+                                                if w.medium == super::map::Medium::Fo {
+                                                    p.warn
+                                                } else {
+                                                    p.accent2
+                                                },
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    Text::new(format!("↔ {}", names(other)))
+                                                        .font(bold(13.))
+                                                        .color(p.text),
+                                                )
+                                                .truncate(),
+                                            );
+                                        });
+                                        ui.add(
+                                            egui::Label::new(
+                                                Text::new(format!(
+                                                    "port tutaj {}  ·  po drugiej stronie {}  ·  {}  ·  {}",
+                                                    super::map::port(here),
+                                                    super::map::port(there),
+                                                    w.origin(),
+                                                    w.certainty()
+                                                ))
+                                                .size(12.)
+                                                .color(p.muted),
+                                            )
+                                            .wrap(),
+                                        );
+                                        ui.add_space(4.);
                                     }
                                 });
                         }
                     }
+                        });
                 };
                 if avail < 620. {
                     for i in 0..3 {
                         ui.push_id(i, |ui| section(ui, i));
-                        ui.add_space(6.);
+                        ui.add_space(8.);
                     }
                 } else if avail < 940. {
-                    // Węższe okno: opis po lewej, porty i usługi jedne pod drugimi po prawej.
+                    // Węższe okno: opis po lewej, porty i połączenia jedne pod drugimi po prawej.
                     ui.columns(2, |cols| {
                         section(&mut cols[0], 0);
                         let right = &mut cols[1];
@@ -1651,6 +1774,7 @@ impl App {
                         }
                     });
                 }
+                ui.add_space(4.);
                 ui.collapsing("Historia", |ui| {
                     if let Some(prev) = self.previous {
                         ui.label(

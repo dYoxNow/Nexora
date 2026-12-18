@@ -15,7 +15,7 @@ use crate::{
     reports::{self, offline::Report},
     scan::plan::{OtOptions, Profile},
     store::Store,
-    topology::offline::{Layout, Map, View},
+    topology::offline::{Map, View},
 };
 use anyhow::{Context as _, Result, ensure};
 use eframe::egui::{
@@ -49,11 +49,12 @@ struct Dirty {
     site: bool,
     host: bool,
     settings: bool,
+    map: bool,
 }
 
 impl Dirty {
     fn any(self) -> bool {
-        self.site || self.host || self.settings
+        self.site || self.host || self.settings || self.map
     }
 }
 
@@ -79,8 +80,7 @@ struct App {
     filters: hosts::Filters,
     table_state: hosts::TableState,
     view: View,
-    layout: Layout,
-    pins: BTreeMap<Uuid, [f32; 2]>,
+    board: map::Board,
     focus_search: bool,
     wide: bool,
     settings: bool,
@@ -146,8 +146,7 @@ impl Default for App {
             filters: hosts::Filters::default(),
             table_state: hosts::TableState::default(),
             view: View::L3,
-            layout: Layout::Layered,
-            pins: BTreeMap::new(),
+            board: map::Board::default(),
             focus_search: false,
             wide: true,
             settings: false,
