@@ -178,7 +178,8 @@ fn finds_lab_hosts_on_link_and_behind_the_gateway() {
         icmp.iter()
             .all(|p| matches!(p.target, IpAddr::V4(v) if v.octets()[0] == 198))
     );
-    assert_eq!(icmp.len(), 2);
+    // Host za bramą odpowiada na pierwszy ping, adres bez hosta dostaje 3 próby.
+    assert_eq!(icmp.len(), 1 + icmp::ATTEMPTS as usize);
 
     let scan = record(&r.events);
     assert_eq!(scan.status, ScanStatus::Complete);
@@ -910,6 +911,56 @@ fn egress_test_runs_only_when_asked_and_is_kept_on_the_station() {
     );
     let packets = r.net.packets();
     assert!(peak(&packets) <= 20, "peak {}", peak(&packets));
+}
+
+#[test]
+fn hosts_losing_the_first_pings_are_still_found_behind_a_vpn() {
+    let tunnel = Adapter {
+        if_type: 23,
+        kind: "VPN".into(),
+        ips: vec!["10.9.0.5/32".into()],
+        gateways: Vec::new(),
+        no_arp: true,
+        routes: vec!["10.20.30.0/24".into()],
+        ..card()
+    };
+    let p = ScanPlan {
+        profile: Profile::OtSafe,
+        ranges: vec!["10.20.30.1-10.20.30.4".into()],
+        tcp_ports: vec![502],
+        identify: false,
+        ..ScanPlan::from_adapter(&tunnel)
+    };
+    let host = |drop| FakeHost {
+        icmp_ttl: Some(64),
+        icmp_drop: drop,
+        ..FakeHost::default()
+    };
+    let net = FakeNet::default()
+        .with([10, 20, 30, 1], host(0))
+        .with([10, 20, 30, 2], host(1))
+        .with([10, 20, 30, 3], host(2))
+        .with([10, 20, 30, 4], host(3));
+    let r = run_with(net, &p, &tunnel, None);
+    assert_eq!(
+        up(&r.events),
+        [
+            (ip([10, 20, 30, 1]), Source::Icmp),
+            (ip([10, 20, 30, 2]), Source::Icmp),
+            (ip([10, 20, 30, 3]), Source::Icmp),
+        ],
+        "a host that ignores three pings stays unseen"
+    );
+    let pings = |target| {
+        r.net
+            .packets()
+            .iter()
+            .filter(|p| p.kind == Kind::Icmp && p.target == ip(target))
+            .count()
+    };
+    assert_eq!(pings([10, 20, 30, 1]), 1, "no retry after an answer");
+    assert_eq!(pings([10, 20, 30, 4]), 3, "at most three pings");
+    assert!(peak(&r.net.packets()) <= 20);
 }
 
 #[test]

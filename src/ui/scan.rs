@@ -8,6 +8,7 @@ use crate::{
         api::Mac,
         arp,
         events::{CheckResult, Phase, ScanEvent, Stage, Warning},
+        icmp,
         plan::{Ipv6Evidence, ScanPlan, ScopeSummary, card_prefixes, source_prefix},
         tcp,
     },
@@ -222,13 +223,20 @@ struct Command {
     open: usize,
     filtered: usize,
     lines: usize,
+    /// Liczba adresów w wykrywaniu hostów (do licznika „bez odpowiedzi”).
+    targets: usize,
 }
 
 impl Command {
     fn summary(&self, stopped: bool) -> (Tone, String) {
         let detail = match self.name.as_str() {
             "tcp-connect" => format!("{} otwartych, {} filtrowanych", self.open, self.filtered),
-            "arp-scan" => format!("{} hostów", self.results),
+            "arp-scan" | "ping-sweep" if self.targets > 0 => format!(
+                "{} hostów, {} adresów bez odpowiedzi",
+                self.results,
+                self.targets.saturating_sub(self.results)
+            ),
+            "arp-scan" | "ping-sweep" => format!("{} hostów", self.results),
             _ => format!("{} wyników", self.results),
         };
         let status = if stopped { "przerwano, " } else { "" };
@@ -299,6 +307,7 @@ impl Terminal {
             open: 0,
             filtered: 0,
             lines: 0,
+            targets: 0,
         });
         let mut lines: Vec<String> = vec![format!("{}:~$", self.prompt)];
         for (i, part) in cmd.split(" --").enumerate() {
@@ -1043,6 +1052,10 @@ impl App {
     }
 
     pub(super) fn poll_scan(&mut self, ctx: &egui::Context) {
+        let point_to_point = self
+            .cards
+            .get(self.card)
+            .is_some_and(|c| c.point_to_point());
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -1064,17 +1077,37 @@ impl App {
                 } => {
                     live.targets = *targets;
                     live.ports.clone_from(ports);
+                    let skipped = if *skipped == 0 {
+                        String::new()
+                    } else {
+                        format!(", pominięto {skipped} (adres tej karty, sieci lub rozgłoszeniowy)")
+                    };
                     term.push(
                         Tone::Info,
                         format!(
-                            "cel: {targets} adresów, {skipped} pominiętych, {}",
+                            "cel: {targets} adresów{skipped}, {}",
                             port_summary(ports.len(), *ot_ports)
                         ),
                     );
+                    if point_to_point {
+                        term.push(
+                            Tone::Info,
+                            "łącze punkt‑punkt (VPN): ARP niedostępny, wykrywanie pingiem \
+                             (do 3 prób), MAC tylko z tablic przełączników (SNMP)",
+                        );
+                    }
                     if *targets > 0 {
-                        term.command(format!("arp-scan --icmp --targets {targets}"));
+                        term.command(if point_to_point {
+                            format!(
+                                "ping-sweep --retries {} --targets {targets}",
+                                icmp::ATTEMPTS
+                            )
+                        } else {
+                            format!("arp-scan --icmp --targets {targets}")
+                        });
                         if let Some(cmd) = &mut term.active {
                             cmd.scope = format!("{targets} adresów, ");
+                            cmd.targets = usize::try_from(*targets).unwrap_or(usize::MAX);
                         }
                     }
                 }

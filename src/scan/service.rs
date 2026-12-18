@@ -111,7 +111,7 @@ impl Session<'_> {
         let Some(period) = self.slot.period() else {
             return false;
         };
-        if (self.cancelled)() || !self.slot.wait_connect(&tcp::connect_schedule(period)) {
+        if (self.cancelled)() || !self.slot.wait(&tcp::connect_schedule(period)) {
             return false;
         }
         match self

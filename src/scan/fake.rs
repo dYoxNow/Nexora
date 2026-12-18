@@ -39,6 +39,8 @@ impl std::fmt::Debug for Responder {
 pub struct FakeHost {
     pub mac: Option<Mac>,
     pub icmp_ttl: Option<u8>,
+    /// Tyle pierwszych pingów ginie (np. router po drugiej stronie VPN uczy się ARP).
+    pub icmp_drop: u32,
     pub ports: BTreeMap<u16, PortState>,
     pub banners: BTreeMap<u16, Vec<u8>>,
     pub replies: BTreeMap<u16, Responder>,
@@ -72,6 +74,7 @@ struct Log {
     active: BTreeMap<IpAddr, usize>,
     max_active: BTreeMap<IpAddr, usize>,
     calls: usize,
+    echoes: BTreeMap<IpAddr, u32>,
 }
 
 pub struct FakeNet {
@@ -258,9 +261,16 @@ impl NetApi for FakeNet {
         let ip = IpAddr::V4(target);
         self.send(&[Duration::ZERO], Kind::Icmp, ip, 0);
         thread::sleep(self.latency);
+        let seen = {
+            let mut log = self.log.lock().unwrap();
+            let n = log.echoes.entry(ip).or_default();
+            *n += 1;
+            *n
+        };
         Ok(self
             .hosts
             .get(&ip)
+            .filter(|h| seen > h.icmp_drop)
             .and_then(|h| h.icmp_ttl)
             .map(|ttl| EchoReply { ttl, rtt_ms: 1 }))
     }

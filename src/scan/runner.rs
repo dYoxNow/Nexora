@@ -216,6 +216,14 @@ fn card_sources6(card: &Adapter) -> Vec<Ipv6Addr> {
 }
 
 /// Ręczne sprawdzenie usług OT na wybranych portach jednego hosta.
+/// Jeden pusty odstęp między seriami pojedynczych pakietów (ping, UDP) a
+/// połączeniami TCP. ACK potwierdzenia połączenia wysyła system zaraz po SYN,
+/// więc bez tej przerwy SYN i ACK mogłyby razem przekroczyć limit pakietów/s.
+fn pause(limits: &SafetyLimits) {
+    let per_second = limits.limits().per_second.max(1);
+    thread::sleep(Duration::from_secs(1) / per_second);
+}
+
 #[derive(Clone, Debug)]
 pub struct TargetedProbe {
     pub ip: IpAddr,
@@ -419,6 +427,7 @@ impl Ctx {
                     if !hosts.is_empty() && (!self.ports.is_empty() || !self.full_tcp.is_empty()) {
                         self.emit(ScanEvent::Stage(Stage::Tcp(hosts.len())));
                     }
+                    pause(&limits);
                     self.ports(&limits, &hosts);
                 }
                 if self.identify && !self.cancelled() {
@@ -429,6 +438,7 @@ impl Ctx {
                     self.switches(&limits, &switches);
                 }
                 if self.egress && !self.cancelled() {
+                    pause(&limits);
                     self.egress(&limits);
                 }
                 done.store(true, Ordering::Release);

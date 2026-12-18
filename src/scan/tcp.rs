@@ -53,7 +53,7 @@ pub fn probe(
     cancelled: &dyn Fn() -> bool,
 ) -> Option<io::Result<PortState>> {
     let period = slot.period()?;
-    if !slot.wait_connect(&connect_schedule(period)) {
+    if !slot.wait(&connect_schedule(period)) {
         return None;
     }
     Some(
