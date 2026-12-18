@@ -60,7 +60,15 @@ pub fn summary(page: &[u8]) -> Option<(String, Vec<(ObservationKey, String)>)> {
     }
     if let Some(realm) = header(&head, "www-authenticate")
         .and_then(|v| v.split("realm=").nth(1))
-        .map(|v| clean(v.trim_matches('"')))
+        .map(|v| {
+            // Tylko nazwa obszaru, bez dalszych parametrów (nonce, qop…).
+            let v = v.trim();
+            let value = match v.strip_prefix('"') {
+                Some(rest) => rest.split('"').next().unwrap_or_default(),
+                None => v.split(',').next().unwrap_or_default(),
+            };
+            clean(value)
+        })
     {
         parts.push(format!("logowanie \"{realm}\""));
     }

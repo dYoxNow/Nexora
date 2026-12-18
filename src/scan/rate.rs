@@ -190,28 +190,38 @@ impl Slot<'_> {
     }
 
     pub fn wait(&self, offsets: &[Duration]) -> bool {
+        self.wait_at(offsets, 0)
+    }
+
+    /// Jak [`Self::wait`], ale wraca w chwili slotu `offsets[lead]`. Wcześniejsze
+    /// sloty zostają zarezerwowane jako zapas (np. na ACK wysyłane tuż po SYN).
+    pub fn wait_at(&self, offsets: &[Duration], lead: usize) -> bool {
+        let Some(&delay) = offsets.get(lead) else {
+            return false;
+        };
         match self.reserve(offsets) {
-            Some(start) => self.settle(start, offsets).is_some(),
+            Some(start) => self.settle(start, offsets, delay).is_some(),
             None => false,
         }
     }
 
-    fn settle(&self, mut start: Instant, offsets: &[Duration]) -> Option<Instant> {
+    fn settle(&self, mut start: Instant, offsets: &[Duration], delay: Duration) -> Option<Instant> {
         loop {
             if self.owner.cancelled.load(Ordering::Acquire) {
                 self.release(start, offsets);
                 return None;
             }
             let now = Instant::now();
-            if now >= start {
-                if now - start <= LATE {
+            let at = start + delay;
+            if now >= at {
+                if now - at <= LATE {
                     return Some(now);
                 }
                 self.release(start, offsets);
                 start = self.reserve_from(now, offsets)?;
                 continue;
             }
-            std::thread::sleep((start - now).min(STEP));
+            std::thread::sleep((at - now).min(STEP));
         }
     }
 }
@@ -280,9 +290,23 @@ mod tests {
         let second = b.reserve(&[Duration::ZERO]).unwrap();
         assert_eq!(second - first, Duration::from_millis(50));
         thread::sleep(Duration::from_millis(70));
-        let sent = a.settle(first, &[Duration::ZERO]).unwrap();
+        let sent = a.settle(first, &[Duration::ZERO], Duration::ZERO).unwrap();
         assert!(sent >= second + Duration::from_millis(50));
         assert_eq!(budget.booked.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_connect_leaves_a_free_slot_before_its_syn_for_the_ack() {
+        let budget = SafetyLimits::new(Profile::OtSafe, Arc::default());
+        let a = budget.try_acquire(Uuid::from_u128(1)).unwrap();
+        let b = budget.try_acquire(Uuid::from_u128(2)).unwrap();
+        // Ostatni ping zajmuje slot; SYN i natychmiastowe ACK nie mogą wejść
+        // w następny slot, bo w oknie 1 s byłoby 21 pakietów.
+        let ping = a.reserve(&[Duration::ZERO]).unwrap();
+        let period = a.period().unwrap();
+        assert!(b.wait_at(&crate::scan::tcp::connect_schedule(period), 1));
+        let syn = Instant::now();
+        assert!(syn >= ping + period * 2, "{:?}", syn - ping);
     }
 
     #[test]

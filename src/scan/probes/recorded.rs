@@ -127,6 +127,45 @@ fn tcp_probes_read_recorded_answers() {
 }
 
 #[test]
+fn modbus_gateway_and_any_iec104_frame_are_recognised() {
+    let mbap = |pdu: &[u8]| {
+        let mut r = vec![0x4e, 0x58, 0, 0];
+        r.extend(((pdu.len() + 1) as u16).to_be_bytes());
+        r.push(0xff);
+        r.extend_from_slice(pdu);
+        r
+    };
+    let ask = |answer: Vec<u8>| {
+        let mut x = Replay::new(vec![answer]);
+        let found = ot::modbus(&mut x, &target(502));
+        assert_eq!(x.sent.len(), 1, "one read request");
+        found.map(|f| f.detail)
+    };
+    assert_eq!(
+        ask(mbap(&[0xab, 0x0b])).as_deref(),
+        Some("Modbus TCP · brama, urządzenie za bramą nie odpowiada")
+    );
+    assert_eq!(
+        ask(mbap(&[0x81, 0x01])).as_deref(),
+        Some("Modbus TCP bez identyfikacji (wyjątek)")
+    );
+    assert_eq!(ask(Vec::new()), None);
+    let iec = |answer: Vec<u8>| {
+        let mut x = Replay::new(vec![answer]);
+        ot::iec104(&mut x, &target(2404)).map(|f| f.detail)
+    };
+    assert_eq!(
+        iec(vec![0x68, 0x04, 0x83, 0, 0, 0]).as_deref(),
+        Some("IEC 60870-5-104")
+    );
+    assert_eq!(
+        iec(vec![0x68, 0x04, 0x01, 0, 0, 0]).as_deref(),
+        Some("IEC 60870-5-104 (odpowiedź APCI)")
+    );
+    assert_eq!(iec(b"HTTP/1.1".to_vec()), None);
+}
+
+#[test]
 fn modbus_and_s7_send_only_read_requests() {
     let mut x = Replay::new(replies("modbus"));
     ot::modbus(&mut x, &target(502));

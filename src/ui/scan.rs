@@ -7,7 +7,8 @@ use crate::{
         Recorder, ScanHandle,
         api::Mac,
         arp,
-        events::{Phase, ScanEvent, Stage, Warning},
+        events::{CheckResult, Phase, ScanEvent, Stage, Warning},
+        icmp,
         plan::{Ipv6Evidence, ScanPlan, ScopeSummary, card_prefixes, source_prefix},
         tcp,
     },
@@ -168,7 +169,7 @@ impl Preset {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Tone {
     Prompt,
     Info,
@@ -178,10 +179,13 @@ pub(super) enum Tone {
     Warn,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct Line {
     time: String,
     tone: Tone,
     text: String,
+    /// Wiersz szczegółowy (port filtrowany, usługa zamknięta): tylko w trybie Verbose.
+    verbose: bool,
 }
 
 /// Dziennik w stylu terminala: komendy wykonywane przez Nexorę i ich wyniki na żywo.
@@ -190,6 +194,11 @@ pub(super) struct Terminal {
     parallel: Option<Command>,
     lines: VecDeque<Line>,
     pub prompt: String,
+    /// Pokazuj także wiersze szczegółowe.
+    pub verbose: bool,
+    /// Licznik zmian dziennika i jego wartość przy ostatnim zapisie w projekcie.
+    pub changes: u64,
+    pub saved: u64,
 }
 
 impl Default for Terminal {
@@ -199,6 +208,9 @@ impl Default for Terminal {
             parallel: None,
             lines: VecDeque::new(),
             prompt: "nexora-scan".into(),
+            verbose: false,
+            changes: 0,
+            saved: 0,
         };
         t.push(
             Tone::Info,
@@ -222,13 +234,20 @@ struct Command {
     open: usize,
     filtered: usize,
     lines: usize,
+    /// Liczba adresów w wykrywaniu hostów (do licznika „bez odpowiedzi”).
+    targets: usize,
 }
 
 impl Command {
     fn summary(&self, stopped: bool) -> (Tone, String) {
         let detail = match self.name.as_str() {
             "tcp-connect" => format!("{} otwartych, {} filtrowanych", self.open, self.filtered),
-            "arp-scan" => format!("{} hostów", self.results),
+            "arp-scan" | "ping-sweep" if self.targets > 0 => format!(
+                "{} hostów, {} adresów bez odpowiedzi",
+                self.results,
+                self.targets.saturating_sub(self.results)
+            ),
+            "arp-scan" | "ping-sweep" => format!("{} hostów", self.results),
             _ => format!("{} wyników", self.results),
         };
         let status = if stopped { "przerwano, " } else { "" };
@@ -258,12 +277,35 @@ fn clock() -> String {
 
 impl Terminal {
     pub fn push(&mut self, tone: Tone, text: impl Into<String>) {
+        self.push_line(tone, text.into(), false);
+    }
+
+    /// Wiersz widoczny tylko w trybie Verbose (liczony w podsumowaniu jak inne).
+    pub fn push_detail(&mut self, tone: Tone, text: impl Into<String>) {
+        self.push_line(tone, text.into(), true);
+    }
+
+    /// Wiersze widoczne przy bieżącym ustawieniu Verbose.
+    fn visible(&self) -> Vec<usize> {
+        (0..self.lines.len())
+            .filter(|&i| self.verbose || !self.lines[i].verbose)
+            .collect()
+    }
+
+    /// Komenda bez własnego podsumowania (np. nagłówek całego skanu).
+    pub fn announce(&mut self, cmd: impl AsRef<str>) {
+        self.finish_command(false);
+        self.begin(cmd.as_ref());
+        self.active = None;
+    }
+
+    fn push_line(&mut self, tone: Tone, text: String, verbose: bool) {
         if let Some(cmd) = &mut self.active {
             cmd.lines += 1;
             if tone != Tone::Prompt {
                 if tone == Tone::Warn {
                     cmd.errors += 1;
-                } else {
+                } else if !verbose {
                     cmd.results += 1;
                 }
             }
@@ -271,10 +313,12 @@ impl Terminal {
         if self.lines.len() >= TERMINAL_LINES {
             self.lines.pop_front();
         }
+        self.changes += 1;
         self.lines.push_back(Line {
             time: clock(),
             tone,
-            text: text.into(),
+            text,
+            verbose,
         });
     }
 
@@ -299,6 +343,7 @@ impl Terminal {
             open: 0,
             filtered: 0,
             lines: 0,
+            targets: 0,
         });
         let mut lines: Vec<String> = vec![format!("{}:~$", self.prompt)];
         for (i, part) in cmd.split(" --").enumerate() {
@@ -330,17 +375,23 @@ impl Terminal {
     }
 
     fn insert_parallel(&mut self, tone: Tone, text: String) {
+        self.insert_parallel_line(tone, text, false);
+    }
+
+    fn insert_parallel_line(&mut self, tone: Tone, text: String, verbose: bool) {
         let tail = self.active.as_ref().map_or(0, |c| c.lines);
         let index = self.lines.len().saturating_sub(tail);
         if index == 0 && self.lines.len() == TERMINAL_LINES {
             return;
         }
+        self.changes += 1;
         self.lines.insert(
             index,
             Line {
                 time: clock(),
                 tone,
                 text,
+                verbose,
             },
         );
         if self.lines.len() > TERMINAL_LINES {
@@ -407,9 +458,34 @@ impl Terminal {
         }
     }
 
+    /// Dziennik do zapisu w pliku projektu (tabela meta, klucz `ui.terminal`).
+    pub(super) fn json(&self) -> String {
+        serde_json::to_string(&self.lines).unwrap_or_default()
+    }
+
+    /// Przywraca dziennik zapisany w projekcie; bez zapisu zaczyna od nowa.
+    pub(super) fn restore(&mut self, json: Option<&str>) {
+        let lines = json.and_then(|j| serde_json::from_str::<VecDeque<Line>>(j).ok());
+        let fresh = Self::default();
+        self.active = None;
+        self.parallel = None;
+        self.lines = match lines {
+            Some(mut lines) => {
+                while lines.len() > TERMINAL_LINES {
+                    lines.pop_front();
+                }
+                lines
+            }
+            None => fresh.lines,
+        };
+        self.changes += 1;
+        self.saved = self.changes;
+    }
+
     fn text(&self) -> String {
         self.lines
             .iter()
+            .filter(|l| self.verbose || !l.verbose)
             .map(|l| format!("{}  {}", l.time, l.text))
             .collect::<Vec<_>>()
             .join("\n")
@@ -706,13 +782,7 @@ impl App {
         match preset {
             Preset::Ot => self.profile = Profile::OtSafe,
             Preset::It => self.profile = Profile::ItStandard,
-            Preset::Custom => {
-                self.profile = if self.listen {
-                    Profile::PassiveOnly
-                } else {
-                    Profile::Custom(self.custom)
-                }
-            }
+            Preset::Custom => self.profile = Profile::Custom(self.custom),
         }
     }
 
@@ -731,7 +801,6 @@ impl App {
             "preset": self.preset.key(),
             "tempo": tempo,
             "custom": [self.custom.per_second as usize,self.custom.hosts,self.custom.per_host],
-            "listen": self.listen,
             "ports": self.ports,
             "ot_ports": self.ot_ports.iter().filter(|(_,v)| !v.is_empty()).collect::<BTreeMap<_,_>>(),
             "assume_up": self.assume_up,
@@ -760,7 +829,6 @@ impl App {
         }
         self.profile = match v["tempo"].as_str() {
             Some("it") => Profile::ItStandard,
-            Some("passive") => Profile::PassiveOnly,
             _ => Profile::OtSafe,
         };
         self.preset = match v["preset"].as_str() {
@@ -773,9 +841,6 @@ impl App {
         } else {
             Profile::OtSafe
         };
-        self.listen = v["listen"]
-            .as_bool()
-            .unwrap_or(self.profile == Profile::PassiveOnly);
         self.custom = serde_json::from_value::<(u32, usize, usize)>(v["custom"].clone())
             .map(|(per_second, hosts, per_host)| crate::scan::rate::Limits {
                 per_second,
@@ -950,7 +1015,7 @@ impl App {
             cmd.push_str(" --tcp-all");
         }
         self.term.push(Tone::Quiet, String::new());
-        self.term.command(cmd);
+        self.term.announce(cmd);
         let mut scan = Scan::new(now(), ScanStatus::Interrupted);
         scan.iface_guid.clone_from(&card.guid);
         scan.iface_name = format!("{} · {}", card.name, card.description);
@@ -1043,6 +1108,10 @@ impl App {
     }
 
     pub(super) fn poll_scan(&mut self, ctx: &egui::Context) {
+        let point_to_point = self
+            .cards
+            .get(self.card)
+            .is_some_and(|c| c.point_to_point());
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -1064,17 +1133,37 @@ impl App {
                 } => {
                     live.targets = *targets;
                     live.ports.clone_from(ports);
+                    let skipped = if *skipped == 0 {
+                        String::new()
+                    } else {
+                        format!(", pominięto {skipped} (adres tej karty, sieci lub rozgłoszeniowy)")
+                    };
                     term.push(
                         Tone::Info,
                         format!(
-                            "cel: {targets} adresów, {skipped} pominiętych, {}",
+                            "cel: {targets} adresów{skipped}, {}",
                             port_summary(ports.len(), *ot_ports)
                         ),
                     );
+                    if point_to_point {
+                        term.push(
+                            Tone::Info,
+                            "łącze punkt‑punkt (VPN): ARP niedostępny, wykrywanie pingiem \
+                             (do 3 prób), MAC tylko z tablic przełączników (SNMP)",
+                        );
+                    }
                     if *targets > 0 {
-                        term.command(format!("arp-scan --icmp --targets {targets}"));
+                        term.command(if point_to_point {
+                            format!(
+                                "ping-sweep --retries {} --targets {targets}",
+                                icmp::ATTEMPTS
+                            )
+                        } else {
+                            format!("arp-scan --icmp --targets {targets}")
+                        });
                         if let Some(cmd) = &mut term.active {
                             cmd.scope = format!("{targets} adresów, ");
+                            cmd.targets = *targets;
                         }
                     }
                 }
@@ -1132,10 +1221,12 @@ impl App {
                         cmd.filtered += usize::from(*state == PortState::Filtered);
                     }
                     let open = *state == PortState::Open;
-                    term.push(
-                        if open { Tone::Open } else { Tone::Quiet },
-                        format!("tcp    {:<21}  {}", target.to_string(), state.label_pl()),
-                    );
+                    let line = format!("tcp    {:<21}  {}", target.to_string(), state.label_pl());
+                    if open {
+                        term.push(Tone::Open, line);
+                    } else {
+                        term.push_detail(Tone::Quiet, line);
+                    }
                     if open {
                         if let Some(f) = live.found.iter_mut().find(|f| f.ip == target.ip()) {
                             f.open.push((target.port(), String::new()));
@@ -1182,11 +1273,16 @@ impl App {
                     {
                         line.push_str(&format!(" sysName={value}"));
                     }
+                    // Zamknięte usługi (np. UDP bez odpowiedzi) tylko w trybie Verbose.
+                    let closed = name.is_empty() && *state != PortState::Open;
                     if let Some(cmd) = &mut term.parallel
                         && (kind == "snmp" || (kind == "ot" && *proto == "tcp"))
                     {
-                        cmd.results += 1;
-                        term.insert_parallel(Tone::Open, line);
+                        cmd.results += usize::from(!closed);
+                        let tone = if closed { Tone::Quiet } else { Tone::Open };
+                        term.insert_parallel_line(tone, line, closed);
+                    } else if closed {
+                        term.push_detail(Tone::Quiet, line);
                     } else {
                         term.push(
                             if name.is_empty() {
@@ -1214,11 +1310,32 @@ impl App {
                     }
                 }
                 ScanEvent::EgressCheck(check) => term.push(Tone::Info, format!("egress {check}")),
-                ScanEvent::OtChecked { .. } => {}
+                ScanEvent::OtChecked {
+                    target,
+                    probe,
+                    result,
+                } => {
+                    // Rozpoznanie jest już wypisane jako usługa; tu widać zapytania bez wyniku.
+                    if matches!(result, CheckResult::Found(_)) {
+                        continue;
+                    }
+                    let line = format!(
+                        "ot     {:<21}  tcp  {:<15}  {}",
+                        target.to_string(),
+                        super::ot_check::protocol_name(probe),
+                        result.label()
+                    );
+                    if let Some(cmd) = &mut term.parallel {
+                        cmd.results += 1;
+                        term.insert_parallel(Tone::Quiet, line);
+                    } else {
+                        term.push(Tone::Quiet, line);
+                    }
+                }
                 ScanEvent::Egress { report, .. } => {
                     let line = format!("{} · {}", report.line(), report.checks.join(" · "));
                     if let Some(cmd) = &mut term.active {
-                        cmd.scope = format!("{line}, ");
+                        cmd.scope = format!("{}, ", report.line());
                     }
                     live.notes.push(line);
                 }
@@ -1333,8 +1450,6 @@ impl App {
                     .show(ui, |ui| {
                         let w = ui.available_width();
                         self.settings_card(ui, w);
-                        ui.add_space(12.);
-                        self.import_card(ui, w);
                     });
             });
             ui.allocate_rect(area, egui::Sense::hover());
@@ -1350,8 +1465,6 @@ impl App {
                     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                         self.terminal(ui, rect);
                     });
-                    ui.add_space(12.);
-                    self.import_card(ui, w);
                 });
         }
         if self.settings_json() != before {
@@ -1436,6 +1549,31 @@ impl App {
             if ui.add(small("Wyczyść")).clicked() {
                 clear = true;
             }
+            let verbose = self.term.verbose;
+            let toggle = Button::new(
+                Text::new("Verbose")
+                    .size(12.5)
+                    .color(if verbose { p.text } else { p.muted }),
+            )
+            .fill(if verbose {
+                p.accent.gamma_multiply(0.25)
+            } else {
+                C::TRANSPARENT
+            })
+            .stroke(Stroke::new(1., if verbose { p.accent } else { p.border }))
+            .corner_radius(12)
+            .min_size(vec2(0., 24.));
+            if ui
+                .add(toggle)
+                .on_hover_text(if verbose {
+                    "Pokazuje wszystko, także porty filtrowane i zamknięte usługi. Kliknij, aby ukryć."
+                } else {
+                    "Ukryte: porty filtrowane i zamknięte usługi (są w podsumowaniach). Kliknij, aby pokazać."
+                })
+                .clicked()
+            {
+                self.term.verbose = !verbose;
+            }
             if ui.add(small("Kopiuj")).clicked() {
                 ui.ctx().copy_text(self.term.text());
                 self.message = "Skopiowano dziennik terminala do schowka.".into();
@@ -1447,6 +1585,9 @@ impl App {
         );
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(body));
         inner.spacing_mut().item_spacing = vec2(0., 0.);
+        // Zanikanie krawędzi przewijania bierze kolor tła okna, a terminal jest zawsze
+        // ciemny: w jasnym motywie dawało to jasny gradient u góry terminala.
+        inner.spacing_mut().scroll.fade.strength = 0.;
         let row = 19.;
         let font = FontId::monospace(12.5);
         let running = self.live.is_some();
@@ -1468,95 +1609,90 @@ impl App {
         });
         let idle = (!running).then(|| self.idle_prompt());
         let extra = if status.is_some() { 2 } else { 1 };
+        let shown = self.term.visible();
         ScrollArea::vertical()
             .id_salt("terminal")
             .stick_to_bottom(true)
             .auto_shrink([false, false])
-            .show_rows(
-                &mut inner,
-                row,
-                self.term.lines.len() + extra,
-                |ui, range| {
-                    let w = ui.available_width() - 8.;
-                    for i in range {
-                        let (rect, _) = ui.allocate_exact_size(vec2(w, row), egui::Sense::hover());
-                        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                        let Some(l) = self.term.lines.get(i) else {
-                            if let Some((_, bar)) =
-                                status.as_ref().filter(|_| i > self.term.lines.len())
-                            {
-                                painter.text(
-                                    rect.left_center(),
-                                    egui::Align2::LEFT_CENTER,
-                                    bar,
-                                    font.clone(),
-                                    p.accent,
-                                );
-                                continue;
-                            }
-                            let mut x = painter.text(
+            .show_rows(&mut inner, row, shown.len() + extra, |ui, range| {
+                let w = ui.available_width() - 8.;
+                for i in range {
+                    let (rect, _) = ui.allocate_exact_size(vec2(w, row), egui::Sense::hover());
+                    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+                    let Some(l) = shown.get(i).and_then(|&j| self.term.lines.get(j)) else {
+                        if let Some((_, bar)) = status.as_ref().filter(|_| i > shown.len()) {
+                            painter.text(
                                 rect.left_center(),
                                 egui::Align2::LEFT_CENTER,
-                                format!("{}:~$", self.term.prompt),
+                                bar,
                                 font.clone(),
-                                p.accent2,
+                                p.accent,
                             );
-                            if let Some((action, _)) = &status {
-                                x = painter.text(
-                                    x.right_center() + vec2(8., 0.),
-                                    egui::Align2::LEFT_CENTER,
-                                    action,
-                                    font.clone(),
-                                    p.text,
-                                );
-                            }
-                            if let Some(message) = &idle {
-                                let mut job = egui::text::LayoutJob::simple_singleline(
-                                    message.clone(),
-                                    font.clone(),
-                                    p.muted,
-                                );
-                                job.wrap.max_width = (rect.right() - x.right() - 24.).max(1.);
-                                job.wrap.max_rows = 1;
-                                let galley = painter.layout_job(job);
-                                let pos = x.right_center() + vec2(8., -galley.size().y / 2.);
-                                x = egui::Rect::from_min_size(pos, galley.size());
-                                painter.galley(pos, galley, p.muted);
-                            }
-                            let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
-                            if blink {
-                                painter.rect_filled(
-                                    egui::Rect::from_min_size(
-                                        egui::pos2(x.right() + 8., rect.top() + 3.),
-                                        vec2(8., row - 6.),
-                                    ),
-                                    1.,
-                                    p.text.gamma_multiply(0.8),
-                                );
-                            }
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_millis(400));
                             continue;
-                        };
-                        let color = match l.tone {
-                            Tone::Prompt => p.accent2,
-                            Tone::Info | Tone::Open => p.text,
-                            Tone::Good => p.good,
-                            Tone::Quiet => p.muted.gamma_multiply(0.75),
-                            Tone::Warn => p.warn,
-                        };
-                        painter.text(
+                        }
+                        let mut x = painter.text(
                             rect.left_center(),
                             egui::Align2::LEFT_CENTER,
-                            &l.text,
+                            format!("{}:~$", self.term.prompt),
                             font.clone(),
-                            color,
+                            p.accent2,
                         );
-                    }
-                },
-            );
+                        if let Some((action, _)) = &status {
+                            x = painter.text(
+                                x.right_center() + vec2(8., 0.),
+                                egui::Align2::LEFT_CENTER,
+                                action,
+                                font.clone(),
+                                p.text,
+                            );
+                        }
+                        if let Some(message) = &idle {
+                            let mut job = egui::text::LayoutJob::simple_singleline(
+                                message.clone(),
+                                font.clone(),
+                                p.muted,
+                            );
+                            job.wrap.max_width = (rect.right() - x.right() - 24.).max(1.);
+                            job.wrap.max_rows = 1;
+                            let galley = painter.layout_job(job);
+                            let pos = x.right_center() + vec2(8., -galley.size().y / 2.);
+                            x = egui::Rect::from_min_size(pos, galley.size());
+                            painter.galley(pos, galley, p.muted);
+                        }
+                        let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
+                        if blink {
+                            painter.rect_filled(
+                                egui::Rect::from_min_size(
+                                    egui::pos2(x.right() + 8., rect.top() + 3.),
+                                    vec2(8., row - 6.),
+                                ),
+                                1.,
+                                p.text.gamma_multiply(0.8),
+                            );
+                        }
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(400));
+                        continue;
+                    };
+                    let color = match l.tone {
+                        Tone::Prompt => p.accent2,
+                        Tone::Info | Tone::Open => p.text,
+                        Tone::Good => p.good,
+                        Tone::Quiet => p.muted.gamma_multiply(0.75),
+                        Tone::Warn => p.warn,
+                    };
+                    painter.text(
+                        rect.left_center(),
+                        egui::Align2::LEFT_CENTER,
+                        &l.text,
+                        font.clone(),
+                        color,
+                    );
+                }
+            });
         if clear {
             self.term.lines.clear();
+            self.term.changes += 1;
         }
     }
 
@@ -1878,7 +2014,7 @@ impl App {
         };
         if custom {
             self.set_preset(Preset::Custom);
-            if ports == 0 && !self.listen {
+            if ports == 0 {
                 ui.colored_label(p.bad, "Wybierz od 1 do 4096 portów TCP.");
             }
         }
@@ -1893,15 +2029,6 @@ impl App {
         );
         ui.add(egui::Label::new(Text::new(&label).size(11.).color(p.muted)).truncate())
             .on_hover_text(label);
-        if custom {
-            theme::switch_row(
-                &p,
-                ui,
-                &mut self.listen,
-                "Tylko nasłuch (bez wysyłania pakietów)",
-            );
-            self.set_preset(Preset::Custom);
-        }
     }
 
     fn ot_probes(&mut self, ui: &mut Ui, inner: f32, active: bool) {
@@ -2001,48 +2128,6 @@ impl App {
             tcp::default_ports(self.profile).len()
         } as u64;
         (arp + hosts * ports * 4) / u64::from(limits.per_second) / 60 + 1
-    }
-
-    fn import_card(&mut self, ui: &mut Ui, width: f32) {
-        let p = self.p;
-        card(&p).show(ui, |ui| {
-            let inner = width - 38.;
-            ui.set_width(inner);
-            theme::heading(&p, ui, "Import z pliku");
-            ui.label(
-                Text::new("Tabele ARP/LLDP/FDB/DHCP z przełączników (CSV, XLSX) albo zapis ruchu (PCAP, PCAPNG). Każdy plik tworzy osobny przegląd.")
-                    .size(12.5)
-                    .color(p.muted),
-            );
-            ui.add_space(6.);
-            ui.horizontal(|ui| {
-                ui.label(Text::new("Tabela bez oznaczeń to").size(13.).color(p.muted));
-                egui::ComboBox::from_id_salt("section")
-                    .width(90.)
-                    .selected_text(self.section)
-                    .show_ui(ui, |ui| {
-                        for name in crate::sources::offline::SECTIONS {
-                            ui.selectable_value(&mut self.section, name, name);
-                        }
-                    });
-                ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                    if self.job.is_some() {
-                        if ui.add(ghost(&p, "Anuluj")).clicked() {
-                            self.stop_all();
-                        }
-                        ui.spinner();
-                    } else if ui
-                        .add_enabled(
-                            !self.busy() && !self.project.locked() && self.pending.is_none(),
-                            ghost(&p, "Wybierz plik…"),
-                        )
-                        .clicked()
-                    {
-                        self.action(Self::import);
-                    }
-                });
-            });
-        });
     }
 }
 
@@ -2224,5 +2309,25 @@ mod tests {
         t.command("arp-scan");
         t.finish_command(true);
         assert!(t.lines.back().unwrap().tone == Tone::Warn);
+    }
+
+    #[test]
+    fn verbose_hides_closed_and_filtered_lines_until_enabled() {
+        let mut t = Terminal::default();
+        t.announce("nexora-scan --profile ot");
+        t.command("tcp-connect -p 502 --hosts 1");
+        t.push(Tone::Good, "tcp  10.0.0.1:502  otwarty");
+        t.push_detail(Tone::Quiet, "tcp  10.0.0.1:80  filtrowany");
+        t.finish_command(false);
+        let quiet = t.text();
+        assert!(quiet.contains("nexora-scan --profile ot"));
+        assert!(quiet.contains("otwarty"));
+        assert!(!quiet.contains("10.0.0.1:80"));
+        // Root komenda nie dostaje własnego podsumowania.
+        assert_eq!(quiet.matches("└─").count(), 1);
+        assert!(quiet.contains("└─ tcp-connect: "), "{quiet}");
+        t.verbose = true;
+        assert!(t.text().contains("10.0.0.1:80  filtrowany"));
+        assert_eq!(t.visible().len(), t.lines.len());
     }
 }

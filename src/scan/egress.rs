@@ -9,6 +9,11 @@ use super::tcp;
 pub const TCP_TARGETS: [Ipv4Addr; 2] = [Ipv4Addr::new(1, 1, 1, 1), Ipv4Addr::new(9, 9, 9, 9)];
 pub const PATH_TARGET: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
 pub const DNS_NAME: &str = "example.com";
+/// Serwer OpenDNS odpowiada na „myip.opendns.com” adresem, z którego przyszło pytanie.
+pub const MYIP_SERVER: Ipv4Addr = Ipv4Addr::new(208, 67, 222, 222);
+pub const MYIP_NAME: &str = "myip.opendns.com";
+/// Akamai odpowiada na „whoami.akamai.net” adresem resolvera, który pyta w Internecie.
+pub const WHOAMI_NAME: &str = "whoami.akamai.net";
 pub const HOPS: u8 = 8;
 const TCP_WAIT: Duration = Duration::from_secs(3);
 const DNS_WAIT: Duration = Duration::from_secs(2);
@@ -38,11 +43,16 @@ impl Egress {
 pub struct Report {
     pub result: Egress,
     pub checks: Vec<String>,
+    /// Publiczny adres, z którego ruch wychodzi do Internetu (jeśli ustalony).
+    pub public: Option<String>,
 }
 
 impl Report {
     pub fn line(&self) -> String {
-        format!("Wyjście: {}", self.result.label())
+        match &self.public {
+            Some(ip) => format!("Wyjście: {} · publiczny adres {ip}", self.result.label()),
+            None => format!("Wyjście: {}", self.result.label()),
+        }
     }
 
     pub fn value(&self) -> String {
@@ -100,12 +110,32 @@ pub(super) fn test_with_progress(
         record: &mut record,
     };
     let resolver = station.dns.iter().copied().find(IpAddr::is_ipv4);
+    let mut public = None;
     if let Some(server) = resolver {
         checks_api.dns(server, DNS_NAME);
+        // Adres, z którego resolver tej sieci wychodzi do Internetu.
+        if let Some(ip) = checks_api.dns(server, WHOAMI_NAME).first() {
+            (checks_api.record)(format!(
+                "DNS wychodzi do Internetu z adresu {ip} (resolver {server})"
+            ));
+            public = Some(format!("{ip} (DNS)"));
+        }
     } else {
         (checks_api.record)("DNS: brak serwera DNS na karcie".into());
     }
+    if station.gateway.is_none() {
+        for ip in TCP_TARGETS {
+            (checks_api.record)(format!(
+                "TCP {ip}:443 i DNS {ip}:53: pominięto, brak bramy domyślnej"
+            ));
+        }
+    }
     if station.gateway.is_some() {
+        // Publiczny adres tej stacji: OpenDNS odsyła adres nadawcy pytania.
+        if let Some(ip) = checks_api.dns(IpAddr::V4(MYIP_SERVER), MYIP_NAME).first() {
+            (checks_api.record)(format!("Publiczny adres wyjścia: {ip}"));
+            public = Some(ip.to_string());
+        }
         for ip in TCP_TARGETS {
             checks_api.tcp(ip, "");
         }
@@ -139,7 +169,11 @@ pub(super) fn test_with_progress(
     } else {
         Egress::Closed
     };
-    Report { result, checks }
+    Report {
+        result,
+        checks,
+        public,
+    }
 }
 
 fn public_v4(ip: Ipv4Addr) -> bool {
@@ -239,7 +273,7 @@ impl Checks<'_, '_> {
             self.seen.unsure = true;
             return;
         };
-        if (self.cancelled)() || !self.slot.wait(&tcp::connect_schedule(period)) {
+        if (self.cancelled)() || !tcp::wait_connect(self.slot, period) {
             self.seen.unsure = true;
             return;
         }
@@ -376,7 +410,11 @@ mod tests {
         let net = lab(Some(true), true, &[[192, 0, 2, 1], [198, 51, 100, 1]]);
         let r = run(&net, true);
         assert_eq!(r.result, Egress::Open, "{:?}", r.checks);
-        assert_eq!(r.line(), "Wyjście: jest");
+        // Resolver laboratorium odpowiada na każde pytanie, także „whoami”.
+        assert_eq!(
+            r.line(),
+            "Wyjście: jest · publiczny adres 93.184.215.14 (DNS)"
+        );
         assert!(
             r.checks
                 .iter()
@@ -389,6 +427,37 @@ mod tests {
                 .iter()
                 .all(|p| p.port == 0 || [53, 443].contains(&p.port))
         );
+    }
+
+    #[test]
+    fn public_exit_address_comes_from_opendns() {
+        let mut net = lab(Some(false), true, &[]);
+        let mut opendns = FakeHost::default();
+        opendns.udp.insert(53, answer(true));
+        net.hosts.insert(IpAddr::V4(MYIP_SERVER), opendns);
+        let r = run(&net, true);
+        assert_eq!(r.line(), "Wyjście: jest · publiczny adres 93.184.215.14");
+        assert!(
+            r.checks
+                .iter()
+                .any(|c| c == "Publiczny adres wyjścia: 93.184.215.14")
+        );
+    }
+
+    #[test]
+    fn without_a_gateway_the_public_address_is_not_asked() {
+        let mut net = lab(Some(false), false, &[]);
+        let mut opendns = FakeHost::default();
+        opendns.udp.insert(53, answer(true));
+        net.hosts.insert(IpAddr::V4(MYIP_SERVER), opendns);
+        let r = run(&net, false);
+        assert_eq!(r.public, None);
+        assert!(
+            net.packets()
+                .iter()
+                .all(|p| p.target != IpAddr::V4(MYIP_SERVER))
+        );
+        assert!(r.checks.iter().any(|c| c.contains("brak bramy domyślnej")));
     }
 
     #[test]

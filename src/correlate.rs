@@ -141,7 +141,22 @@ impl Lookup {
         if i.macs.len() != 1 {
             return None;
         }
-        let ids = self.by_mac.get(&(i.scope.clone(), *i.macs.first()?))?;
+        let mac = *i.macs.first()?;
+        if let Some(ids) = self.by_mac.get(&(i.scope.clone(), mac)) {
+            return (ids.len() == 1).then(|| *ids.first().unwrap());
+        }
+        // VLAN z tablicy FDB mówi tylko, gdzie widziano MAC. Gdy jedna strona
+        // nie zna VLAN (np. host z IP przez VPN albo sąsiad LLDP), ten sam MAC
+        // w tym samym segmencie to ten sam host, jeśli kandydat jest jeden.
+        let (segment, vlan) = &i.scope;
+        let ids = self
+            .by_mac
+            .iter()
+            .filter(|(((s, v), m), _)| {
+                *m == mac && s == segment && (v.is_empty() || vlan.is_empty())
+            })
+            .flat_map(|(_, ids)| ids.iter().copied())
+            .collect::<Ids>();
         (ids.len() == 1).then(|| *ids.first().unwrap())
     }
     /// Jedyny wcześniejszy host z tą samą parą IP i MAC (także MAC lokalnym).

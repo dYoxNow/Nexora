@@ -23,7 +23,7 @@ const SOURCE_NOTE: &str = "ręczne sprawdzenie OT";
 const CHECKED: &str = " · sprawdzono: ";
 const WIDTH: f32 = 520.;
 
-fn protocol_name(key: &str) -> &'static str {
+pub(super) fn protocol_name(key: &str) -> &'static str {
     let key = if key == "opcua" { "opc_ua" } else { key };
     PROTOCOLS
         .iter()
@@ -331,11 +331,14 @@ impl App {
                     probe,
                     result,
                 } => {
-                    let (tone, text) = match result {
-                        CheckResult::Found(_) => (Tone::Good, "rozpoznano".to_owned()),
-                        CheckResult::NoAnswer => (Tone::Quiet, "brak odpowiedzi".to_owned()),
-                        CheckResult::PortClosed => (Tone::Warn, "port nie jest już otwarty".into()),
-                        CheckResult::Skipped => (Tone::Quiet, "pominięto".to_owned()),
+                    let tone = match result {
+                        CheckResult::Found(_) => Tone::Good,
+                        CheckResult::PortClosed | CheckResult::Closed => Tone::Warn,
+                        _ => Tone::Quiet,
+                    };
+                    let text = match result {
+                        CheckResult::Found(_) => "rozpoznano".to_owned(),
+                        other => other.label(),
                     };
                     self.term.push(
                         tone,

@@ -15,7 +15,7 @@ use crate::{
     reports::{self, offline::Report},
     scan::plan::{OtOptions, Profile},
     store::Store,
-    topology::offline::{Layout, Map, View},
+    topology::offline::{Map, View},
 };
 use anyhow::{Context as _, Result, ensure};
 use eframe::egui::{
@@ -49,11 +49,13 @@ struct Dirty {
     site: bool,
     host: bool,
     settings: bool,
+    map: bool,
+    terminal: bool,
 }
 
 impl Dirty {
     fn any(self) -> bool {
-        self.site || self.host || self.settings
+        self.site || self.host || self.settings || self.map || self.terminal
     }
 }
 
@@ -63,7 +65,6 @@ struct App {
     project: Project,
     message: String,
     operator: String,
-    section: &'static str,
     legacy: Option<PathBuf>,
     job: Option<Job>,
     pending: Option<Review>,
@@ -79,8 +80,7 @@ struct App {
     filters: hosts::Filters,
     table_state: hosts::TableState,
     view: View,
-    layout: Layout,
-    pins: BTreeMap<Uuid, [f32; 2]>,
+    board: map::Board,
     focus_search: bool,
     wide: bool,
     settings: bool,
@@ -95,7 +95,6 @@ struct App {
     preset: scan::Preset,
     profile: Profile,
     custom: crate::scan::rate::Limits,
-    listen: bool,
     ot: OtOptions,
     ot_ports: BTreeMap<String, String>,
     assume_up: bool,
@@ -130,7 +129,6 @@ impl Default for App {
             project: Project::default(),
             message: String::new(),
             operator: String::new(),
-            section: "arp",
             legacy: None,
             job: None,
             pending: None,
@@ -146,8 +144,7 @@ impl Default for App {
             filters: hosts::Filters::default(),
             table_state: hosts::TableState::default(),
             view: View::L3,
-            layout: Layout::Layered,
-            pins: BTreeMap::new(),
+            board: map::Board::default(),
             focus_search: false,
             wide: true,
             settings: false,
@@ -161,7 +158,6 @@ impl Default for App {
             preset: scan::Preset::Ot,
             profile: Profile::OtSafe,
             custom: Profile::OtSafe.limits(),
-            listen: false,
             ot: OtOptions::default(),
             ot_ports: BTreeMap::new(),
             assume_up: false,
@@ -696,6 +692,10 @@ impl App {
             self.cards_loaded = true;
             self.action(Self::load_cards);
         }
+        if self.term.changes != self.term.saved {
+            self.term.saved = self.term.changes;
+            self.touch(|d| d.terminal = true);
+        }
         self.autosave_tick(&ctx);
         self.save_prefs();
         let p = self.p;
@@ -920,7 +920,8 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
-        self.shell(root)
+        self.shell(root);
+        theme::pointer_on_clickable(root.ctx());
     }
 }
 

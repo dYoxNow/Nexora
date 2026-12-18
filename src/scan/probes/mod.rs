@@ -99,7 +99,50 @@ pub fn clean(raw: &str) -> String {
 }
 
 pub fn text(bytes: &[u8]) -> String {
-    clean(&String::from_utf8_lossy(bytes))
+    clean(&String::from_utf8_lossy(&strip_terminal(bytes)))
+}
+
+/// Usuwa negocjację Telnet (IAC …) i sekwencje sterujące ANSI (ESC [ …),
+/// które w banerach konsol przełączników wyglądają jak „�� [0m [2J”.
+pub fn strip_terminal(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            0xff => {
+                // IAC SB … IAC SE albo IAC polecenie [opcja].
+                match bytes.get(i + 1) {
+                    Some(0xfa) => {
+                        i += 2;
+                        while i < bytes.len()
+                            && !(bytes[i] == 0xff && bytes.get(i + 1) == Some(&0xf0))
+                        {
+                            i += 1;
+                        }
+                        i += 2;
+                    }
+                    Some(0xfb..=0xfe) => i += 3,
+                    Some(_) => i += 2,
+                    None => i += 1,
+                }
+            }
+            0x1b => {
+                i += 1;
+                if bytes.get(i) == Some(&b'[') {
+                    i += 1;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                }
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 pub fn field(bytes: &[u8]) -> String {
@@ -156,3 +199,26 @@ pub fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 pub mod recorded;
+
+#[cfg(test)]
+mod banner_tests {
+    use super::*;
+
+    #[test]
+    fn telnet_negotiation_and_ansi_codes_are_dropped() {
+        let raw = b"\xff\xfb\x01\xff\xfb\x03\xff\xfd\x18\x1b[0m\x1b[2J\r\nMOXA EtherDevice Switch EDS-408A\r\n";
+        assert_eq!(text(raw), "MOXA EtherDevice Switch EDS-408A");
+        let sub = b"\xff\xfa\x18\x01\xff\xf0login:";
+        assert_eq!(text(sub), "login:");
+    }
+
+    #[test]
+    fn http_realm_keeps_only_the_name() {
+        let page = b"HTTP/1.1 401 Unauthorized\r\nServer: lighttpd/1.4.37\r\nWWW-Authenticate: Digest realm=\"Autentykacja\", nonce=\"151f9a8a\", qop=\"auth\"\r\n\r\n";
+        let (detail, _) = web::summary(page).unwrap();
+        assert_eq!(
+            detail,
+            "HTTP 401 · lighttpd/1.4.37 · logowanie \"Autentykacja\""
+        );
+    }
+}

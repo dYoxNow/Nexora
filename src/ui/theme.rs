@@ -568,3 +568,68 @@ pub fn wordmark(ui: &mut Ui, p: &Palette) {
     }
     ui.label(job);
 }
+
+/// Kursor „rączki” nad każdym aktywnym, klikalnym elementem (przyciski,
+/// pola wyboru, listy, nagłówki), o ile widżet nie ustawił własnego kursora.
+pub fn pointer_on_clickable(ctx: &egui::Context) {
+    if ctx.output(|o| o.cursor_icon) != egui::CursorIcon::Default {
+        return;
+    }
+    let hovered = ctx.interaction_snapshot(|i| i.hovered.clone());
+    let clickable = ctx.viewport(|v| {
+        hovered.iter().any(|id| {
+            v.this_pass
+                .widgets
+                .get(*id)
+                .is_some_and(|w| w.enabled && w.sense.senses_click())
+        })
+    });
+    if clickable {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    fn cursor_over(widget: impl Fn(&mut Ui) -> Response) -> egui::CursorIcon {
+        let ctx = egui::Context::default();
+        let mut at = egui::Rect::NOTHING;
+        let mut icon = egui::CursorIcon::Default;
+        for frame in 0..4 {
+            let mut input = egui::RawInput::default();
+            if frame > 0 {
+                input.events.push(egui::Event::PointerMoved(at.center()));
+            }
+            let mut out = ctx.run_ui(input, |ui| {
+                at = widget(ui).rect;
+                pointer_on_clickable(ui.ctx());
+            });
+            out.textures_delta.clear();
+            icon = out.platform_output.cursor_icon;
+        }
+        icon
+    }
+
+    #[test]
+    fn clickable_widgets_show_a_pointing_hand() {
+        let p = DARK;
+        assert_eq!(
+            cursor_over(|ui| ui.add(ghost(&p, "Pełny skan TCP"))),
+            egui::CursorIcon::PointingHand
+        );
+        assert_eq!(
+            cursor_over(|ui| ui.checkbox(&mut true, "Nowy")),
+            egui::CursorIcon::PointingHand
+        );
+        assert_eq!(
+            cursor_over(|ui| ui.add_enabled(false, ghost(&p, "Wyłączony"))),
+            egui::CursorIcon::Default
+        );
+        assert_ne!(
+            cursor_over(|ui| ui.label("Tekst")),
+            egui::CursorIcon::PointingHand
+        );
+    }
+}

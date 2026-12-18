@@ -416,3 +416,27 @@ fn reversed_pair_uses_chronology_and_survives_reopen() -> Result<()> {
     assert!(!restored.reversed);
     Ok(())
 }
+
+#[test]
+fn terminal_and_map_are_kept_in_the_project_file() -> Result<()> {
+    let ctx = egui::Context::default();
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("log.nexora");
+    drop(Store::create(&path, "Test")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    app.term
+        .push(scan::Tone::Good, "tcp    192.0.2.7:502  otwarty  Modbus");
+    frame(&mut app, &ctx, vec2(1366., 768.));
+    assert!(app.dirty.terminal);
+    app.flush()?;
+    // Inny projekt nie dziedziczy dziennika, a ponowne otwarcie go przywraca.
+    let other = d.path().join("other.nexora");
+    drop(Store::create(&other, "Inny")?);
+    app.open(other)?;
+    assert!(!app.term.contains("192.0.2.7:502"));
+    app.open(path)?;
+    assert!(app.term.contains("192.0.2.7:502  otwarty  Modbus"));
+    assert!(!app.dirty.any());
+    Ok(())
+}

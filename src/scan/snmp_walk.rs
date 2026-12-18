@@ -24,6 +24,11 @@ pub const REM_CHASSIS_TYPE: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 4];
 pub const REM_CHASSIS: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 5];
 pub const REM_PORT_TYPE: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 6];
 pub const REM_PORT: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 7];
+pub const REM_SYS_NAME: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 1, 1, 9];
+/// lldpRemManAddrIfSubtype: indeks zawiera adres zarządzania sąsiada.
+pub const REM_MAN_ADDR: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 2, 1, 3];
+/// ipNetToMediaPhysAddress: tablica ARP przełącznika (ifIndex.a.b.c.d → MAC).
+pub const ARP_PHYS: &[u32] = &[1, 3, 6, 1, 2, 1, 4, 22, 1, 2];
 
 pub const REQUESTS: usize = 1500;
 pub const ROWS: usize = 8192;
@@ -157,6 +162,9 @@ pub struct Tables {
     pub rem_chassis: Column,
     pub rem_port_type: Column,
     pub rem_port: Column,
+    pub rem_sys_name: Column,
+    pub rem_man_addr: Column,
+    pub arp: Column,
 }
 
 impl Tables {
@@ -183,8 +191,35 @@ impl Tables {
             t.rem_chassis = w.column(REM_CHASSIS);
             t.rem_port_type = w.column(REM_PORT_TYPE);
             t.rem_port = w.column(REM_PORT);
+            if !t.rem_chassis.is_empty() {
+                t.rem_sys_name = w.column(REM_SYS_NAME);
+                t.rem_man_addr = w.column(REM_MAN_ADDR);
+            }
+        }
+        // Tablica ARP tylko od przełącznika, który odpowiedział tablicami mostu.
+        if !t.is_empty() {
+            t.arp = w.column(ARP_PHYS);
         }
         t
+    }
+
+    /// Adres IPv4 zarządzania sąsiada LLDP o indeksie `[czas, port, nr]`.
+    fn neighbor_address(&self, index: &[u32]) -> Option<IpAddr> {
+        self.rem_man_addr.keys().find_map(|k| {
+            let (head, rest) = k.split_at_checked(3)?;
+            if head != index {
+                return None;
+            }
+            match rest {
+                [1, 4, a, b, c, d] => Some(IpAddr::from([
+                    u8::try_from(*a).ok()?,
+                    u8::try_from(*b).ok()?,
+                    u8::try_from(*c).ok()?,
+                    u8::try_from(*d).ok()?,
+                ])),
+                _ => None,
+            }
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -307,11 +342,22 @@ impl Tables {
                     .get(index)
                     .map(|v| port(rt, &v.value))
                     .unwrap_or_default();
+                let to_ip = self
+                    .neighbor_address(index)
+                    .map(|ip| ip.to_string())
+                    .unwrap_or_default();
+                let to_name = self
+                    .rem_sys_name
+                    .get(index)
+                    .map(|b| text(&b.value))
+                    .unwrap_or_default();
                 push(
                     "lldp",
                     vec![
                         ("from", device.to_owned()),
                         ("to", to),
+                        ("to_ip", to_ip),
+                        ("to_name", to_name),
                         ("chassis_a_type", kind.to_string()),
                         ("chassis_b_type", remote_kind.to_string()),
                         ("port_a", port_a),
@@ -322,6 +368,23 @@ impl Tables {
                     ],
                 );
             }
+        }
+        for (index, b) in &self.arp {
+            let (Some(mac), [_, a, bb, c, d]) = (mac_of(&b.value), index.as_slice()) else {
+                continue;
+            };
+            let Some(ip) = [a, bb, c, d]
+                .iter()
+                .map(|v| u8::try_from(**v).ok())
+                .collect::<Option<Vec<u8>>>()
+                .and_then(|o| <[u8; 4]>::try_from(o).ok())
+            else {
+                continue;
+            };
+            push(
+                "arp",
+                vec![("ip", IpAddr::from(ip).to_string()), ("mac", mac)],
+            );
         }
         out.retain(|r| r.section != "lldp" || !r.get("to").is_empty());
         out
@@ -405,6 +468,22 @@ pub mod agent {
         pub index: u32,
         pub name: &'a str,
         pub peer: Option<([u8; 6], &'a str)>,
+    }
+
+    /// Wiersz tablicy ARP przełącznika.
+    pub fn arp(mib: &mut Mib, ip: [u8; 4], mac: [u8; 6]) {
+        let index: Vec<u32> = [1u32].into_iter().chain(ip.map(u32::from)).collect();
+        put(mib, ARP_PHYS, &index, 0x04, &mac);
+    }
+
+    /// Adres zarządzania i nazwa sąsiada LLDP na porcie `port`.
+    pub fn neighbor(mib: &mut Mib, port: u32, ip: [u8; 4], name: &str) {
+        let index: Vec<u32> = [0, port, 1, 1, 4]
+            .into_iter()
+            .chain(ip.map(u32::from))
+            .collect();
+        put(mib, REM_MAN_ADDR, &index, 0x02, &int_value(2));
+        put(mib, REM_SYS_NAME, &[0, port, 1], 0x04, name.as_bytes());
     }
 
     pub fn switch(chassis: [u8; 6], ports: &[Port<'_>], fdb: &[(u32, [u8; 6])]) -> Mib {

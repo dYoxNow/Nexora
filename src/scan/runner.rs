@@ -216,6 +216,14 @@ fn card_sources6(card: &Adapter) -> Vec<Ipv6Addr> {
 }
 
 /// Ręczne sprawdzenie usług OT na wybranych portach jednego hosta.
+/// Jeden pusty odstęp między seriami pojedynczych pakietów (ping, UDP) a
+/// połączeniami TCP. ACK potwierdzenia połączenia wysyła system zaraz po SYN,
+/// więc bez tej przerwy SYN i ACK mogłyby razem przekroczyć limit pakietów/s.
+fn pause(limits: &SafetyLimits) {
+    let per_second = limits.limits().per_second.max(1);
+    thread::sleep(Duration::from_secs(1) / per_second);
+}
+
 #[derive(Clone, Debug)]
 pub struct TargetedProbe {
     pub ip: IpAddr,
@@ -308,25 +316,23 @@ pub fn probe_ports(
                         } else if found {
                             CheckResult::Skipped
                         } else {
-                            match service::check(&*api, &slot, src, target, probe, &cancelled) {
-                                Some(id) => {
-                                    found = true;
-                                    let name = id.name.clone();
-                                    emit(ScanEvent::Service {
-                                        target,
-                                        proto: "tcp",
-                                        probe: id.probe,
-                                        state: PortState::Open,
-                                        source: Source::OtCheck,
-                                        name: id.name,
-                                        detail: id.detail,
-                                        fields: id.fields,
-                                        at: now(),
-                                    });
-                                    CheckResult::Found(name)
-                                }
-                                None => CheckResult::NoAnswer,
+                            let (hit, result) =
+                                service::check(&*api, &slot, src, target, probe, &cancelled);
+                            if let Some(id) = hit {
+                                found = true;
+                                emit(ScanEvent::Service {
+                                    target,
+                                    proto: "tcp",
+                                    probe: id.probe,
+                                    state: PortState::Open,
+                                    source: Source::OtCheck,
+                                    name: id.name,
+                                    detail: id.detail,
+                                    fields: id.fields,
+                                    at: now(),
+                                });
                             }
+                            result
                         };
                         emit(ScanEvent::OtChecked {
                             target,
@@ -421,6 +427,7 @@ impl Ctx {
                     if !hosts.is_empty() && (!self.ports.is_empty() || !self.full_tcp.is_empty()) {
                         self.emit(ScanEvent::Stage(Stage::Tcp(hosts.len())));
                     }
+                    pause(&limits);
                     self.ports(&limits, &hosts);
                 }
                 if self.identify && !self.cancelled() {
@@ -431,6 +438,7 @@ impl Ctx {
                     self.switches(&limits, &switches);
                 }
                 if self.egress && !self.cancelled() {
+                    pause(&limits);
                     self.egress(&limits);
                 }
                 done.store(true, Ordering::Release);
@@ -675,6 +683,13 @@ impl Ctx {
                 fields: id.fields,
                 at: now(),
             });
+            for (probe, result) in id.attempts {
+                self.emit(ScanEvent::OtChecked {
+                    target,
+                    probe,
+                    result,
+                });
+            }
         }
     }
 
@@ -900,6 +915,7 @@ impl Ctx {
                     detail: found.detail,
                     fields: found.fields,
                     probe: found.probe,
+                    attempts: Vec::new(),
                 };
                 seen.insert(ip);
                 self.emit(ScanEvent::Service {

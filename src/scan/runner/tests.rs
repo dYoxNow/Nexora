@@ -1,5 +1,5 @@
 use super::*;
-use crate::model::Scan;
+use crate::model::{ObservationKey, Scan};
 use crate::scan::events::CheckResult;
 use crate::scan::events::Recorder;
 use crate::scan::fake::{FakeHost, FakeNet, Kind, Packet};
@@ -178,7 +178,8 @@ fn finds_lab_hosts_on_link_and_behind_the_gateway() {
         icmp.iter()
             .all(|p| matches!(p.target, IpAddr::V4(v) if v.octets()[0] == 198))
     );
-    assert_eq!(icmp.len(), 2);
+    // Host za bramą odpowiada na pierwszy ping, adres bez hosta dostaje 3 próby.
+    assert_eq!(icmp.len(), 1 + icmp::ATTEMPTS as usize);
 
     let scan = record(&r.events);
     assert_eq!(scan.status, ScanStatus::Complete);
@@ -621,6 +622,29 @@ fn listed_ot_ports_join_the_tcp_scan() {
 }
 
 #[test]
+fn scan_reports_every_ot_query_even_without_answer() {
+    let mut net = site();
+    let host = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    host.ports.insert(10502, PortState::Open);
+    let mut p = identifying(OtOptions {
+        modbus: true,
+        ports: [("modbus", vec![502, 10502])].into(),
+        ..Default::default()
+    });
+    p.ranges = vec!["192.0.2.10/32".into()];
+    p.tcp_ports = vec![502];
+    let r = run(net, &p);
+    let results = checked(&r.events);
+    assert!(results.contains(&(502, "modbus", CheckResult::Found("Modbus TCP".into()))));
+    assert!(
+        results.contains(&(10502, "modbus", CheckResult::NoAnswer)),
+        "silent port is reported, not dropped: {results:?}"
+    );
+    assert!(peak(&r.net.packets()) <= 20);
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
+}
+
+#[test]
 fn listed_ports_of_disabled_queries_are_not_scanned() {
     let mut p = identifying(OtOptions {
         ports: [("modbus", vec![10502]), ("opc_ua", vec![5000, 4841])].into(),
@@ -749,6 +773,96 @@ fn switches_answering_snmp_give_layer_two_links() {
 }
 
 #[test]
+fn switch_tables_tie_macs_to_ip_hosts_behind_a_vpn() {
+    use crate::scan::fake::Responder;
+    use crate::scan::snmp_walk::agent::{Port, answer, arp, int_value, neighbor, put, switch};
+    let sw_mac = [0x00, 0x90, 0xe8, 0x9d, 0x8b, 0x01];
+    let gw_mac = [0xd0, 0xea, 0x11, 0x5e, 0xcf, 0x73];
+    let pc_mac = [0x00, 0x03, 0x2d, 0x4c, 0x8f, 0xf3];
+    let mut mib = switch(
+        sw_mac,
+        &[
+            Port {
+                index: 1,
+                name: "port 1",
+                peer: Some((gw_mac, "ether1")),
+            },
+            Port {
+                index: 5,
+                name: "port 5",
+                peer: None,
+            },
+        ],
+        &[(5, pc_mac), (1, gw_mac)],
+    );
+    neighbor(&mut mib, 1, [192, 0, 2, 1], "router");
+    arp(&mut mib, [192, 0, 2, 20], pc_mac);
+    put(&mut mib, &[1, 3, 6, 1, 2, 1, 1, 1, 0], &[], 0x04, b"switch");
+    put(
+        &mut mib,
+        &[1, 3, 6, 1, 2, 1, 1, 5, 0],
+        &[],
+        0x04,
+        b"BAR-ST1-SW1",
+    );
+    put(
+        &mut mib,
+        &[1, 3, 6, 1, 2, 1, 1, 7, 0],
+        &[],
+        0x02,
+        &int_value(6),
+    );
+    let mut net = FakeNet::lab();
+    for host in net.hosts.values_mut() {
+        host.icmp_ttl = Some(64);
+    }
+    net.hosts
+        .get_mut(&ip([192, 0, 2, 10]))
+        .unwrap()
+        .udp
+        .insert(161, Responder::new(move |req| answer(&mib, b"public", req)));
+    let vpn = Adapter {
+        no_arp: true,
+        gateways: Vec::new(),
+        ..card()
+    };
+    let mut p = identifying(OtOptions::default());
+    p.ranges = vec!["192.0.2.0/27".into()];
+    let r = run_with(net, &p, &vpn, None);
+    assert!(
+        r.events
+            .iter()
+            .any(|e| matches!(e, ScanEvent::Switch { .. }))
+    );
+    let review = crate::correlate::correlate(record(&r.events), &[], &[]);
+    let lookup = crate::classify::index(&review.scan);
+    let with_mac = |mac: &str| {
+        review
+            .hosts
+            .iter()
+            .filter(|h| lookup[&h.id].values(ObservationKey::Mac).any(|m| m == mac))
+            .map(|h| lookup[&h.id].values(ObservationKey::Ip).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        with_mac("00:90:E8:9D:8B:01"),
+        vec![vec!["192.0.2.10"]],
+        "switch itself"
+    );
+    assert_eq!(
+        with_mac("D0:EA:11:5E:CF:73"),
+        vec![vec!["192.0.2.1"]],
+        "LLDP management address"
+    );
+    assert_eq!(
+        with_mac("00:03:2D:4C:8F:F3"),
+        vec![vec!["192.0.2.20"]],
+        "switch ARP table"
+    );
+    assert!(peak(&r.net.packets()) <= 20);
+}
+
+#[test]
 fn no_switch_walk_without_the_bridge_bit() {
     let r = run(site(), &identifying(OtOptions::default()));
     assert!(
@@ -797,6 +911,56 @@ fn egress_test_runs_only_when_asked_and_is_kept_on_the_station() {
     );
     let packets = r.net.packets();
     assert!(peak(&packets) <= 20, "peak {}", peak(&packets));
+}
+
+#[test]
+fn hosts_losing_the_first_pings_are_still_found_behind_a_vpn() {
+    let tunnel = Adapter {
+        if_type: 23,
+        kind: "VPN".into(),
+        ips: vec!["10.9.0.5/32".into()],
+        gateways: Vec::new(),
+        no_arp: true,
+        routes: vec!["10.20.30.0/24".into()],
+        ..card()
+    };
+    let p = ScanPlan {
+        profile: Profile::OtSafe,
+        ranges: vec!["10.20.30.1-10.20.30.4".into()],
+        tcp_ports: vec![502],
+        identify: false,
+        ..ScanPlan::from_adapter(&tunnel)
+    };
+    let host = |drop| FakeHost {
+        icmp_ttl: Some(64),
+        icmp_drop: drop,
+        ..FakeHost::default()
+    };
+    let net = FakeNet::default()
+        .with([10, 20, 30, 1], host(0))
+        .with([10, 20, 30, 2], host(1))
+        .with([10, 20, 30, 3], host(2))
+        .with([10, 20, 30, 4], host(3));
+    let r = run_with(net, &p, &tunnel, None);
+    assert_eq!(
+        up(&r.events),
+        [
+            (ip([10, 20, 30, 1]), Source::Icmp),
+            (ip([10, 20, 30, 2]), Source::Icmp),
+            (ip([10, 20, 30, 3]), Source::Icmp),
+        ],
+        "a host that ignores three pings stays unseen"
+    );
+    let pings = |target| {
+        r.net
+            .packets()
+            .iter()
+            .filter(|p| p.kind == Kind::Icmp && p.target == ip(target))
+            .count()
+    };
+    assert_eq!(pings([10, 20, 30, 1]), 1, "no retry after an answer");
+    assert_eq!(pings([10, 20, 30, 4]), 3, "at most three pings");
+    assert!(peak(&r.net.packets()) <= 20);
 }
 
 #[test]
