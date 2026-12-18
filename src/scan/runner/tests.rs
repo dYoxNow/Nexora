@@ -576,6 +576,94 @@ fn closed_modbus_port_receives_no_application_data() {
     assert!(r.net.max_active().values().all(|n| *n <= 1));
 }
 
+fn started(events: &[ScanEvent]) -> (Vec<u16>, usize) {
+    events
+        .iter()
+        .find_map(|e| match e {
+            ScanEvent::Started {
+                ports, ot_ports, ..
+            } => Some((ports.clone(), *ot_ports)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+#[test]
+fn listed_ot_ports_join_the_tcp_scan() {
+    let mut net = site();
+    let host = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    host.ports.insert(502, PortState::Closed);
+    host.ports.insert(10502, PortState::Open);
+    let response = host.replies.remove(&502).unwrap();
+    host.replies.insert(10502, response);
+    let mut p = identifying(OtOptions {
+        modbus: true,
+        ports: [("modbus", vec![502, 10502])].into(),
+        ..Default::default()
+    });
+    p.ranges = vec!["192.0.2.10/32".into()];
+    p.tcp_ports = vec![502];
+    let r = run(net, &p);
+    assert_eq!(started(&r.events), (vec![502, 10502], 1));
+    let scan = record(&r.events);
+    assert_eq!(
+        service(&scan, [192, 0, 2, 10], "tcp", 10502).name,
+        "Modbus TCP"
+    );
+    let packets = r.net.packets();
+    let data: Vec<_> = packets.iter().filter(|p| p.kind == Kind::Data).collect();
+    assert_eq!(data.len(), 1, "no banner, TLS or HTTP on a listed port");
+    assert_eq!(data[0].port, 10502);
+    assert_eq!(&data[0].payload[6..], &[0xff, 0x2b, 0x0e, 0x01, 0x00]);
+    assert!(peak(&packets) <= 20);
+    assert!(r.net.max_active().values().all(|n| *n <= 1));
+}
+
+#[test]
+fn listed_ports_of_disabled_queries_are_not_scanned() {
+    let mut p = identifying(OtOptions {
+        ports: [("modbus", vec![10502]), ("opc_ua", vec![5000, 4841])].into(),
+        ..Default::default()
+    });
+    p.ranges = vec!["192.0.2.10/32".into()];
+    p.tcp_ports = vec![502];
+    let r = run(site(), &p);
+    assert_eq!(started(&r.events), (vec![502], 0));
+    assert!(
+        r.net
+            .packets()
+            .iter()
+            .all(|p| ![10502, 5000, 4841].contains(&p.port))
+    );
+}
+
+#[test]
+fn udp_controller_queries_go_only_to_listed_ports_of_live_hosts() {
+    let mut p = identifying(OtOptions {
+        bacnet: true,
+        ports: [("bacnet", vec![47809, 47810]), ("knx", vec![3672])].into(),
+        ..Default::default()
+    });
+    p.tcp_ports = vec![502];
+    let r = run(site(), &p);
+    let live: Vec<IpAddr> = up(&r.events).into_iter().map(|(ip, _)| ip).collect();
+    let ot_udp: Vec<_> = r
+        .net
+        .packets()
+        .into_iter()
+        .filter(|p| p.kind == Kind::Udp && ![161, 137].contains(&p.port))
+        .collect();
+    assert!(!ot_udp.is_empty());
+    for p in &ot_udp {
+        assert!([47809, 47810].contains(&p.port), "port {}", p.port);
+        assert!(live.contains(&p.target), "{} did not answer", p.target);
+    }
+    for port in [47809, 47810] {
+        assert!(ot_udp.iter().any(|p| p.port == port));
+    }
+    assert!(peak(&r.net.packets()) <= 20);
+}
+
 #[test]
 fn switches_answering_snmp_give_layer_two_links() {
     use crate::model::{Confidence, LinkKind};

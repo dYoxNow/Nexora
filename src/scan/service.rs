@@ -50,22 +50,7 @@ pub fn ot_port(port: u16) -> bool {
 }
 
 pub fn ot_enabled(ot: &OtOptions, probe: &str) -> bool {
-    match probe {
-        "modbus" => ot.modbus,
-        "sunspec" => ot.sunspec,
-        "s7" => ot.s7,
-        "mms" => ot.mms,
-        "opcua" => ot.opc_ua,
-        "iec104" => ot.iec104,
-        "dnp3" => ot.dnp3,
-        "enip" => ot.enip,
-        "bacnet" => ot.bacnet,
-        "fins" => ot.fins,
-        "fox" => ot.fox,
-        "knx" => ot.knx,
-        "coap" => ot.coap,
-        _ => false,
-    }
+    ot.enabled(probe)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -266,3 +266,27 @@ fn a_tunnel_scans_the_routed_network_containing_its_address_or_the_narrowest_one
     bare.routes.clear();
     assert_eq!(remote_prefix(&bare).unwrap().to_string(), "10.9.0.0/24");
 }
+
+#[test]
+fn ot_query_ports_come_from_the_field_or_the_default() {
+    let ot = OtOptions {
+        modbus: true,
+        bacnet: true,
+        ports: [
+            ("modbus", vec![502, 10502]),
+            ("opc_ua", vec![5000]),
+            ("bacnet", vec![47809]),
+        ]
+        .into(),
+        ..OtOptions::default()
+    };
+    assert_eq!(ot.ports_for("modbus"), vec![502, 10502]);
+    assert_eq!(ot.ports_for("s7"), vec![102]);
+    assert_eq!(ot.ports_for("opcua"), vec![5000]);
+    assert_eq!(ot.ports_for("bacnet"), vec![47809]);
+    // OPC UA jest wyłączone, a BACnet działa po UDP: dopisywany jest tylko Modbus.
+    assert_eq!(
+        ot.listed_tcp_ports().into_iter().collect::<Vec<_>>(),
+        vec![502, 10502]
+    );
+}

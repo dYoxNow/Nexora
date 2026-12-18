@@ -92,6 +92,7 @@ struct Ctx {
     gateway: Option<Ipv4Addr>,
     point_to_point: bool,
     ports: Vec<u16>,
+    ot_ports: usize,
     full_tcp: Vec<IpAddr>,
     assume_up: bool,
     identify: bool,
@@ -114,7 +115,7 @@ pub fn start(
 ) -> Result<ScanHandle> {
     let summary = plan.validate(card, evidence)?;
     let targets = plan.targets(card, evidence)?;
-    let ports = if plan.tcp_ports.is_empty() {
+    let mut ports = if plan.tcp_ports.is_empty() {
         tcp::default_ports(plan.profile)
     } else {
         let mut ports: Vec<u16> = plan.tcp_ports.iter().copied().filter(|p| *p != 0).collect();
@@ -122,6 +123,7 @@ pub fn start(
         ports.dedup();
         ports
     };
+    let ot_ports = with_listed_ot_ports(&mut ports, plan);
     let on_link = card_prefixes(card);
     let (tx, events) = bounded(CHANNEL);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -146,6 +148,7 @@ pub fn start(
         on_link,
         point_to_point: card.point_to_point(),
         ports,
+        ot_ports,
         full_tcp: plan.full_tcp.clone(),
         assume_up: plan.assume_up,
         identify: plan.identify,
@@ -172,6 +175,19 @@ pub fn start(
         cancel,
         thread: Some(thread),
     })
+}
+
+/// Dopisuje do listy portów TCP porty z pól włączonych zapytań OT, żeby faza
+/// `tcp-connect` mogła stwierdzić, czy są otwarte. Zwraca liczbę dopisanych.
+fn with_listed_ot_ports(ports: &mut Vec<u16>, plan: &ScanPlan) -> usize {
+    if !plan.identify || plan.profile == Profile::PassiveOnly {
+        return 0;
+    }
+    let before = ports.len();
+    ports.extend(plan.ot.listed_tcp_ports());
+    ports.sort_unstable();
+    ports.dedup();
+    ports.len() - before
 }
 
 fn host_key(ip: IpAddr) -> Uuid {
@@ -210,6 +226,7 @@ impl Ctx {
             targets: targets.len(),
             skipped,
             ports: self.ports.clone(),
+            ot_ports: self.ot_ports,
             at: now(),
         });
         let limits =
@@ -508,13 +525,21 @@ impl Ctx {
     }
 
     fn udp(&self, limits: &SafetyLimits, hosts: &[IpAddr]) -> Vec<(IpAddr, String)> {
-        let probes: Vec<&UdpProbe> = UNICAST
+        let probes: Vec<UdpProbe> = UNICAST
             .iter()
-            .filter(|p| match p.id {
-                "snmp" => self.snmp.enabled,
-                "netbios" => true,
-                "dns" | "ntp" => self.profile == Profile::ItStandard,
-                id => service::ot_enabled(&self.ot, id) && self.ot.allows(id, p.port),
+            .flat_map(|p| match p.id {
+                "snmp" if self.snmp.enabled => vec![*p],
+                "netbios" => vec![*p],
+                "dns" | "ntp" if self.profile == Profile::ItStandard => vec![*p],
+                "snmp" | "dns" | "ntp" => vec![],
+                // Zapytanie OT po UDP idzie na każdy port z pola (albo domyślny).
+                id if self.ot.enabled(id) => self
+                    .ot
+                    .ports_for(id)
+                    .into_iter()
+                    .map(|port| UdpProbe { port, ..*p })
+                    .collect(),
+                _ => vec![],
             })
             .collect();
         if probes.is_empty() {
@@ -523,7 +548,11 @@ impl Ctx {
         if !hosts.is_empty() {
             self.emit(ScanEvent::Stage(Stage::Udp {
                 hosts: hosts.len(),
-                probes: probes.iter().map(|p| p.id).collect(),
+                probes: {
+                    let mut ids: Vec<&'static str> = probes.iter().map(|p| p.id).collect();
+                    ids.dedup();
+                    ids
+                },
             }));
         }
         let switches = Mutex::new(Vec::new());

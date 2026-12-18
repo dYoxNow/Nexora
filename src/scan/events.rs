@@ -34,6 +34,8 @@ pub enum ScanEvent {
         targets: usize,
         skipped: u64,
         ports: Vec<u16>,
+        /// Ile z `ports` dopisano z pól zapytań OT.
+        ot_ports: usize,
         at: i64,
     },
     Progress {
