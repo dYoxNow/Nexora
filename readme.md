@@ -1,4 +1,4 @@
-# Nexora Scan 2.2.0
+# Nexora Scan 2.2.1
 
 Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami i porównuje kolejne przeglądy ze sobą. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
 
@@ -7,6 +7,9 @@ Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w ob
 - Przycisk **Skanuj** jest przed nazwą obiektu. Terminal pokazuje wyniki i podsumowanie każdego etapu.
 - Profil **Własny** ma osobne ustawienia tempa, współbieżności, listy portów i nasłuchu. Listy OT zawężają zapytania do portów skanu. Przełączniki OT pozostają wyłączone po otwarciu projektu.
 - W widoku **Sieć** można sortować i rozszerzać kolumny, rozwijać wiele kart hostów, sprawdzać historię urządzenia i zapisywać filtry w projekcie.
+- Porty wpisane w polach zapytań OT są dopisywane do skanu TCP i UDP, a zapytanie trafia tylko na port otwarty w tym skanie.
+- W karcie hosta przycisk **Sprawdź usługi OT na nierozpoznanych portach** wysyła wybrane zapytania tylko do odczytu, zawsze z limitami profilu OT.
+- Filtry mają też wykluczone porty, nieustalone usługi i rodzaj urządzenia oraz nowe gotowe zakładki.
 - W widoku **Przeglądy** wybierasz dowolną parę A i B. Eksport CSV tworzy archiwum ZIP z osobnymi tabelami. Ctrl+E w widoku Sieć zapisuje pojedynczy CSV z widocznymi hostami.
 
 Projekty `.nexora` z wersji 2.1.0 nadal się otwierają.
