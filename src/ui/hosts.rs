@@ -1668,6 +1668,34 @@ impl App {
                         edited |= field(ui,"Producent",&mut h.vendor,values(ev,Vendor));
                         edited |= field(ui,"Model",&mut h.model,values(ev,Model));
                         edited |= field(ui,"Firmware",&mut h.firmware,values(ev,Firmware));
+                        ui.separator();
+                        ui.label(Text::new("Rejestr aktywów").size(12.5).color(p.muted));
+                        edited |= field(ui,"Właściciel",&mut h.asset.owner,String::new());
+                        ui.horizontal(|ui| {
+                            Self::host_field_label(ui, p, "Krytyczność", 104.);
+                            let old = h.asset.criticality;
+                            egui::ComboBox::from_id_salt(("criticality", h.id))
+                                .width(ui.available_width())
+                                .selected_text(old.label())
+                                .show_ui(ui, |ui| {
+                                    for c in crate::model::Criticality::ALL {
+                                        ui.selectable_value(&mut h.asset.criticality, c, c.label());
+                                    }
+                                });
+                            edited |= old != h.asset.criticality;
+                        });
+                        edited |= field(ui,"Funkcja",&mut h.asset.function,String::new());
+                        edited |= field(ui,"Koniec wsparcia",&mut h.asset.eol,"RRRR-MM-DD".into());
+                        edited |= field(ui,"Nr inwentarzowy",&mut h.asset.asset_id,String::new());
+                        ui.horizontal(|ui| {
+                            Self::host_field_label(ui, p, "Weryfikacja", 104.);
+                            let text = h.asset.verified.map_or("nie zweryfikowano".to_owned(), local);
+                            ui.label(Text::new(text).size(13.).color(p.muted));
+                            if ui.add(ghost(&p, "Zweryfikowano dziś")).clicked() {
+                                h.asset.verified = Some(crate::domain::now());
+                                edited = true;
+                            }
+                        });
                     }else{
                         for key in [Serial,Os,Protocol,Vlan,Segment,Prefix,Gateway,RoutedVia,Egress]{
                             edited |= observation(ui,h,key);
