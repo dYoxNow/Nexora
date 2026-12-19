@@ -48,164 +48,6 @@ pub fn index(scan: &Scan) -> BTreeMap<Uuid, Evidence<'_>> {
     result
 }
 
-use HostClass::*;
-const PROTOCOLS: &[(HostClass, &[&str])] = &[
-    (Cctv, &["onvif"]),
-    (
-        Ot,
-        &[
-            "modbus",
-            "modbus tcp",
-            "profinet rt",
-            "iec 61850 goose",
-            "iec 61850 sv",
-            "modbus/tcp",
-            "sunspec",
-            "s7",
-            "s7comm",
-            "mms",
-            "opc ua",
-            "opcua",
-            "iec 104",
-            "iec104",
-            "dnp3",
-            "ethernet/ip",
-            "enip",
-            "bacnet",
-            "fins",
-            "fox",
-            "knx",
-        ],
-    ),
-    (Cctv, &["rtsp"]),
-    (Network, &["stp", "ospf", "bgp", "vrrp"]),
-    (It, &["smb", "rdp", "winrm", "ldap", "kerberos"]),
-];
-const VENDORS: &[(HostClass, &[&str])] = &[
-    (Cctv, &["axis communications", "hikvision", "dahua"]),
-    (
-        Ot,
-        &[
-            "siemens",
-            "rockwell automation",
-            "schneider electric",
-            "beckhoff",
-            "wago",
-            "omron",
-            "phoenix contact",
-            "moxa",
-            "abb automation",
-        ],
-    ),
-    (
-        Network,
-        &[
-            "cisco",
-            "juniper networks",
-            "mikrotik",
-            "aruba networks",
-            "ubiquiti",
-            "teltonika",
-            "fortinet",
-            "hirschmann",
-        ],
-    ),
-    (It, &["dell", "lenovo", "hewlett packard"]),
-];
-
-pub fn classify(e: &Evidence<'_>) -> (HostClass, String) {
-    if e.observations
-        .iter()
-        .any(|o| o.source == Source::Onvif && !o.value.trim().is_empty())
-    {
-        return (Cctv, "Odpowiedź ONVIF".into());
-    }
-    for &(class, names) in PROTOCOLS {
-        for &name in names {
-            if e.values(ObservationKey::Protocol)
-                .flat_map(|v| v.split(", "))
-                .any(|p| p.eq_ignore_ascii_case(name))
-                || e.services
-                    .iter()
-                    .any(|s| s.state == PortState::Open && s.name.trim().eq_ignore_ascii_case(name))
-            {
-                return (class, format!("Usługa w danych źródłowych · {name}"));
-            }
-        }
-    }
-    let catalogued: Vec<(HostClass, &str)> = e
-        .services
-        .iter()
-        .filter(|s| s.state == PortState::Open && !s.name.trim().is_empty())
-        .filter_map(|s| {
-            Some((
-                crate::scan::catalog::CATALOG.class_of(&s.name)?,
-                s.name.as_str(),
-            ))
-        })
-        .collect();
-    for class in [Ot, Cctv, Network, It] {
-        if let Some((_, name)) = catalogued.iter().find(|(c, _)| *c == class) {
-            return (class, format!("Usługa rozpoznana po odpowiedzi · {name}"));
-        }
-    }
-    if let Some(model) = e
-        .values(ObservationKey::Model)
-        .map(str::to_ascii_lowercase)
-        .filter(|m| matches!(m.as_str(), "switch" | "router" | "plc" | "nvr"))
-        .min()
-    {
-        return (
-            match model.as_str() {
-                "plc" => Ot,
-                "nvr" => Cctv,
-                _ => Network,
-            },
-            format!("Model · {model}"),
-        );
-    }
-    for &(class, names) in VENDORS {
-        for &name in names {
-            if e.values(ObservationKey::Vendor).any(|v| {
-                v.to_ascii_lowercase()
-                    .split(|c: char| !c.is_ascii_alphanumeric())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .contains(name)
-            }) {
-                return (
-                    class,
-                    format!("Przypuszczenie na podstawie producenta · {name}"),
-                );
-            }
-        }
-    }
-    for (class, ports) in [
-        (Ot, &[102, 502, 4840, 20000, 44818][..]),
-        (Cctv, &[554]),
-        (It, &[445, 3389]),
-    ] {
-        if let Some(port) = e
-            .services
-            .iter()
-            .filter(|s| {
-                s.state == PortState::Open
-                    && s.proto.eq_ignore_ascii_case("tcp")
-                    && s.name.trim().is_empty()
-                    && ports.contains(&s.port)
-            })
-            .map(|s| s.port)
-            .min()
-        {
-            return (
-                class,
-                format!("Przypuszczenie na podstawie portu TCP {port}"),
-            );
-        }
-    }
-    (Unknown, "Brak rozstrzygających danych".into())
-}
-
 #[derive(Clone, Debug)]
 pub struct Review {
     pub scan: Scan,
@@ -237,13 +79,7 @@ impl Review {
         for (id, e) in index(&scan) {
             let mut h = Host::new(id, scan.started);
             if let Some(old) = known.get(&id) {
-                h.label.clone_from(&old.label);
-                h.role.clone_from(&old.role);
-                h.note.clone_from(&old.note);
-                h.location.clone_from(&old.location);
-                h.vendor.clone_from(&old.vendor);
-                h.model.clone_from(&old.model);
-                h.firmware.clone_from(&old.firmware);
+                h.copy_description(old);
                 h.first_seen = old.first_seen.min(h.first_seen);
             }
             h.last_seen = e
@@ -254,7 +90,6 @@ impl Review {
                 .max()
                 .unwrap_or(scan.started)
                 .max(h.first_seen);
-            (h.class, h.class_reason) = classify(&e);
             hosts.push(h);
         }
         Self { scan, hosts }
@@ -265,7 +100,7 @@ impl Review {
 mod tests {
     use super::*;
     #[test]
-    fn actual_service_beats_vendor_and_port() {
+    fn services_ports_and_vendors_never_assign_categories() {
         let id = Uuid::new_v4();
         let mut s = Scan::new(1, ScanStatus::Import);
         let check = |s: &Scan| Review::new(s.clone(), &[]).hosts[0].class;
@@ -278,11 +113,11 @@ mod tests {
             banner: String::new(),
             at: 1,
         });
-        assert_eq!(check(&s), Unknown);
+        assert_eq!(check(&s), HostClass::Unknown);
         s.services[0].state = PortState::Open;
-        assert_eq!(check(&s), Ot);
+        assert_eq!(check(&s), HostClass::Unknown);
         s.services[0].name = "HTTP".into();
-        assert_eq!(check(&s), Unknown);
+        assert_eq!(check(&s), HostClass::Unknown);
         s.observations.push(Observation {
             host_id: id,
             source: Source::Table,
@@ -290,11 +125,11 @@ mod tests {
             value: "Cisco Systems".into(),
             at: 1,
         });
-        assert_eq!(check(&s), Network);
+        assert_eq!(check(&s), HostClass::Unknown);
         s.services[0].name = "ONVIF".into();
-        assert_eq!(check(&s), Cctv);
+        assert_eq!(check(&s), HostClass::Unknown);
         s.services[0].name = "OPC UA".into();
-        assert_eq!(check(&s), Ot);
+        assert_eq!(check(&s), HostClass::Unknown);
         assert!(s.services[0].banner.is_empty());
     }
     #[test]

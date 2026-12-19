@@ -14,36 +14,76 @@ fn frame(app: &mut App, ctx: &egui::Context, size: egui::Vec2) -> usize {
 }
 
 #[test]
-fn scan_button_precedes_centered_site_in_both_header_layouts() {
+fn focused_search_keeps_the_caret_without_an_extra_outline() {
     let ctx = egui::Context::default();
     let mut app = App::default();
-    app.set_mode(&ctx, Mode::Dark);
-    app.project.site = "Obiekt testowy".into();
-    for size in [vec2(1366., 768.), vec2(1040., 640.)] {
-        let mut output = ctx.run_ui(
+    app.show_sample().unwrap();
+    app.jump(1);
+    app.view = View::L3;
+    for mode in [Mode::Light, Mode::Dark] {
+        app.set_mode(&ctx, mode);
+        app.focus_search = true;
+        let size = vec2(1366., 768.);
+        frame(&mut app, &ctx, size);
+        let mut out = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 ..Default::default()
             },
             |ui| app.shell(ui),
         );
-        output.textures_delta.clear();
-        let label = |value: &str| {
-            output
-                .shapes
+        out.textures_delta.clear();
+        assert!(ctx.text_edit_focused());
+        assert!(
+            ctx.style_of(if mode == Mode::Dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            })
+            .visuals
+            .text_cursor
+            .blink
+        );
+        let id = ctx.memory(|m| m.focused()).unwrap();
+        let field = ctx.read_response(id).unwrap().rect;
+        assert!(
+            !out.shapes
                 .iter()
-                .find_map(|s| match &s.shape {
-                    egui::Shape::Text(t) if t.galley.text() == value => {
-                        Some(t.galley.rect.translate(t.pos.to_vec2()))
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("Brak tekstu {value}"))
-        };
-        let scan = label("Skanuj");
-        let site = label("Obiekt testowy");
-        assert!(scan.right() < site.left());
-        assert!((scan.center().y - site.center().y).abs() <= 1.);
+                .any(|s| matches!(&s.shape,egui::Shape::Rect(r)
+            if r.rect==field.expand(2.) && r.stroke.width>=2.))
+        );
+    }
+}
+
+#[test]
+fn pages_are_independent_and_only_scan_has_the_action() {
+    let ctx = egui::Context::default();
+    let mut app = App::default();
+    app.show_sample().unwrap();
+    app.set_mode(&ctx, Mode::Dark);
+    for size in [vec2(1366., 768.), vec2(1040., 640.)] {
+        for page in [0, 1, 2, 0] {
+            app.jump(page);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| app.shell(ui),
+            );
+            output.textures_delta.clear();
+            let has = |label: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label))
+            };
+            assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(t) if t.pos.x>chrome::RAIL && matches!(t.galley.text(),"Skan"|"Sieć"|"Przeglądy"))));
+            assert_eq!(has("Skanuj ponownie"), page == 0, "{size:?} page {page}");
+            assert_eq!(has("Połączenie"), page == 0);
+            assert_eq!(has("Lista hostów"), page == 1);
+            assert_eq!(has("Porównanie"), page == 2);
+        }
     }
 }
 
@@ -56,15 +96,11 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     assert_eq!(app.rows.len(), 29);
     assert_eq!(app.delta.changed.len(), 3);
     let hosts = &app.project.reviews[0].hosts;
-    assert_eq!(hosts.iter().filter(|h| h.class == HostClass::Ot).count(), 8);
-    assert_eq!(
-        hosts.iter().filter(|h| h.class == HostClass::Cctv).count(),
-        11
-    );
+    assert!(hosts.iter().all(|h| h.class == HostClass::Unknown));
     for mode in [Mode::Dark, Mode::Light, Mode::Contrast] {
         app.set_mode(&ctx, mode);
         for page in [0, 1, 2, 1, 0] {
-            app.page = page;
+            app.jump(page);
             for size in [vec2(1366., 768.), vec2(1040., 640.), vec2(1920., 1080.)] {
                 assert!(frame(&mut app, &ctx, size) > 0);
             }
@@ -84,7 +120,7 @@ fn views_render_in_every_theme_and_preserve_project_isolation() -> Result<()> {
     let path = d.path().join("real.nexora");
     drop(Store::create(&path, "Test")?);
     app.open(path)?;
-    assert!(app.rows.is_empty() && app.table_state.expanded.is_empty() && !app.project.simulated());
+    assert!(app.rows.is_empty() && app.table_state.selected.is_none() && !app.project.simulated());
     Ok(())
 }
 
@@ -133,13 +169,13 @@ fn large_review_virtualizes_and_searches_all_addresses() {
     theme::configure(&ctx, Mode::Dark);
     assert!(frame(&mut a, &ctx, vec2(1366., 768.)) < 3000);
     for row in a.rows.iter().take(3) {
-        a.table_state.expanded.insert(row.h.id, 300.);
+        a.table_state.focus(row.h.id);
     }
     for _ in 0..3 {
         frame(&mut a, &ctx, vec2(1366., 768.));
     }
     assert!((1..40).contains(&a.table_state.rendered));
-    assert_eq!(a.table_state.expanded.len(), 3);
+    assert_eq!(a.table_state.selected, Some(a.rows[2].h.id));
 }
 
 #[test]
@@ -171,11 +207,22 @@ fn lab_card() -> Adapter {
 }
 
 #[test]
+fn project_required_before_scan() {
+    let mut a = App::default();
+    assert!(a.can_scan().unwrap_err().contains("projekt"));
+    assert!(a.start_scan().unwrap_err().to_string().contains("projekt"));
+    assert!(a.live.is_none());
+}
+
+#[test]
 fn large_range_only_warns_and_keeps_hard_limits() {
     let mut app = App {
         cards: vec![lab_card()],
         ..App::default()
     };
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Test.nexora");
+    app.create_protected(path, None, "Testowe1!").unwrap();
     app.range = "10.20.0.0/21".into();
     assert!(app.can_scan().is_ok(), "{:?}", app.can_scan());
     app.range = "10.20.0.0/16".into();
@@ -257,14 +304,6 @@ fn atomic_write_refuses_to_replace_unconfirmed_files() -> Result<()> {
     assert_eq!(std::fs::read(&path)?, b"3");
     assert_eq!(std::fs::read_dir(d.path())?.count(), 1);
     Ok(())
-}
-
-#[test]
-fn terminal_progress_bar_is_fixed_width_and_clamped() {
-    use super::scan::progress_bar;
-    assert_eq!(progress_bar(0.5, 3, 6, 10), "[#####.....]  50%  3/6");
-    assert_eq!(progress_bar(0., 0, 0, 4), "[....]   0%");
-    assert_eq!(progress_bar(2., 9, 9, 4), "[####] 100%  9/9");
 }
 
 #[test]
@@ -418,6 +457,226 @@ fn reversed_pair_uses_chronology_and_survives_reopen() -> Result<()> {
 }
 
 #[test]
+fn title_bar_controls_and_menu() {
+    use egui::{Event, ViewportCommand as W, ViewportId};
+    let ctx = egui::Context::default();
+    let mut a = App::default();
+    a.set_mode(&ctx, Mode::Dark);
+    let mut frame = |x: f32, pressed: Option<bool>, maximized: bool| {
+        let pos = egui::pos2(x, 20.);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(1366., 768.),
+            )),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&ViewportId::ROOT)
+            .unwrap()
+            .maximized = Some(maximized);
+        input.events.push(Event::PointerMoved(pos));
+        if let Some(pressed) = pressed {
+            input.events.push(Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+        let mut out = ctx.run_ui(input, |ui| a.shell(ui));
+        out.textures_delta.clear();
+        out
+    };
+    frame(0., None, false);
+    for (x, maximized, kind) in [
+        (1251., false, 0),
+        (1297., false, 1),
+        (1297., true, 2),
+        (1343., false, 3),
+    ] {
+        frame(x, Some(true), maximized);
+        let out = frame(x, Some(false), maximized);
+        assert!(
+            out.viewport_output[&ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|cmd| matches!(
+                    (kind, cmd),
+                    (0, W::Minimized(true))
+                        | (1, W::Maximized(true))
+                        | (2, W::Maximized(false))
+                        | (3, W::Close)
+                )),
+            "Brak polecenia {kind}"
+        );
+    }
+    let locate = |out: &egui::FullOutput, label: &str| {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos.x + 5.),
+            _ => None,
+        })
+    };
+    let x = 1366. - 138. - 26.;
+    frame(x, Some(true), false);
+    frame(x, Some(false), false);
+    let shown = frame(x, None, false);
+    assert!(locate(&shown, "Profil skanu").is_some());
+    let file = locate(&shown, "Plik").unwrap();
+    frame(file, Some(true), false);
+    frame(file, Some(false), false);
+    let out = frame(file, None, false);
+    let bounds = |label: &str| {
+        out.shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let edge = bounds("Ctrl+N").right();
+    for (name, key) in [
+        ("Nowy projekt…", "Ctrl+N"),
+        ("Otwórz…", "Ctrl+O"),
+        ("Zapisz", "Ctrl+S"),
+    ] {
+        let text = bounds(name);
+        let shortcut = bounds(key);
+        assert!(text.right() + 12. < shortcut.left());
+        assert!((edge - shortcut.right()).abs() < 3.);
+    }
+    for label in ["Plik", "Edytuj", "Widok", "Pomoc", "Nowy folder…"] {
+        assert!(
+            out.shapes
+                .iter()
+                .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)),
+            "Brak pozycji {label}"
+        );
+    }
+}
+
+#[test]
+fn dark_shell_migrates_once_and_preserves_project_lists() {
+    let mut app = App::default();
+    app.restore_prefs(r#"{"mode":"light","wide":false}"#);
+    assert_eq!(app.mode, Mode::Dark);
+    assert!(app.wide);
+    app.mode = Mode::Light;
+    app.workspace.pinned.push("Biuro.nexora".into());
+    app.workspace.recent.push("Hala.nexora".into());
+    let mut again = App::default();
+    again.restore_prefs(&app.prefs_json());
+    assert_eq!(again.mode, Mode::Light);
+    assert_eq!(again.workspace.pinned, app.workspace.pinned);
+    assert_eq!(again.workspace.recent, app.workspace.recent);
+}
+
+#[test]
+fn retired_profiles_stay_blocked_after_render_and_reload() {
+    let ctx = egui::Context::default();
+    let mut a = App {
+        cards: vec![lab_card()],
+        ..Default::default()
+    };
+    a.set_mode(&ctx, Mode::Dark);
+    for legacy in [
+        r#"{"tempo":"passive","preset":"custom"}"#,
+        r#"{"listen":true,"preset":"custom"}"#,
+    ] {
+        a.restore_settings(legacy);
+        for size in [vec2(1040., 640.), vec2(1366., 768.)] {
+            frame(&mut a, &ctx, size);
+        }
+        assert_eq!(a.profile, Profile::PassiveOnly);
+        assert!(a.can_scan().is_err());
+        let saved = a.settings_json();
+        assert!(!saved.contains("listen"));
+        a.restore_settings(&saved);
+        assert_eq!(a.profile, Profile::PassiveOnly);
+    }
+}
+
+#[test]
+fn scan_page_reflows_without_import_or_listen_controls() {
+    let ctx = egui::Context::default();
+    let mut a = App {
+        cards: vec![lab_card()],
+        ..Default::default()
+    };
+    a.set_mode(&ctx, Mode::Dark);
+    a.preset = scan::Preset::Custom;
+    a.profile = Profile::Custom(a.custom);
+    let mut baseline = None;
+    for (width, open) in [
+        (1916., false),
+        (1460., false),
+        (1040., true),
+        (1366., true),
+        (1916., true),
+    ] {
+        a.scan_options = open;
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(width, 1200.),
+            )),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .monitor_size = Some(vec2(1916., 1200.));
+        let mut out = ctx.run_ui(input, |ui| a.shell(ui));
+        out.textures_delta.clear();
+        let labels = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((t.galley.text(), t.pos)),
+                _ => None,
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert!(
+            !labels
+                .keys()
+                .any(|label| label.contains("Import z pliku") || label.contains("Tylko nasłuch"))
+        );
+        let range = labels["Zakres adresów"];
+        assert!(labels["Połączenie"].y < range.y);
+        assert!(labels["Skanuj"].y > 1100.);
+        for name in ["Plik", "Edytuj", "Widok", "Pomoc"] {
+            assert!(labels[name].y < 40.);
+        }
+        if !open {
+            assert!(!labels.contains_key("Profil skanu"));
+            let span = labels["Skanuj"].x - range.x;
+            assert_eq!(span, *baseline.get_or_insert(span));
+            if width == 1916. {
+                let column_left = chrome::RAIL + (width - chrome::RAIL) * 0.25;
+                assert!((range.x - column_left).abs() < 80.);
+            }
+            continue;
+        }
+        let profile = labels["Profil skanu"];
+        let options = labels["Opcje dodatkowe"];
+        let ot = labels["Zapytania do sterowników OT"];
+        let left = if width < 1304. { 0. } else { chrome::RAIL };
+        let split = (width + left) / 2.;
+        assert!(range.x < left + 85. && labels["Skanuj"].x < split);
+        assert!(
+            profile.x > split
+                && profile.x < split + 70.
+                && options.y > profile.y
+                && ot.y > options.y
+        );
+        assert!(labels["Modbus TCP"].y > ot.y);
+    }
+}
+
+#[test]
 fn terminal_and_map_are_kept_in_the_project_file() -> Result<()> {
     let ctx = egui::Context::default();
     let d = tempfile::tempdir()?;
@@ -439,4 +698,279 @@ fn terminal_and_map_are_kept_in_the_project_file() -> Result<()> {
     assert!(app.term.contains("192.0.2.7:502  otwarty  Modbus"));
     assert!(!app.dirty.any());
     Ok(())
+}
+
+#[test]
+fn old_column_widths_follow_their_fields_once() {
+    let mut app = App::default();
+    app.restore_prefs(r#"{"columns":[100,110,120,130,140,150,160],"verbose":true}"#);
+    let expected = [110., 120., 130., 140., 150.];
+    assert_eq!(app.table_state.widths, expected);
+    let json = app.prefs_json();
+    app.restore_prefs(&json);
+    assert_eq!(app.table_state.widths, expected);
+    assert!(app.term.verbose);
+}
+
+#[test]
+fn host_panel_is_right_of_the_table_and_stable_across_tabs() {
+    for size in [vec2(1040., 640.), vec2(1366., 768.), vec2(1920., 1080.)] {
+        let ctx = egui::Context::default();
+        let mut a = App::default();
+        a.show_sample().unwrap();
+        a.set_mode(&ctx, Mode::Dark);
+        let mut baseline = None;
+        for (n, tab) in [
+            (None, 0),
+            (Some(0), 0),
+            (Some(2), 1),
+            (Some(1), 4),
+            (Some(1), 2),
+            (Some(0), 3),
+            (None, 0),
+        ] {
+            a.table_state.collapse();
+            if let Some(i) = n {
+                a.table_state.focus(a.rows[i].h.id);
+                a.table_state.tab = tab;
+            }
+            frame(&mut a, &ctx, size);
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| a.shell(ui),
+            );
+            out.textures_delta.clear();
+            let rects = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.fill == a.p.surface || r.fill == a.p.raised => {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let header = rects
+                .iter()
+                .find(|r| (r.height() - 38.).abs() < 1. && r.width() > 400.)
+                .unwrap();
+            let title = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Dane" => Some(t.pos),
+                _ => None,
+            });
+            assert_eq!(title.is_some(), n.is_some());
+            if let Some(title) = title {
+                assert!(title.x > size.x * 0.5);
+                assert_eq!(*baseline.get_or_insert(*header), *header);
+            }
+            assert!(!out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if matches!(t.galley.text(),"Zmiana"|"Widziany"))));
+            assert!(a.table_state.rendered > 0);
+        }
+    }
+}
+
+#[test]
+fn adapter_table_reserves_six_rows_even_when_empty() {
+    let ctx = egui::Context::default();
+    let mut app = App::default();
+    app.set_mode(&ctx, Mode::Dark);
+    let mut baseline = None;
+    for n in [0usize, 1, 3, 6, 9] {
+        app.cards = (0..n)
+            .map(|_| Adapter {
+                kind: "Ethernet".into(),
+                ..lab_card()
+            })
+            .collect();
+        let mut height = 0.;
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(800.);
+            let y = ui.cursor().min.y;
+            assert_eq!(app.adapter_table(ui), None);
+            height = ui.cursor().min.y - y;
+        });
+        out.textures_delta.clear();
+        assert_eq!(height, *baseline.get_or_insert(height));
+        let marks = out
+            .shapes
+            .iter()
+            .filter(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="—"))
+            .count();
+        assert_eq!(marks, 4 * 6usize.saturating_sub(n.max(1)));
+    }
+}
+
+#[test]
+fn adapter_table_shows_six_rows_and_persists_dragged_widths() {
+    use egui::{Event, PointerButton};
+    let ctx = egui::Context::default();
+    let mut app = App::default();
+    app.set_mode(&ctx, Mode::Dark);
+    app.cards = (0..9)
+        .map(|i| Adapter {
+            name: format!("Karta {i}"),
+            ..lab_card()
+        })
+        .collect();
+    let frame = |a: &mut App, events| {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(800., 640.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                a.adapter_table(ui);
+            },
+        );
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if s.clip_rect.contains(t.visual_bounding_rect().center()) => {
+                    Some((t.galley.text().to_owned(), t.pos))
+                }
+                _ => None,
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let before = frame(&mut app, vec![]);
+    assert_eq!(before.keys().filter(|s| s.starts_with("Karta ")).count(), 6);
+    let at = before["Typ"] + vec2(-5., 6.);
+    let end = at + vec2(25., 0.);
+    let click = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(&mut app, vec![Event::PointerMoved(at)]);
+    frame(&mut app, vec![click(at, true)]);
+    frame(&mut app, vec![Event::PointerMoved(end)]);
+    let after = frame(&mut app, vec![click(end, false)]);
+    assert!((after["Typ"].x - before["Typ"].x - 25.).abs() < 1.);
+    assert_eq!(after["Stan"], before["Stan"]);
+    let mut again = App::default();
+    again.restore_prefs(&app.prefs_json());
+    assert_eq!(app.adapter_widths, again.adapter_widths);
+}
+
+#[test]
+fn adapter_table_keyboard_selection() {
+    let ctx = egui::Context::default();
+    let mut a = App {
+        cards: vec![
+            lab_card(),
+            Adapter {
+                name: "Wi-Fi".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    a.set_mode(&ctx, Mode::Dark);
+    let mut frame = |key: Option<egui::Key>| {
+        let mut selection = None;
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                events: key
+                    .into_iter()
+                    .map(|key| egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                    .collect(),
+                ..Default::default()
+            },
+            |ui| selection = a.adapter_table(ui),
+        );
+        output.textures_delta.clear();
+        selection
+    };
+    assert_eq!(frame(None), None);
+    assert_eq!(frame(Some(egui::Key::Tab)), None);
+    assert_eq!(frame(Some(egui::Key::Tab)), None);
+    assert_eq!(frame(Some(egui::Key::Enter)), Some(1));
+}
+
+#[test]
+fn scan_action_stays_visible_when_scrolling_settings() {
+    use egui::{Event, MouseWheelSource, MouseWheelUnit, TouchPhase};
+    let mut a = App {
+        scan_options: true,
+        cards: vec![lab_card()],
+        ..Default::default()
+    };
+    let ctx = egui::Context::default();
+    a.set_mode(&ctx, Mode::Dark);
+    let mut frame = |events| {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    vec2(1040., 640.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| a.shell(ui),
+        );
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if s.clip_rect.contains(t.pos + vec2(3., 6.)) => {
+                    Some((t.galley.text().to_owned(), t.pos))
+                }
+                _ => None,
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let initial = frame(vec![]);
+    frame(vec![Event::PointerMoved(
+        initial["Opcje dodatkowe"] + vec2(4., 4.),
+    )]);
+    frame(vec![Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0., -80.),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Default::default(),
+    }]);
+    let after = frame(vec![]);
+    assert_eq!(initial["Skanuj"], after["Skanuj"]);
+    assert_eq!(initial["Zakres adresów"], after["Zakres adresów"]);
+    assert!(after["Opcje dodatkowe"].y < initial["Opcje dodatkowe"].y);
+}
+
+#[test]
+fn archive_names_are_checked_before_writing() {
+    for name in [
+        "NUL.txt",
+        "aux",
+        "COM¹",
+        "LPT9.test",
+        "a/../b",
+        "x:y",
+        " test",
+        "a.",
+        "...",
+        "abc?",
+        "x‌y",
+    ] {
+        assert!(state::check_name(name).is_err(), "{name}");
+    }
+    assert!(state::check_name("Łódź 2 - Hala_A (1.2)").is_ok());
+    assert!(state::check_name(&"ą".repeat(80)).is_ok());
+    assert!(state::check_name(&"ą".repeat(81)).is_err());
+    assert!(state::check_length(&PathBuf::from("a".repeat(241))).is_err());
 }

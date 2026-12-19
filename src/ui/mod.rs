@@ -1,11 +1,15 @@
+mod chrome;
+mod devices;
 mod hosts;
 mod map;
-mod ot_check;
+mod password;
 mod prefs;
 mod reviews;
 mod scan;
+mod search;
 mod state;
 mod theme;
+mod workspace;
 use crate::{
     baseline::Baseline,
     classify::Review,
@@ -20,18 +24,27 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use eframe::egui::{
     self, Align, Button, CentralPanel, Color32 as C, FontId, Frame, Key, Layout as Flow, Margin,
-    Panel, RichText as Text, ScrollArea, Stroke, Ui, vec2,
+    Panel, RichText as Text, Stroke, Ui, vec2,
 };
+#[cfg(test)]
+use std::sync::atomic::AtomicBool;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
 };
 use theme::{Mode, Palette, bold, caption, card, ghost, primary};
 use uuid::Uuid;
+
+struct ScrollArea;
+impl ScrollArea {
+    fn vertical() -> egui::ScrollArea {
+        Self::hidden(egui::ScrollArea::vertical())
+    }
+    fn hidden(area: egui::ScrollArea) -> egui::ScrollArea {
+        area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+    }
+}
 
 #[derive(Default)]
 struct Project {
@@ -42,20 +55,18 @@ struct Project {
     versions: Vec<Baseline>,
 }
 
-type Job = (Arc<AtomicBool>, crossbeam_channel::Receiver<Result<Scan>>);
-
 #[derive(Default, Clone, Copy)]
 struct Dirty {
+    map: bool,
+    terminal: bool,
     site: bool,
     host: bool,
     settings: bool,
-    map: bool,
-    terminal: bool,
 }
 
 impl Dirty {
     fn any(self) -> bool {
-        self.site || self.host || self.settings || self.map || self.terminal
+        self.map || self.terminal || self.site || self.host || self.settings
     }
 }
 
@@ -66,9 +77,9 @@ struct App {
     message: String,
     operator: String,
     legacy: Option<PathBuf>,
-    job: Option<Job>,
+    password: Option<password::Prompt>,
     pending: Option<Review>,
-    page: usize,
+    workspace: workspace::Workspace,
     current: usize,
     previous: Option<usize>,
     reversed: bool,
@@ -83,9 +94,15 @@ struct App {
     board: map::Board,
     focus_search: bool,
     wide: bool,
+    scan_options: bool,
+    review_panel: bool,
+    map_panel: bool,
+    search: Option<search::Search>,
     settings: bool,
     help: bool,
+    adapter_widths: Option<[f32; 4]>,
     cards: Vec<Adapter>,
+    cards_loaded: bool,
     card: usize,
     range: String,
     /// Zakres jako dwa adresy „od–do” zamiast prefiksu z maską.
@@ -104,8 +121,6 @@ struct App {
     full_tcp: Option<std::net::IpAddr>,
     egress: bool,
     live: Option<scan::Live>,
-    ot_dialog: Option<ot_check::Dialog>,
-    ot_run: Option<ot_check::Run>,
     last: Option<scan::Summary>,
     term: scan::Terminal,
     autosave: bool,
@@ -115,8 +130,6 @@ struct App {
     last_dir: Option<PathBuf>,
     /// Karta sieciowa zapamiętana z poprzedniego uruchomienia.
     preferred_card: Option<String>,
-    /// Karty wczytano przynajmniej raz (bez kart nie ponawiamy co klatkę).
-    cards_loaded: bool,
     saved_prefs: String,
     host_edits: BTreeMap<Uuid, Host>,
 }
@@ -130,9 +143,9 @@ impl Default for App {
             message: String::new(),
             operator: String::new(),
             legacy: None,
-            job: None,
+            password: None,
             pending: None,
-            page: 0,
+            workspace: Default::default(),
             current: 0,
             previous: None,
             reversed: false,
@@ -147,9 +160,15 @@ impl Default for App {
             board: map::Board::default(),
             focus_search: false,
             wide: true,
+            scan_options: false,
+            review_panel: false,
+            map_panel: false,
+            search: None,
             settings: false,
             help: false,
+            adapter_widths: None,
             cards: vec![],
+            cards_loaded: false,
             card: 0,
             range: String::new(),
             span: false,
@@ -167,8 +186,6 @@ impl Default for App {
             full_tcp: None,
             egress: false,
             live: None,
-            ot_dialog: None,
-            ot_run: None,
             last: None,
             term: scan::Terminal::default(),
             autosave: true,
@@ -177,18 +194,11 @@ impl Default for App {
             saved_at: None,
             last_dir: None,
             preferred_card: None,
-            cards_loaded: false,
             saved_prefs: String::new(),
             host_edits: BTreeMap::new(),
         }
     }
 }
-
-const PAGES: [(theme::Icon, &str); 3] = [
-    (theme::Icon::Scan, "Skan"),
-    (theme::Icon::Map, "Sieć"),
-    (theme::Icon::Reviews, "Przeglądy"),
-];
 
 impl App {
     fn action(&mut self, operation: impl FnOnce(&mut Self) -> Result<()>) {
@@ -198,7 +208,7 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.job.is_some() || self.live.is_some() || self.ot_run.is_some()
+        self.live.is_some()
     }
 
     fn set_mode(&mut self, ctx: &egui::Context, mode: Mode) {
@@ -217,54 +227,47 @@ impl App {
                 self.help = false;
             }
         }
+        self.workspace_keys(ctx);
         let ctrl = |k| ctx.input(|i| i.modifiers.command && i.key_pressed(k));
         for (page, key) in [Key::Num1, Key::Num2, Key::Num3].into_iter().enumerate() {
             if ctrl(key) {
-                self.page = page;
+                self.jump(page);
             }
         }
         if ctrl(Key::F) {
-            self.page = 1;
-            self.focus_search = true;
+            self.open_search();
+            return;
         }
-        if ctrl(Key::S) && self.job.is_none() {
+        if ctrl(Key::S) {
             self.action(Self::save_project);
         }
         if ctrl(Key::E) && !self.project.reviews.is_empty() && self.can_export() {
             self.action(Self::csv);
         }
-        if ctx.input(|i| i.key_pressed(Key::F5)) && !self.busy() && self.can_scan().is_ok() {
+        if self.active_section() == 0
+            && ctx.input(|i| i.key_pressed(Key::F5))
+            && !self.busy()
+            && self.can_scan().is_ok()
+        {
             self.action(Self::start_scan);
         }
     }
 
     fn stop_all(&mut self) {
-        if let Some((flag, _)) = &self.job {
-            flag.store(true, Ordering::Release);
-        }
         if let Some(live) = &self.live {
             live.handle.stop();
         }
-        if let Some(run) = &self.ot_run {
-            run.handle.stop();
-        }
     }
 
-    /// Górny pasek: edytowalna nazwa obiektu, przycisk Skanuj, postęp i akcje projektu.
+    /// Górny pasek: edytowalna nazwa obiektu, akcje projektu.
     fn header(&mut self, ui: &mut Ui) {
         let p = self.p;
         let height = ui.available_height();
         ui.horizontal_centered(|ui| {
             let full = ui.available_width();
             let compact = full < 1060.;
-            ui.spacing_mut().item_spacing.x = 12.;
-            if self.scan_button(ui).clicked() {
-                if self.live.is_some() || self.ot_run.is_some() {
-                    self.stop_all();
-                } else {
-                    self.action(Self::start_scan);
-                }
-            }
+            let (mark, _) = ui.allocate_exact_size(vec2(20., 20.), egui::Sense::hover());
+            chrome::draw(ui, chrome::Icon::Project, mark.center(), p.muted);
             ui.spacing_mut().item_spacing.x = 10.;
             let locked = self.project.locked();
             let font = bold(18.);
@@ -278,7 +281,7 @@ impl App {
                 .layout_no_wrap(shown.to_owned(), font.clone(), p.text)
                 .size()
                 .x;
-            let name_w = (text_w + 34.).clamp(150., if compact { 220. } else { 320. });
+            let name_w = (text_w + 34.).clamp(150., (full - 320.).max(150.));
             let name = Frame::new()
                 .corner_radius(8)
                 .inner_margin(Margin::symmetric(6, 0))
@@ -299,16 +302,6 @@ impl App {
                     )
                 })
                 .inner;
-            let focused = name.has_focus();
-            let hovered = name.hovered();
-            let line = egui::Rect::from_min_max(
-                egui::pos2(name.rect.left(), name.rect.center().y + 13.),
-                egui::pos2(name.rect.right(), name.rect.center().y + 14.5),
-            );
-            if focused || hovered {
-                ui.painter()
-                    .rect_filled(line, 1., if focused { p.accent } else { p.border });
-            }
             let name = name.on_hover_text("Nazwa obiektu. Kliknij, aby zmienić.");
             if name.changed() {
                 self.touch(|d| d.site = true);
@@ -330,78 +323,23 @@ impl App {
 
     fn scan_button(&mut self, ui: &mut Ui) -> egui::Response {
         let p = self.p;
-        let running = self.live.is_some() || self.ot_run.is_some();
+        let running = self.live.is_some();
         let ready = self.can_scan();
         let enabled = running || ready.is_ok();
-        let label = if running { "Zatrzymaj" } else { "Skanuj" };
-        let galley = ui
-            .painter()
-            .layout_no_wrap(label.to_owned(), bold(14.), p.accent_text);
-        let size = vec2(galley.size().x + 50., theme::BUTTON_H);
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-        let hovered = response.hovered() && enabled;
-        let (fill, fg, stroke) = if !enabled {
-            (p.raised, p.muted, p.border)
-        } else if running {
-            (
-                if hovered {
-                    p.accent.gamma_multiply(0.25)
-                } else {
-                    C::TRANSPARENT
-                },
-                p.accent,
-                p.accent,
-            )
+        let label = if running {
+            "Zatrzymaj"
+        } else if self.project.reviews.is_empty() {
+            "Skanuj"
         } else {
-            (
-                if hovered {
-                    p.accent.gamma_multiply(0.85)
-                } else {
-                    p.accent
-                },
-                p.accent_text,
-                p.accent,
-            )
+            "Skanuj ponownie"
         };
-        let r = rect.height() / 2.;
-        ui.painter().rect(
-            rect,
-            r,
-            fill,
-            Stroke::new(1.5, stroke),
-            egui::StrokeKind::Inside,
-        );
-        let icon = egui::pos2(rect.left() + 21., rect.center().y);
-        if running {
-            ui.painter()
-                .rect_filled(egui::Rect::from_center_size(icon, vec2(10., 10.)), 2., fg);
+        let response = ui.add_enabled(enabled, primary(&p, label).min_size(vec2(116., 38.)));
+        let label = if running {
+            "Esc"
         } else {
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![
-                    icon + vec2(-4., -6.),
-                    icon + vec2(7., 0.),
-                    icon + vec2(-4., 6.),
-                ],
-                fg,
-                Stroke::NONE,
-            ));
-        }
-        let text = galley.size();
-        ui.painter().galley(
-            egui::pos2(rect.left() + 34., rect.center().y - text.y / 2.),
-            ui.painter().layout_no_wrap(label.to_owned(), bold(14.), fg),
-            fg,
-        );
-        let response = match (&ready, running) {
-            (_, true) => response.on_hover_text("Esc zatrzymuje skan w ciągu sekundy."),
-            (Ok(()), false) => response.on_hover_text("F5"),
-            (Err(why), false) => response.on_hover_text(why.as_str()),
+            ready.as_ref().err().map(String::as_str).unwrap_or("F5")
         };
-        if enabled {
-            response.on_hover_cursor(egui::CursorIcon::PointingHand)
-        } else {
-            response
-        }
+        response.on_hover_text(label)
     }
 
     /// Ułamek i opis do paska postępu w nagłówku.
@@ -419,9 +357,6 @@ impl App {
                     l.started.elapsed().as_secs()
                 ),
             );
-        }
-        if self.job.is_some() {
-            return (None, "Odczyt pliku…".into());
         }
         if let Some(s) = &self.last {
             return (
@@ -456,30 +391,11 @@ impl App {
 
     fn project_actions(&mut self, ui: &mut Ui, compact: bool) {
         let p = self.p;
-        let idle = self.job.is_none() && self.live.is_none() && self.pending.is_none();
+        let idle = self.live.is_none() && self.pending.is_none();
         let saved = self.project.db.is_some();
         ui.add_enabled_ui(idle, |ui| {
-            let menu = ui.menu_button(Text::new("Projekt  ▾").color(p.text), |ui| {
-                ui.set_min_width(200.);
-                if ui.button("Nowy projekt…").clicked() {
-                    self.action(|s| s.create(None));
-                    ui.close();
-                }
-                if ui.button("Otwórz…").clicked() {
-                    self.action(Self::open_dialog);
-                    ui.close();
-                }
-                if ui
-                    .add_enabled(saved, Button::new("Zapisz kopię…"))
-                    .clicked()
-                {
-                    self.action(Self::copy_project);
-                    ui.close();
-                }
-            });
-            menu.response.on_hover_text("Nowy, Otwórz, Zapisz kopię");
             let dirty = self.dirty.any() && saved;
-            let label = if !saved {
+            let label = if self.project.locked() {"Zapisz kopię"} else if !saved {
                 "Zapisz projekt"
             } else if dirty {
                 "Zapisz"
@@ -492,7 +408,7 @@ impl App {
                 ghost(&p, label)
             };
             if ui
-                .add_enabled(!saved || dirty, button)
+                .add_enabled(!saved || dirty || self.project.locked(), button)
                 .on_hover_text("Ctrl+S")
                 .clicked()
             {
@@ -524,55 +440,6 @@ impl App {
         });
     }
 
-    fn rail(&mut self, ui: &mut Ui, wide: bool) {
-        let p = self.p;
-        ui.add_space(4.);
-        ui.horizontal(|ui| {
-            let (r, resp) = ui.allocate_exact_size(vec2(48., 40.), egui::Sense::click());
-            let mark = egui::Rect::from_center_size(r.center(), vec2(30., 30.));
-            theme::paint_mark(ui.painter(), mark, p.text, p.rail);
-            if resp
-                .on_hover_text(if wide { "Zwiń menu" } else { "Rozwiń menu" })
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                self.wide = !self.wide;
-            }
-            if wide {
-                ui.add_space(-6.);
-                theme::wordmark(ui, &p);
-            }
-        });
-        ui.add_space(22.);
-        for (i, (icon, title)) in PAGES.into_iter().enumerate() {
-            if theme::icon_button(&p, ui, icon, title, i == self.page, wide)
-                .on_hover_text(format!("Ctrl+{}", i + 1))
-                .clicked()
-            {
-                self.page = i;
-            }
-            ui.add_space(4.);
-        }
-        ui.with_layout(Flow::bottom_up(Align::Min), |ui| {
-            ui.add_space(6.);
-            if theme::icon_button(&p, ui, theme::Icon::Help, "Pomoc", self.help, wide).clicked() {
-                self.help = !self.help;
-            }
-            if theme::icon_button(
-                &p,
-                ui,
-                theme::Icon::Settings,
-                "Ustawienia",
-                self.settings,
-                wide,
-            )
-            .clicked()
-            {
-                self.settings = !self.settings;
-            }
-        });
-    }
-
     /// Dolny pasek: stan pracy, karta, plik projektu, ostatni przegląd i komunikaty.
     fn status(&mut self, ui: &mut Ui) {
         let p = self.p;
@@ -599,8 +466,6 @@ impl App {
                         live.rate
                     ),
                 )
-            } else if self.job.is_some() {
-                (p.accent2, "Odczyt pliku…".into())
             } else {
                 (p.muted, "Gotowy".into())
             };
@@ -666,8 +531,9 @@ impl App {
                     {
                         self.message.clear();
                     }
-                    let good =
-                        self.message.starts_with("Zapisano") || self.message.starts_with("Dodano");
+                    let good = self.message.starts_with("Zapisano")
+                        || self.message.starts_with("Dodano")
+                        || self.message.starts_with("Zmieniono");
                     ui.add(
                         egui::Label::new(Text::new(&self.message).size(13.).color(if good {
                             p.accent2
@@ -682,14 +548,86 @@ impl App {
         });
     }
 
+    fn page_margin(width: f32) -> f32 {
+        if width < 1200. { 16. } else { 24. }
+    }
+    fn page_layout(&mut self, ui: &mut Ui, rail_visible: bool) {
+        let bounds = ui.available_rect_before_wrap();
+        let split = self.panel_open();
+        let page = self.active_section();
+        let gap = Self::page_margin(bounds.width());
+        let mut area = bounds;
+        if split {
+            area.max.x = bounds.center().x;
+        } else {
+            let screen = ui
+                .input(|i| i.viewport().monitor_size.map(|size| size.x))
+                .unwrap_or(ui.ctx().content_rect().width());
+            let rail = if rail_visible { chrome::RAIL } else { 0. };
+            let target = ((screen - rail) * 0.5 - 48.).max(720.);
+            area = area.shrink2(vec2(((area.width() - target) * 0.5 - gap).max(0.), 0.));
+        }
+        area = area.shrink2(vec2(gap, 8.));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+            self.document(ui)
+        });
+        if split && self.panel_open() && self.active_section() == page {
+            let mut side = bounds;
+            side.min.x = bounds.center().x;
+            ui.painter()
+                .vline(side.left(), side.y_range(), Stroke::new(1., self.p.border));
+            let inner = side.shrink2(vec2(gap, 8.));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+                ui.shrink_clip_rect(inner);
+                workspace::list_scroll_style(ui, self.p);
+                let title = self.panel_name().unwrap_or_default();
+                let icon = match page {
+                    0 => chrome::Icon::Scan,
+                    1 => chrome::Icon::Network,
+                    _ => chrome::Icon::Reviews,
+                };
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(vec2(20., 32.), egui::Sense::hover());
+                    chrome::draw(ui, icon, r.center(), self.p.accent2);
+                    ui.label(Text::new(title).font(bold(17.)));
+                    ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                        if chrome::tool(
+                            ui,
+                            self.p,
+                            chrome::Icon::Close,
+                            "Ukryj panel  ·  Ctrl+Shift+B",
+                            vec2(28., 28.),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.toggle_panel();
+                        }
+                    });
+                });
+                ui.separator();
+                ui.add_space(4.);
+                match page {
+                    0 => self.scan_panel(ui),
+                    1 if self.view == View::L3 => self.host_panel(ui),
+                    1 => self.relations(ui, ui.available_width(), ui.available_height()),
+                    _ => self.review_history_panel(ui),
+                }
+            });
+        }
+    }
+
     fn shell(&mut self, root: &mut Ui) {
         let ctx = root.ctx().clone();
-        self.action(|s| s.poll(&ctx));
         self.poll_scan(&ctx);
-        self.poll_ot_check(&ctx);
-        self.shortcuts(&ctx);
+        if self.workspace.deletion.is_none()
+            && self.workspace.rename.is_none()
+            && self.password.is_none()
+            && self.search.is_none()
+        {
+            self.shortcuts(&ctx);
+        }
         if !self.cards_loaded && self.cards.is_empty() && self.range.is_empty() {
-            self.cards_loaded = true;
             self.action(Self::load_cards);
         }
         if self.term.changes != self.term.saved {
@@ -699,47 +637,49 @@ impl App {
         self.autosave_tick(&ctx);
         self.save_prefs();
         let p = self.p;
-        let screen = ctx.content_rect().width();
-        let wide = self.wide && screen >= 1280.;
-        Panel::left("rail")
-            .exact_size(if wide { 200. } else { 72. })
-            .resizable(false)
+        let rail_visible = self.rail_visible(&ctx);
+        if rail_visible {
+            Panel::left("rail")
+                .exact_size(chrome::RAIL)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(Frame::new().fill(p.rail))
+                .show(root, |ui| {
+                    self.rail_content(ui);
+                });
+        }
+        Panel::top("menu")
+            .exact_size(40.)
             .show_separator_line(false)
-            .frame(
-                Frame::new()
-                    .fill(p.rail)
-                    .stroke(Stroke::new(1., p.border))
-                    .inner_margin(Margin::symmetric(12, 14)),
-            )
-            .show(root, |ui| self.rail(ui, wide));
+            .frame(Frame::new().fill(p.bg))
+            .show(root, |ui| self.window_bar(ui));
+        let inset = Self::page_margin(root.available_width()) as i8;
         Panel::top("header")
-            .exact_size(60.)
+            .exact_size(56.)
             .show_separator_line(false)
             .frame(
                 Frame::new()
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1., p.border))
-                    .inner_margin(Margin::symmetric(18, 0)),
+                    .fill(p.bg)
+                    .inner_margin(Margin::symmetric(inset, 0)),
             )
             .show(root, |ui| self.header(ui));
         Panel::bottom("status")
-            .exact_size(34.)
+            .exact_size(30.)
             .show_separator_line(false)
             .frame(
                 Frame::new()
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1., p.border))
+                    .fill(p.bg)
                     .inner_margin(Margin::symmetric(16, 0)),
             )
             .show(root, |ui| self.status(ui));
         CentralPanel::default()
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(22, 18)))
+            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(0, 10)))
             .show(root, |ui| {
-                theme::backdrop(ui, ui.max_rect().expand2(vec2(22., 18.)), &p);
+
                 if self.pending.is_some() {
                     card(&p).fill(p.bad.gamma_multiply(0.15)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(Text::new("Nie zapisano przeglądu. Wybierz „Projekt → Zapisz kopię” na innym dysku.").color(p.bad));
+                        ui.label(Text::new("Nie zapisano przeglądu. Wybierz „Plik → Zapisz kopię” na innym dysku.").color(p.bad));
                     });
                     ui.add_space(10.);
                 }
@@ -759,45 +699,33 @@ impl App {
                     });
                     ui.add_space(10.);
                 }
-                match self.page {
-                    0 => self.scan_page(ui),
-                    _ if self.project.reviews.is_empty() => self.empty(ui),
-                    1 => self.network(ui),
-                    _ => self.reviews(ui),
-                }
+                self.page_layout(ui,rail_visible);
             });
         self.windows(&ctx);
-        self.ot_check_window(&ctx);
+        self.confirm_rename(&ctx);
+        self.confirm_deletion(&ctx);
+        self.search_dialog(&ctx);
+        self.password_dialog(&ctx);
+        chrome::resize(&ctx);
+        if !ctx.text_edit_focused()
+            && let Some(r) = ctx
+                .memory(|m| m.focused())
+                .and_then(|id| ctx.read_response(id))
+        {
+            ctx.layer_painter(r.layer_id)
+                .with_clip_rect(r.interact_rect.expand(3.))
+                .rect_stroke(
+                    r.rect.expand(2.),
+                    5.,
+                    Stroke::new(2., self.p.accent2),
+                    egui::StrokeKind::Inside,
+                );
+        }
     }
 
-    fn empty(&mut self, ui: &mut Ui) {
-        let p = self.p;
-        ui.add_space(ui.available_height() * 0.22);
-        ui.vertical_centered(|ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(56., 56.), egui::Sense::hover());
-            theme::paint_icon(
-                ui.painter(),
-                theme::Icon::Scan,
-                rect.center(),
-                50.,
-                p.accent,
-            );
-            ui.add_space(8.);
-            if self.busy() {
-                ui.label(Text::new("Skan w toku").font(bold(22.)));
-                ui.label(
-                    Text::new("Wyniki pojawią się tutaj po zakończeniu. Postęp widać w terminalu.")
-                        .color(p.muted),
-                );
-            } else {
-                ui.label(Text::new("Brak wyników").font(bold(22.)));
-                ui.label(Text::new("Uruchom skan albo otwórz zapisany projekt.").color(p.muted));
-            }
-            ui.add_space(10.);
-            if ui.add(primary(&p, "Przejdź do widoku Skan")).clicked() {
-                self.page = 0;
-            }
-        });
+    fn save_licenses(&mut self) -> Result<()> {
+        let archive = crate::notices::Notices::read()?.archive(|| Ok(()))?;
+        self.export("nexora-scan-licencje", "zip", &archive)
     }
 
     fn windows(&mut self, ctx: &egui::Context) {
@@ -811,6 +739,7 @@ impl App {
             .default_width(420.)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
+                self.root_picker(ui);
                 caption(&p, ui, "Wygląd");
                 let mut m = self.mode;
                 if theme::segmented(
@@ -858,17 +787,9 @@ impl App {
                 });
                 ui.add_space(10.);
                 ui.separator();
-                ui.label(
-                    Text::new(format!(
-                        "Nexora Scan {}  ·  Windows x64",
-                        env!("CARGO_PKG_VERSION")
-                    ))
-                    .color(p.muted),
-                );
+                ui.label(Text::new("Nexora Scan  ·  Windows x64").color(p.muted));
                 if ui.add(ghost(&p, "Zapisz licencje składników")).clicked() {
-                    let archive =
-                        crate::notices::Notices::read().and_then(|n| n.archive(|| Ok(())));
-                    self.action(|s| s.export("nexora-scan-licencje", "zip", &archive?));
+                    self.action(Self::save_licenses);
                 }
             });
         self.settings = settings;
@@ -883,9 +804,9 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
                 for (n, text) in [
-                    "Wpisz nazwę obiektu w górnym pasku i wybierz kartę sieciową podłączoną do badanej sieci.",
+                    "Utwórz lub otwórz projekt, a następnie wybierz kartę sieciową.",
                     "Sprawdź zakres i profil. Profil OT ogranicza ruch do 20 pakietów/s.",
-                    "Kliknij Skanuj w górnym pasku. Terminal w widoku Skan pokazuje każdy krok, Esc zatrzymuje skan.",
+                    "Postęp widać na dole. Esc zatrzymuje skan.",
                     "Widok Sieć łączy listę hostów z podsieciami i połączeniami L2. Przeglądy pokazują zmiany.",
                     "Zapisz projekt (Ctrl+S). Od tej chwili możesz włączyć autozapis.",
                 ]
@@ -899,10 +820,20 @@ impl App {
                 }
                 ui.separator();
                 for (k, v) in [
-                    ("F5", "Skanuj"),
+                    ("F5", "Rozpocznij na stronie Skan"),
                     ("Esc", "Zatrzymaj"),
-                    ("Ctrl+1–3", "Widoki"),
-                    ("Ctrl+F", "Szukaj hosta"),
+                    ("Ctrl+1–3", "Zmień stronę"),
+                    ("Alt+← / →", "Wstecz / Dalej"),
+                    ("Ctrl+B", "Pokaż lub ukryj projekty"),
+                    ("F10", "Przejdź do menu aplikacji"),
+                    ("Ctrl+Shift+B","Pokaż lub ukryj prawy panel"),
+                    ("F6", "Drzewo projektów · ↑ i ↓ wybierają hosta"),
+                    ("Ctrl+M", "Wybierz element, potem folder i ponów skrót"),
+                    ("Shift + ← →", "Zmień szerokość kolumny lub położenie węzła"),
+                    ("Tab", "Następne pole · Shift+Tab wraca"),
+                    ("Enter", "Wybierz · spacja również działa"),
+                    ("Ctrl+,", "Ustawienia"),
+                    ("Ctrl+F", "Szukaj w aplikacji"),
                     ("Ctrl+S", "Zapisz projekt"),
                     ("Ctrl+E", "Eksport CSV"),
                 ] {
@@ -918,6 +849,22 @@ impl App {
     }
 }
 
+fn keyboard_motion(r: &egui::Response) -> egui::Vec2 {
+    if !r.has_focus() {
+        return egui::Vec2::ZERO;
+    }
+    r.ctx.input(|i| {
+        if !i.modifiers.shift {
+            return egui::Vec2::ZERO;
+        }
+        let key = |k| if i.key_pressed(k) { 8. } else { 0. };
+        vec2(
+            key(Key::ArrowRight) - key(Key::ArrowLeft),
+            key(Key::ArrowDown) - key(Key::ArrowUp),
+        )
+    })
+}
+
 impl eframe::App for App {
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
         self.shell(root);
@@ -928,6 +875,8 @@ impl eframe::App for App {
 pub fn run(opening: Option<PathBuf>) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_decorations(false)
+            .with_maximized(true)
             .with_inner_size([1360., 820.])
             .with_min_inner_size([1040., 640.])
             .with_app_id("nexora-scan")
@@ -955,11 +904,12 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         Box::new(move |cc| {
             let mut app = App::default();
             app.load_prefs();
+            app.workspace.init();
             // Zapisany zakres nie jest pusty, więc karty trzeba wczytać od razu.
             app.action(App::load_cards);
             theme::configure(&cc.egui_ctx, app.mode);
             if let Some(path) = opening {
-                app.action(|s| s.open(path));
+                app.action(|s| s.switch_project(path));
             }
             Ok(Box::new(app))
         }),

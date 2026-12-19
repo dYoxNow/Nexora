@@ -1,3 +1,4 @@
+use super::password::Intent;
 use super::*;
 #[cfg(test)]
 use crate::{
@@ -8,7 +9,6 @@ use crate::{diff::diff, store::LegacyProject};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 
 /// Domyślny folder plików Nexora Scan: „Dokumenty\nexora-scan” bieżącego użytkownika.
 /// Folder „Dokumenty\Nexora” z wersji sprzed zmiany nazwy jest przenoszony pod nową nazwę,
@@ -64,7 +64,55 @@ pub(super) fn load_logo() -> Option<Arc<crate::reports::image::Image>> {
         .map(Arc::new)
 }
 
-/// Usuwa z nazwy znaki niedozwolone w nazwach plików Windows.
+/// Ograniczenia dla nowych nazw w archiwach i na lokalnym dysku.
+pub(super) fn check_name(name: &str) -> Result<()> {
+    ensure!(
+        !name.is_empty() && name.encode_utf16().count() <= 80,
+        "Nazwa musi mieć od 1 do 80 znaków."
+    );
+    ensure!(
+        !name.starts_with([' ', '.'])
+            && !name.ends_with([' ', '.'])
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || " -_.()[]".contains(c)),
+        "Użyj liter, cyfr, spacji i znaków - _ . ( ) [ ]. Nie zaczynaj ani nie kończ spacją lub kropką."
+    );
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    ensure!(
+        !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            && !port.is_some_and(|s| s.chars().count() == 1 && "0123456789¹²³".contains(s)),
+        "Nazwa zarezerwowana przez Windows."
+    );
+    Ok(())
+}
+
+pub(super) fn check_length(path: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    ensure!(
+        std::path::absolute(path)?.as_os_str().encode_wide().count() <= 240,
+        "Za długa ścieżka. Skróć nazwę lub wybierz płytszy folder (limit 240 znaków)."
+    );
+    Ok(())
+}
+
+pub(super) fn check_project_name(path: &Path) -> Result<()> {
+    check_length(path)?;
+    check_name(
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .context("Nieprawidłowa nazwa projektu.")?,
+    )
+}
+
 pub(super) fn file_name(text: &str) -> String {
     let clean: String = text
         .chars()
@@ -221,6 +269,11 @@ impl Project {
 
 impl App {
     pub(super) fn replace(&mut self, project: Project) {
+        if let Some(key) = project.db.as_ref().and_then(Store::session_key) {
+            self.workspace.keys.insert(project.path.clone(), key);
+        } else {
+            self.workspace.keys.remove(&project.path);
+        }
         self.project = project;
         self.ot = OtOptions::default();
         self.ot_ports.clear();
@@ -229,11 +282,8 @@ impl App {
         self.current = self.project.reviews.len().saturating_sub(1);
         self.previous = self.current.checked_sub(1);
         self.reversed = false;
-        self.page = if self.project.reviews.is_empty() {
-            0
-        } else {
-            1
-        };
+        self.workspace
+            .project(&self.project.path, !self.project.reviews.is_empty());
         self.last = None;
         let filters = self
             .project
@@ -278,6 +328,7 @@ impl App {
         self.refresh();
     }
     pub(super) fn refresh(&mut self) {
+        self.workspace.host_width = None;
         self.rows.clear();
         self.map = Map::default();
         self.delta = Changes::default();
@@ -336,16 +387,24 @@ impl App {
         let Some((path, _)) = self.ask_save("Nowy obiekt", "nexora") else {
             return Ok(());
         };
+        self.prompt(path, Intent::New(legacy))
+    }
+    pub(super) fn create_protected(
+        &mut self,
+        path: PathBuf,
+        legacy: Option<PathBuf>,
+        password: &str,
+    ) -> Result<()> {
         let site = path
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        let mut db = Store::create(&path, &site).map_err(new_project_error)?;
+        let mut db = Store::draft(&site)?;
         if let Some(source) = legacy {
             db.import_legacy(&source)?;
         }
-        self.replace(Project::read(db, path)?);
+        self.replace(Project::read(db.protect(&path, password)?, path)?);
         self.legacy = None;
         Ok(())
     }
@@ -359,19 +418,51 @@ impl App {
         let Some((path, _)) = self.ask_save(&name, "nexora") else {
             return Ok(());
         };
-        let db = self.project.db.as_ref().context("Brak projektu.")?;
-        let mut copy = db.copy_to(&path).map_err(new_project_error)?;
+        self.prompt(path, Intent::Copy)
+    }
+    pub(super) fn copy_protected(&mut self, path: PathBuf, password: &str) -> Result<()> {
+        let mut copy = self
+            .project
+            .db
+            .as_ref()
+            .context("Brak projektu.")?
+            .duplicate()?;
         if let Some(r) = &self.pending {
             copy.save_scan(&r.scan, &r.hosts)?;
         }
-        self.replace(Project::read(copy, path)?);
+        self.replace(Project::read(copy.protect(&path, password)?, path)?);
+        Ok(())
+    }
+
+    pub(super) fn switch_project(&mut self, path: PathBuf) -> Result<()> {
+        ensure!(
+            self.project.db.is_some() || self.project.reviews.is_empty(),
+            "Najpierw zapisz bieżące wyniki (Ctrl+S)."
+        );
+        self.flush()?;
+        if Store::requires_password(&path)? {
+            if let Some(key) = self.workspace.keys.get(&path).cloned() {
+                if let Ok(db) = Store::resume(&path, key) {
+                    self.replace(Project::read(db, path)?);
+                    return Ok(());
+                }
+                self.workspace.keys.remove(&path);
+            }
+            return self.prompt(path, Intent::Open);
+        }
+        self.open(path)?;
+        if let Some(db) = self.project.db.as_mut() {
+            db.make_read_only();
+        }
+        self.message =
+            "Starszy projekt bez szyfrowania. Wybierz „Zapisz kopię”, aby zabezpieczyć go hasłem."
+                .into();
         Ok(())
     }
 
     pub(super) fn open_dialog(&mut self) -> Result<()> {
-        self.flush()?;
         if let Some(path) = self.ask_open("Projekt Nexora Scan", &["nexora"]) {
-            self.open(path)?;
+            self.switch_project(path)?;
         }
         Ok(())
     }
@@ -379,11 +470,24 @@ impl App {
     /// Okno zapisu: domyślnie „Dokumenty\nexora-scan”, filtr i rozszerzenie zgodne z formatem.
     /// Drugi element mówi, czy wolno zastąpić istniejący plik (użytkownik potwierdził go w oknie).
     pub(super) fn ask_save(&mut self, name: &str, ext: &str) -> Option<(PathBuf, bool)> {
+        let mut suggested = file_name(name);
+        if ext == "nexora" {
+            suggested.retain(|c| c.is_alphanumeric() || " -_.()[]".contains(c));
+            suggested = suggested.trim_matches([' ', '.']).to_owned();
+            if check_name(&suggested).is_err() {
+                suggested = "Projekt".into();
+            }
+        }
         let mut dialog = rfd::FileDialog::new()
             .set_title("Zapisz jako")
             .add_filter(filter_label(ext), &[ext])
-            .set_file_name(format!("{}.{ext}", file_name(name)));
-        if let Some(dir) = self.start_dir() {
+            .set_file_name(format!("{suggested}.{ext}"));
+        let dir = if ext == "nexora" {
+            self.workspace.destination().or_else(|| self.start_dir())
+        } else {
+            self.start_dir()
+        };
+        if let Some(dir) = dir {
             dialog = dialog.set_directory(dir);
         }
         let path = dialog.save_file()?;
@@ -396,7 +500,12 @@ impl App {
 
     pub(super) fn ask_open(&mut self, label: &str, exts: &[&str]) -> Option<PathBuf> {
         let mut dialog = rfd::FileDialog::new().add_filter(label, exts);
-        if let Some(dir) = self.start_dir() {
+        let dir = if exts == ["nexora"] {
+            self.workspace.destination().or_else(|| self.start_dir())
+        } else {
+            self.start_dir()
+        };
+        if let Some(dir) = dir {
             dialog = dialog.set_directory(dir);
         }
         let path = dialog.pick_file()?;
@@ -487,50 +596,11 @@ impl App {
         self.replace(Project::sample()?);
         Ok(())
     }
-    pub(super) fn poll(&mut self, ctx: &egui::Context) -> Result<()> {
-        let Some((stop, recv)) = &self.job else {
-            return Ok(());
-        };
-        use crossbeam_channel::TryRecvError;
-        let result = match recv.try_recv() {
-            Ok(data) => data,
-            Err(TryRecvError::Empty) => {
-                ctx.request_repaint_after(std::time::Duration::from_millis(70));
-                return Ok(());
-            }
-            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("Przerwano import.")),
-        };
-        let cancelled = stop.load(Ordering::Acquire);
-        self.job = None;
-        let result = if cancelled {
-            Err(anyhow::anyhow!("Anulowano import. Projekt bez zmian."))
-        } else {
-            result
-        };
-        let scan = match result {
-            Ok(scan) => scan,
-            Err(e) => {
-                self.term
-                    .push(scan::Tone::Warn, format!("Błąd importu: {e:#}"));
-                self.term.finish_command(cancelled);
-                return Err(e);
-            }
-        };
-        let hosts = self.finish_review(scan);
-        if self.pending.is_none() {
-            self.term.push(
-                scan::Tone::Good,
-                format!("Dodano przegląd z pliku · {hosts} hostów"),
-            );
-            self.message = "Dodano przegląd z pliku.".into();
-            self.page = 1;
-        }
-        self.term.finish_command(false);
-        Ok(())
-    }
-
     /// Ctrl+S: pierwszy zapis tworzy plik projektu, kolejne zapisują zmiany opisu i ustawień.
     pub(super) fn save_project(&mut self) -> Result<()> {
+        if self.project.locked() {
+            return self.copy_project();
+        }
         if self.project.db.is_some() {
             self.flush()?;
             self.message = "Zapisano zmiany projektu.".into();
@@ -544,6 +614,9 @@ impl App {
         let Some((path, _)) = self.ask_save(&name, "nexora") else {
             return Ok(());
         };
+        self.prompt(path, Intent::Save)
+    }
+    pub(super) fn save_protected(&mut self, path: PathBuf, password: &str) -> Result<()> {
         let site = if self.project.site.trim().is_empty() {
             path.file_stem()
                 .unwrap_or_default()
@@ -552,7 +625,7 @@ impl App {
         } else {
             self.project.site.trim().to_owned()
         };
-        let mut db = Store::create(&path, &site).map_err(new_project_error)?;
+        let mut db = Store::draft(&site)?;
         for r in &self.project.reviews {
             db.save_scan(&r.scan, &r.hosts)?;
         }
@@ -570,12 +643,12 @@ impl App {
             db.set_meta(&key, &json)?;
         }
         db.set_meta("ui.terminal", &self.term.json())?;
-        let page = self.page;
-        let expanded = std::mem::take(&mut self.table_state.expanded);
-        self.replace(Project::read(db, path)?);
+        let page = self.active_section();
+        let selected = self.table_state.selected;
+        self.replace(Project::read(db.protect(&path, password)?, path)?);
 
-        self.page = page;
-        self.table_state.expanded = expanded;
+        self.jump(page);
+        self.table_state.selected = selected;
         self.refresh();
         self.message = format!("Zapisano projekt „{site}”. Autozapis jest teraz dostępny.");
         Ok(())
@@ -587,9 +660,8 @@ impl App {
         if !self.dirty.any() || self.project.db.is_none() || self.project.locked() {
             return Ok(());
         }
-        let dirty = std::mem::take(&mut self.dirty);
+        let dirty = self.dirty;
         let settings = self.settings_json();
-        let terminal = dirty.terminal.then(|| self.term.json());
         let db = self.project.db.as_mut().context("Brak projektu.")?;
         if dirty.site {
             let site = self.project.site.trim();
@@ -600,8 +672,8 @@ impl App {
         if dirty.settings {
             db.set_meta("ui.scan", &settings)?;
         }
-        if let Some(json) = terminal {
-            db.set_meta("ui.terminal", &json)?;
+        if dirty.terminal {
+            db.set_meta("ui.terminal", &self.term.json())?;
         }
         if dirty.host {
             self.save_host_edits()?;
@@ -609,6 +681,7 @@ impl App {
         if dirty.map {
             self.save_maps(false)?;
         }
+        self.dirty = Dirty::default();
         self.saved_at = Some(crate::domain::local(crate::domain::now()));
         Ok(())
     }
@@ -649,12 +722,12 @@ impl App {
 
     /// Zapisuje opisy hostów zmienione w panelu szczegółów.
     pub(super) fn save_host_edits(&mut self) -> Result<()> {
-        let edits = std::mem::take(&mut self.host_edits);
-        let message = std::mem::take(&mut self.message);
-        for h in edits.into_values() {
-            self.edit(h)?;
+        if let Some(db) = &mut self.project.db {
+            for host in self.host_edits.values() {
+                db.edit_host(host)?;
+            }
         }
-        self.message = message;
+        self.host_edits.clear();
         self.dirty.host = false;
         if self.project.db.is_none() {
             self.message =
@@ -667,39 +740,9 @@ impl App {
     pub(super) fn apply_host(&mut self, h: &Host) {
         for r in &mut self.project.reviews {
             if let Some(old) = r.hosts.iter_mut().find(|old| old.id == h.id) {
-                old.label.clone_from(&h.label);
-                old.role.clone_from(&h.role);
-                old.location.clone_from(&h.location);
-                old.note.clone_from(&h.note);
-                old.vendor.clone_from(&h.vendor);
-                old.model.clone_from(&h.model);
-                old.firmware.clone_from(&h.firmware);
+                old.copy_description(h);
             }
         }
         self.refresh();
     }
-
-    pub(super) fn edit(&mut self, h: Host) -> Result<()> {
-        if let Some(db) = &mut self.project.db {
-            db.edit_host(&h)?;
-        }
-        for r in &mut self.project.reviews {
-            if let Some(old) = r.hosts.iter_mut().find(|old| old.id == h.id) {
-                old.label.clone_from(&h.label);
-                old.role.clone_from(&h.role);
-                old.location.clone_from(&h.location);
-                old.note.clone_from(&h.note);
-                old.vendor.clone_from(&h.vendor);
-                old.model.clone_from(&h.model);
-                old.firmware.clone_from(&h.firmware);
-            }
-        }
-        self.refresh();
-        self.message = "Zapisano opis hosta.".into();
-        Ok(())
-    }
-}
-
-fn new_project_error(err: anyhow::Error) -> anyhow::Error {
-    err.context("Nexora Scan nie nadpisuje istniejących projektów. Wybierz nową nazwę pliku.")
 }

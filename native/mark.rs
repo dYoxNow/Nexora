@@ -15,7 +15,7 @@ fn color(x: f32, y: f32) -> Option<[u32; 3]> {
     if !hexagon {
         return Some(BACK);
     }
-    let plus = (dx <= 1.6 && dy <= 6.) || (dy <= 1.6 && dx <= 6.);
+    let plus = dx.min(dy) <= 1.3 && (2.3..=6.4).contains(&dx.max(dy));
     Some(if plus { BACK } else { FACE })
 }
 

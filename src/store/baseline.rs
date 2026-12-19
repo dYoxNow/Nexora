@@ -51,7 +51,7 @@ impl Store {
             }
         }
         tx.commit()?;
-        Ok(())
+        self.persist()
     }
 
     pub fn baselines(&self) -> Result<Vec<Baseline>> {

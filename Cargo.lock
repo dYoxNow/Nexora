@@ -1912,7 +1912,7 @@ dependencies = [
 
 [[package]]
 name = "nexora-scan"
-version = "2.2.2"
+version = "3.0.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "anyhow",
@@ -1920,6 +1920,7 @@ dependencies = [
  "crossbeam-channel",
  "csv",
  "eframe",
+ "egui",
  "etherparse",
  "flate2",
  "ipnet",
@@ -1940,6 +1941,7 @@ dependencies = [
  "uuid",
  "wgpu",
  "windows-sys 0.61.2",
+ "zeroize",
  "zip",
 ]
 

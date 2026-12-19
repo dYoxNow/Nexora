@@ -1,6 +1,7 @@
 mod baseline;
 mod edit;
 mod legacy;
+mod protected;
 mod reader;
 #[cfg(test)]
 mod tests;
@@ -84,7 +85,7 @@ fn version(db: &Connection) -> Result<i64> {
     Ok(db.pragma_query_value(None, "user_version", |r| r.get(0))?)
 }
 
-fn check_schema(db: &Connection) -> Result<()> {
+fn check_schema(db: &Connection, memory: bool) -> Result<()> {
     ensure!(version(db)? == SCHEMA, "Nieobsługiwany schemat projektu.");
     let (tables, unsafe_objects): (i64, i64) = db.query_row(
         "SELECT count(*) FILTER (WHERE type='table' AND name IN
@@ -99,13 +100,14 @@ fn check_schema(db: &Connection) -> Result<()> {
         "Niepoprawna struktura projektu."
     );
     let mode: String = db.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
-    ensure!(mode == "wal", "Projekt wymaga trybu WAL.");
+    ensure!(memory || mode == "wal", "Projekt wymaga trybu WAL.");
     Ok(())
 }
 
 pub struct Store {
     db: Connection,
     read_only: bool,
+    protected: Option<protected::FileState>,
 }
 
 impl Store {
@@ -113,9 +115,12 @@ impl Store {
         let path = std::path::absolute(path)?;
         system::check_local_input(path.parent().context("Brak katalogu projektu.")?)?;
         fs::File::create_new(&path).context("Nie można utworzyć nowego pliku projektu.")?;
-        let mut db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         let mode: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
         ensure!(mode == "wal", "Nie udało się włączyć WAL.");
+        Self::initialize(db, site)
+    }
+    fn initialize(mut db: Connection, site: &str) -> Result<Self> {
         let tx = db.transaction()?;
         tx.execute_batch(SCHEMA_SQL)?;
         tx.execute_batch(baseline::TABLES)?;
@@ -128,6 +133,7 @@ impl Store {
         Ok(Self {
             db,
             read_only: false,
+            protected: None,
         })
     }
 
@@ -135,7 +141,7 @@ impl Store {
         system::check_local_input(path)?;
         let db = connect(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         match version(&db)? {
-            SCHEMA => check_schema(&db)?,
+            SCHEMA => check_schema(&db, false)?,
             n if n > SCHEMA => {
                 bail!("Projekt pochodzi z nowszej wersji Nexora Scan (schemat {n}).")
             }
@@ -150,15 +156,17 @@ impl Store {
             && let Ok(writer) = connect(path, write_flags)
             && !writer.is_readonly(rusqlite::MAIN_DB)?
         {
-            check_schema(&writer)?;
+            check_schema(&writer, false)?;
             return Ok(Self {
                 db: writer,
                 read_only: false,
+                protected: None,
             });
         }
         Ok(Self {
             db,
             read_only: true,
+            protected: None,
         })
     }
 
@@ -214,6 +222,8 @@ impl Store {
                     h.vendor = text("vendor");
                     h.model = text("model");
                     h.firmware = text("firmware");
+                    h.category = serde_json::from_value(v["category"].clone()).unwrap_or_default();
+                    h.details = serde_json::from_value(v["details"].clone()).unwrap_or_default();
                 }
             }
             Ok(hosts)
@@ -432,7 +442,7 @@ impl Store {
             },
         )?;
         tx.commit()?;
-        Ok(())
+        self.persist()
     }
 
     /// Zastępuje wiersze usług TCP hosta w istniejącym przeglądzie i dopisuje obserwacje
@@ -518,11 +528,16 @@ fn rows<T>(
 pub(crate) fn save_manual(db: &Connection, hosts: &[Host]) -> Result<()> {
     for h in hosts {
         let key = format!("host.{}.manual", h.id);
-        if h.vendor.is_empty() && h.model.is_empty() && h.firmware.is_empty() {
+        if h.vendor.is_empty()
+            && h.model.is_empty()
+            && h.firmware.is_empty()
+            && h.category == crate::model::Kind::Other
+            && h.details.is_empty()
+        {
             db.execute("DELETE FROM meta WHERE key=?1", params![key])?;
         } else {
             let value = serde_json::json!({
-                "vendor": h.vendor, "model": h.model, "firmware": h.firmware,
+                "vendor": h.vendor, "model": h.model, "firmware": h.firmware, "category":h.category, "details":h.details,
             })
             .to_string();
             db.execute(

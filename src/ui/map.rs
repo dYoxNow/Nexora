@@ -16,13 +16,14 @@ const COL: f32 = 236.;
 const ROW: f32 = 150.;
 /// Klucz w tabeli meta pliku projektu: ręczne zmiany mapy jednego przeglądu.
 const META: &str = "ui.map.";
-const ZOOM: std::ops::RangeInclusive<f32> = 0.2..=2.5;
+const ZOOM: std::ops::RangeInclusive<f32> = 0.025..=2.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Arrange {
     /// Warstwy od najbardziej połączonego urządzenia w dół.
-    #[default]
     Pyramid,
+    #[default]
+    Tree,
     /// Najbardziej połączone urządzenie w środku, sąsiedzi wokół.
     Star,
 }
@@ -83,6 +84,8 @@ pub(super) struct Edit {
 pub(super) struct Doc {
     #[serde(default)]
     pub arrange: Arrange,
+    #[serde(default)]
+    root: Option<Uuid>,
     #[serde(default)]
     pub pins: BTreeMap<Uuid, [f32; 2]>,
     #[serde(default)]
@@ -226,10 +229,11 @@ pub(super) fn placed(wires: &[Wire], doc: &Doc, known: &BTreeSet<Uuid>) -> BTree
 
 /// Układ automatyczny. `ids` w kolejności preferowanej (np. według adresu IP).
 /// Każda spójna część mapy ma korzeń w urządzeniu o największej liczbie połączeń.
-pub(super) fn arrange(
+fn arrange(
     ids: &[Uuid],
     pairs: &[(Uuid, Uuid)],
     how: Arrange,
+    preferred: Option<Uuid>,
 ) -> BTreeMap<Uuid, [f32; 2]> {
     let order = ids
         .iter()
@@ -248,7 +252,7 @@ pub(super) fn arrange(
     }
     let rank = |id: &Uuid| (std::cmp::Reverse(adj[id].len()), order[id]);
     let mut roots = ids.to_vec();
-    roots.sort_by_key(rank);
+    roots.sort_by_key(|id| (Some(*id) != preferred, rank(id)));
     let mut seen = BTreeSet::new();
     let mut out = BTreeMap::new();
     let mut lonely = Vec::new();
@@ -261,6 +265,7 @@ pub(super) fn arrange(
             lonely.push(root);
             continue;
         }
+        let mut children = BTreeMap::<Uuid, Vec<Uuid>>::new();
         let mut levels = vec![vec![root]];
         loop {
             let mut next = Vec::new();
@@ -273,6 +278,7 @@ pub(super) fn arrange(
                 kids.sort_by_key(rank);
                 for k in kids {
                     if seen.insert(k) {
+                        children.entry(*id).or_default().push(k);
                         next.push(k);
                     }
                 }
@@ -283,6 +289,7 @@ pub(super) fn arrange(
             levels.push(next);
         }
         let (part, width) = match how {
+            Arrange::Tree => tree_layout(&levels, &children),
             Arrange::Pyramid => pyramid(&levels),
             Arrange::Star => star(&levels),
         };
@@ -303,6 +310,39 @@ pub(super) fn arrange(
         );
     }
     out
+}
+
+/// Horizontal tree. Assign a disjoint band to each subtree, then centre
+/// every parent between its children. Cross-links are drawn separately.
+fn tree_layout(
+    levels: &[Vec<Uuid>],
+    children: &BTreeMap<Uuid, Vec<Uuid>>,
+) -> (Vec<(Uuid, [f32; 2])>, f32) {
+    let mut spans = BTreeMap::new();
+    for &id in levels.iter().rev().flatten() {
+        let leaves = children
+            .get(&id)
+            .map_or(1usize, |kids| kids.iter().map(|k| spans[k]).sum());
+        spans.insert(id, leaves);
+    }
+    let pitch = BLOCK.x + 110.;
+    let width = (levels.len() - 1) as f32 * pitch + COL;
+    let mut start = BTreeMap::from([(levels[0][0], 0usize)]);
+    let mut points = vec![];
+    for (depth, level) in levels.iter().enumerate() {
+        for &id in level {
+            let mut first = start[&id];
+            let y = (first as f32 + (spans[&id] - 1) as f32 / 2.) * (BLOCK.y + 26.);
+            points.push((id, [depth as f32 * pitch - (width - COL) / 2., y]));
+            if let Some(kids) = children.get(&id) {
+                for &child in kids {
+                    start.insert(child, first);
+                    first += spans[&child];
+                }
+            }
+        }
+    }
+    (points, width)
 }
 
 fn pyramid(levels: &[Vec<Uuid>]) -> (Vec<(Uuid, [f32; 2])>, f32) {
@@ -414,6 +454,14 @@ pub(super) struct Board {
     draft: Option<Draft>,
     search: String,
     selected: Option<Uuid>,
+    center: Option<Uuid>,
+    neighbors: bool,
+    all: bool,
+    links: bool,
+    ports: bool,
+    ungrouped: bool,
+    expanded: BTreeSet<Uuid>,
+    review: Option<Uuid>,
 }
 
 enum Act {
@@ -426,7 +474,9 @@ enum Act {
     Remove(WireKey),
     Focus(Uuid),
     Select(Uuid),
+    Place(Uuid),
     Arrange(Arrange),
+    Root(Option<Uuid>),
     Rearrange,
     Restore,
     New,
@@ -435,6 +485,7 @@ enum Act {
 
 /// Dane hosta do bloku: te same pola co kolumny listy hostów.
 pub(super) struct Card<'a> {
+    category: crate::model::Kind,
     name: &'a str,
     ip: &'a str,
     mac: &'a str,
@@ -456,6 +507,7 @@ fn card_of<'a>(row: &'a hosts::Row, p: &Palette) -> Card<'a> {
         .collect::<Vec<_>>()
         .join(" · ");
     Card {
+        category: row.h.category,
         name,
         ip: &row.fields[1],
         mac: &row.fields[2],
@@ -484,84 +536,76 @@ fn fit(ui: &Ui, text: &str, font: FontId, color: C, width: f32) -> Arc<egui::Gal
 fn paint_block(ui: &Ui, rect: Rect, c: &Card<'_>, p: &Palette, zoom: f32, state: (bool, bool)) {
     let (hovered, selected) = state;
     let painter = ui.painter();
-    let radius = 9. * zoom;
-    painter.rect(
-        rect,
-        radius,
-        if hovered { p.raised } else { p.card },
-        Stroke::new(
-            if selected { 2. } else { 1. },
-            if selected { p.accent2 } else { p.border },
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let stripe = Rect::from_min_size(rect.min, vec2(4. * zoom, rect.height()));
-    painter.rect_filled(
-        stripe,
-        egui::CornerRadius {
-            nw: radius as u8,
-            sw: radius as u8,
-            ne: 0,
-            se: 0,
-        },
-        c.change,
-    );
-    let pad = 10. * zoom;
-    let left = rect.left() + pad + 2. * zoom;
-    let width = rect.width() - pad * 2. - 2. * zoom;
-    let clip = painter.with_clip_rect(rect.shrink(1.));
-    let line = |y: f32, g: Arc<egui::Galley>| {
-        clip.galley(pos2(left, rect.top() + y * zoom), g, p.text);
-    };
-    let status = if c.status.is_empty() {
-        None
+    let accent = if selected {
+        p.accent2
+    } else if hovered {
+        p.muted
     } else {
-        Some(fit(
-            ui,
-            c.status,
-            FontId::proportional(11. * zoom),
-            c.change,
-            width * 0.45,
-        ))
+        p.border
     };
-    let status_w = status.as_ref().map_or(0., |g| g.size().x + 6. * zoom);
-    line(
-        7.,
-        fit(ui, c.name, bold(13.5 * zoom), p.text, width - status_w),
-    );
-    if let Some(g) = status {
-        clip.galley(
-            pos2(rect.right() - pad - g.size().x, rect.top() + 9. * zoom),
-            g,
-            c.change,
+    let size = zoom.clamp(0.65, 1.3);
+    if zoom < 0.38 {
+        painter.circle_filled(
+            rect.center(),
+            8. * size,
+            if selected { p.accent2 } else { c.change },
         );
-    }
-    if zoom < 0.45 {
         return;
     }
-    let ids = [c.ip, c.mac]
-        .into_iter()
-        .filter(|v| !v.is_empty())
-        .collect::<Vec<_>>()
-        .join("  ");
-    line(
-        27.,
-        fit(ui, &ids, FontId::monospace(11.5 * zoom), p.text, width),
+    painter.rect(
+        rect,
+        9. * size,
+        if selected { p.raised } else { p.card },
+        Stroke::new(if selected { 2. } else { 1. }, accent),
+        egui::StrokeKind::Inside,
     );
-    line(
-        45.,
-        fit(
-            ui,
-            if c.detail.is_empty() {
-                "—"
-            } else {
-                &c.detail
-            },
-            FontId::proportional(11.5 * zoom),
-            p.muted,
-            width,
-        ),
-    );
+    let center = rect.left_center() + vec2(23. * size, 0.);
+    if zoom >= 0.58 {
+        painter.circle_filled(center, 15. * size, p.bg);
+        c.category
+            .paint(ui, center, if selected { p.accent2 } else { p.text });
+    }
+    let left = rect.left() + if zoom >= 0.58 { 46. * size } else { 6. };
+    let width = rect.right() - left - 12. * size;
+    let clip = painter.with_clip_rect(rect.intersect(ui.clip_rect()));
+    let line = |text: &str, font: FontId, color: C, dy: f32| {
+        let g = fit(ui, text, font, color, width);
+        clip.galley(pos2(left, rect.center().y + dy - g.size().y / 2.), g, color);
+    };
+    let ip = if c.ip.is_empty() { c.mac } else { c.ip };
+    if zoom < 0.58 {
+        line(
+            if ip.is_empty() { c.name } else { ip },
+            bold(10.),
+            p.text,
+            0.,
+        );
+    } else {
+        let detail = zoom >= 0.92 && !c.detail.is_empty();
+        line(
+            c.name,
+            bold((14. * size).max(11.)),
+            p.text,
+            if detail { -17. * size } else { -8. * size },
+        );
+        line(
+            ip,
+            FontId::monospace((12. * size).max(10.)),
+            p.accent2,
+            if detail { 0. } else { 10. * size },
+        );
+        if detail {
+            line(
+                &c.detail,
+                FontId::proportional(11. * size),
+                p.muted,
+                17. * size,
+            );
+        }
+    }
+    if !c.status.is_empty() {
+        clip.circle_filled(rect.right_top() + vec2(-9., 9.), 3., c.change);
+    }
 }
 
 impl Board {
@@ -609,9 +653,8 @@ impl App {
 
     /// Zapisuje zmienione mapy w tabeli meta pliku projektu.
     pub(super) fn save_maps(&mut self, all: bool) -> Result<()> {
-        let changed = std::mem::take(&mut self.board.changed);
+        let changed = &self.board.changed;
         let Some(db) = self.project.db.as_mut() else {
-            self.board.changed = changed;
             return Ok(());
         };
         for (id, doc) in &self.board.docs {
@@ -619,6 +662,7 @@ impl App {
                 db.set_meta(&format!("{META}{id}"), &serde_json::to_string(doc)?)?;
             }
         }
+        self.board.changed.clear();
         self.dirty.map = false;
         Ok(())
     }
@@ -626,12 +670,12 @@ impl App {
     /// Otwiera mapę z zaznaczonym hostem (z karty hosta w liście).
     pub(super) fn show_on_map(&mut self, id: Uuid) {
         let doc = self.map_doc();
-        doc.hidden.remove(&id);
-        let fresh = doc.added.insert(id);
-        if fresh {
+        let hidden = doc.hidden.remove(&id);
+        if doc.added.insert(id) || hidden {
             self.map_changed();
         }
         self.board.selected = Some(id);
+        self.board.center = Some(id);
         self.board.zoom = 0.;
         self.view = View::L2;
     }
@@ -645,11 +689,14 @@ impl App {
         let p = self.p;
         let wires = self.map_wires();
         let known = self.rows.iter().map(|r| r.h.id).collect::<BTreeSet<_>>();
-        let on_map = placed(&wires, self.map_doc(), &known);
+        let mut on_map = placed(&wires, self.map_doc(), &known);
+        if self.board.all || on_map.is_empty() {
+            on_map = known.difference(&self.map_doc().hidden).copied().collect();
+        }
         let mut acts = Vec::new();
-        card(&p).inner_margin(Margin::same(12)).show(ui, |ui| {
-            ui.set_width(width - 26.);
-            ui.set_min_height(height - 26.);
+        ui.scope(|ui| {
+            ui.set_width(width);
+            ui.set_min_height(height);
             ui.horizontal(|ui| {
                 theme::heading(&p, ui, "Hosty");
                 ui.label(
@@ -658,12 +705,7 @@ impl App {
                         .color(p.muted),
                 );
             });
-            ui.label(
-                Text::new("Przeciągnij blok na mapę. Prawy przycisk na mapie: połącz, usuń.")
-                    .size(12.)
-                    .color(p.muted),
-            );
-            ui.add_space(4.);
+            ui.add_space(3.);
             ui.add(
                 egui::TextEdit::singleline(&mut self.board.search)
                     .min_size(vec2(0., theme::FIELD_H))
@@ -679,11 +721,11 @@ impl App {
                 .iter()
                 .filter(|r| needle.is_empty() || r.search.contains(&needle))
                 .collect::<Vec<_>>();
-            let block = vec2(ui.available_width(), BLOCK.y);
+            let block = vec2(ui.available_width(), 46.);
             ScrollArea::vertical()
                 .id_salt("map-hosts")
                 .auto_shrink([false, false])
-                .show_rows(ui, BLOCK.y + 6., list.len(), |ui, range| {
+                .show_rows(ui, block.y, list.len(), |ui, range| {
                     ui.spacing_mut().item_spacing.y = 6.;
                     for row in &list[range] {
                         let id = row.h.id;
@@ -694,13 +736,30 @@ impl App {
                                 let (rect, response) =
                                     ui.allocate_exact_size(block, Sense::click());
                                 let selected = self.board.selected == Some(id);
-                                paint_block(ui, rect, &c, &p, 1., (response.hovered(), selected));
+                                if selected || response.hovered() {
+                                    ui.painter().rect_filled(rect, 6., p.raised);
+                                }
+                                c.category.paint(
+                                    ui,
+                                    rect.left_center() + vec2(14., 0.),
+                                    if shown { p.accent2 } else { p.muted },
+                                );
+                                let left = rect.left() + 34.;
+                                let g = fit(ui, c.name, bold(13.), p.text, rect.width() - 52.);
+                                ui.painter().galley(pos2(left, rect.top() + 5.), g, p.text);
+                                let g = fit(
+                                    ui,
+                                    if c.ip.is_empty() { c.mac } else { c.ip },
+                                    FontId::monospace(11.5),
+                                    p.muted,
+                                    rect.width() - 52.,
+                                );
+                                ui.painter()
+                                    .galley(pos2(left, rect.top() + 24.), g, p.muted);
                                 if shown {
-                                    ui.painter().text(
-                                        rect.right_bottom() - vec2(10., 8.),
-                                        egui::Align2::RIGHT_BOTTOM,
-                                        "na mapie",
-                                        FontId::proportional(10.5),
+                                    ui.painter().circle_filled(
+                                        rect.right_center() - vec2(8., 0.),
+                                        3.,
                                         p.accent2,
                                     );
                                 }
@@ -710,10 +769,15 @@ impl App {
                         let response = response.on_hover_text(if shown {
                             "Kliknij, aby pokazać na mapie."
                         } else {
-                            "Przeciągnij na mapę."
+                            "Dodaj do mapy (Enter) lub przeciągnij."
                         });
-                        if response.clicked() && shown {
-                            acts.push(Act::Select(id));
+                        if response.clicked() {
+                            self.board.center = Some(id);
+                            acts.push(if shown {
+                                Act::Select(id)
+                            } else {
+                                Act::Place(id)
+                            });
                         }
                     }
                 });
@@ -723,59 +787,160 @@ impl App {
 
     /// Mapa: pasek narzędzi, płótno z blokami i połączeniami, lista połączeń.
     pub(super) fn l2(&mut self, ui: &mut Ui) {
-        let p = self.p;
         let wires = self.map_wires();
         let doc = self.map_doc().clone();
         let known = self.rows.iter().map(|r| r.h.id).collect::<BTreeSet<_>>();
-        let on_map = placed(&wires, &doc, &known);
-        let mut acts = Vec::new();
-        let export = self.can_export();
+        let scan = self.project.reviews[self.current].scan.id;
+        if self.board.review != Some(scan) {
+            if self.board.review.is_some() {
+                self.board.selected = None;
+                self.board.neighbors = false;
+                self.board.connect = None;
+                self.board.draft = None;
+                self.board.expanded.clear();
+            }
+            self.board.review = Some(scan);
+            self.board.zoom = 0.;
+        }
+        let mut acts = vec![];
+        let mut on_map = placed(&wires, &doc, &known);
+        if self.board.all || on_map.is_empty() {
+            on_map = known.difference(&doc.hidden).copied().collect();
+        }
+        let selected = self.board.selected.filter(|id| on_map.contains(id));
+        if selected.is_none() {
+            self.board.neighbors = false;
+        }
+        let p = self.p;
         ui.horizontal_wrapped(|ui| {
             let mut how = doc.arrange;
             if theme::segmented(
                 &p,
                 ui,
                 &mut how,
-                &[(Arrange::Pyramid, "Piramida"), (Arrange::Star, "Gwiazda")],
-                200.,
+                &[
+                    (Arrange::Tree, "Drzewo"),
+                    (Arrange::Pyramid, "Piramida"),
+                    (Arrange::Star, "Gwiazda"),
+                ],
+                254.,
             ) {
                 acts.push(Act::Arrange(how));
             }
-            if ui
-                .add(ghost(&p, "Ułóż automatycznie"))
-                .on_hover_text("Usuwa ręczne przesunięcia bloków")
-                .clicked()
-            {
-                acts.push(Act::Rearrange);
-            }
-            if ui.add(ghost(&p, "Dodaj połączenie")).clicked() {
+            if ui.add(ghost(&p, "+ Połączenie")).clicked() {
                 acts.push(Act::New);
             }
-            let removed = doc.edits.values().filter(|e| e.removed).count();
-            if removed > 0
-                && ui
-                    .add(ghost(&p, &format!("Przywróć wykryte ({removed})")))
-                    .on_hover_text("Przywraca usunięte połączenia wykryte automatycznie")
-                    .clicked()
-            {
-                acts.push(Act::Restore);
-            }
             if ui
-                .add_enabled(export && !wires.is_empty(), ghost(&p, "Eksport CSV"))
-                .on_hover_text("Lista połączeń z mapy")
-                .on_disabled_hover_text("Najpierw zapisz projekt na dysku (Ctrl+S).")
+                .selectable_label(self.board.links, format!("Łącza  {}", wires.len()))
                 .clicked()
             {
-                acts.push(Act::Export);
+                self.board.links ^= true;
+                self.board.zoom = 0.;
             }
+            ui.menu_button("Widok", |ui| {
+                if ui
+                    .checkbox(&mut self.board.all, "Wszystkie hosty")
+                    .changed()
+                {
+                    self.board.zoom = 0.;
+                }
+                ui.checkbox(&mut self.board.ports, "Etykiety portów");
+                if ui
+                    .checkbox(&mut self.board.ungrouped, "Rozwiń wszystkie grupy")
+                    .changed()
+                {
+                    self.board.expanded.clear();
+                    self.board.zoom = 0.;
+                }
+                if !self.board.expanded.is_empty() && ui.button("Zwiń grupy").clicked() {
+                    self.board.expanded.clear();
+                    self.board.zoom = 0.;
+                    ui.close();
+                }
+                if ui
+                    .button("Ułóż od nowa")
+                    .on_hover_text("Usuwa ręczne pozycje i wybór korzenia")
+                    .clicked()
+                {
+                    acts.push(Act::Rearrange);
+                    ui.close();
+                }
+                if doc.edits.values().any(|e| e.removed)
+                    && ui.button("Przywróć wykryte łącza").clicked()
+                {
+                    acts.push(Act::Restore);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        self.can_export() && !wires.is_empty(),
+                        Button::new("Eksport CSV"),
+                    )
+                    .clicked()
+                {
+                    acts.push(Act::Export);
+                    ui.close();
+                }
+            });
         });
-        ui.add_space(8.);
-        let total = ui.available_height().max(320.);
-        let list_h = (total * 0.3).clamp(150., 260.);
-        let size = vec2(ui.available_width(), total - list_h - 10.);
-        self.canvas(ui, size, &wires, &doc, &on_map, &mut acts);
-        ui.add_space(10.);
-        self.wire_list(ui, list_h, &wires, &mut acts);
+        if let Some(id) = selected {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(row) = self.rows.iter().find(|r| r.h.id == id) {
+                    ui.label(Text::new(short_name(row)).font(bold(13.)).color(p.accent2));
+                }
+                if ui
+                    .selectable_label(self.board.neighbors, "Tylko sąsiedzi")
+                    .clicked()
+                {
+                    self.board.neighbors ^= true;
+                    self.board.zoom = 0.;
+                }
+                if ui
+                    .selectable_label(doc.root == Some(id), "Korzeń")
+                    .on_hover_text("Ustaw początek układu automatycznego")
+                    .clicked()
+                {
+                    acts.push(Act::Root((doc.root != Some(id)).then_some(id)));
+                }
+                if ui.add(ghost(&p, "Karta hosta")).clicked() {
+                    acts.push(Act::Focus(id));
+                }
+                if ui.add(ghost(&p, "Połącz z…")).clicked() {
+                    acts.push(Act::Connect(id));
+                }
+            });
+            if self.board.neighbors {
+                on_map = neighborhood(&on_map, &wires, id);
+            }
+        }
+        let total = ui.available_height().max(120.);
+        let list_h = if self.board.links {
+            if total < 385. {
+                total
+            } else {
+                (total * 0.38).clamp(166., 260.)
+            }
+        } else {
+            0.
+        };
+        if total > list_h {
+            self.canvas(
+                ui,
+                vec2(ui.available_width(), total - list_h - 8.),
+                &wires,
+                &doc,
+                &on_map,
+                &mut acts,
+            );
+        }
+        if self.board.links {
+            let filtered = wires
+                .iter()
+                .filter(|w| on_map.contains(&w.a) && on_map.contains(&w.b))
+                .cloned()
+                .collect::<Vec<_>>();
+            self.wire_list(ui, list_h, &filtered, &mut acts);
+        }
         let ctx = ui.ctx().clone();
         self.apply(acts, Some(&ctx));
         self.draft_window(&ctx);
@@ -800,7 +965,18 @@ impl App {
         let mut ids = on_map.iter().copied().collect::<Vec<_>>();
         ids.sort_by_key(|id| (by_id[id].address, *id));
         let pairs = wires.iter().map(|w| (w.a, w.b)).collect::<Vec<_>>();
-        let mut points = arrange(&ids, &pairs, doc.arrange);
+        let groups =
+            if doc.arrange == Arrange::Tree && !self.board.ungrouped && !self.board.neighbors {
+                leaf_groups(&ids, &pairs, doc, &self.board)
+            } else {
+                BTreeMap::new()
+            };
+        let folded = groups
+            .values()
+            .flat_map(|(_, members)| members.iter().copied().skip(1))
+            .collect::<BTreeSet<_>>();
+        ids.retain(|id| !folded.contains(id));
+        let mut points = arrange(&ids, &pairs, doc.arrange, doc.root);
         for (id, pin) in &doc.pins {
             if let Some(pt) = points.get_mut(id)
                 && pin.iter().all(|v| v.is_finite())
@@ -813,6 +989,12 @@ impl App {
         if board.zoom <= 0. {
             fit_view(board, rect, &points);
         }
+        if let Some(id) = board.center.take()
+            && let Some(&[x, y]) = points.get(&id)
+        {
+            board.zoom = board.zoom.max(0.9);
+            board.pan = -vec2(x, y) * board.zoom;
+        }
         ui.painter().rect(
             rect,
             12.,
@@ -820,7 +1002,9 @@ impl App {
             Stroke::new(1., p.border),
             egui::StrokeKind::Inside,
         );
-        let painter = ui.painter().with_clip_rect(rect.shrink(1.));
+        let painter = ui
+            .painter()
+            .with_clip_rect(rect.shrink(1.).intersect(ui.clip_rect()));
         // Delikatna siatka pomaga w orientacji przy przesuwaniu.
         let step = 60. * board.zoom;
         if step > 14. {
@@ -840,9 +1024,7 @@ impl App {
             let v = (s - rect.center() - b.pan) / b.zoom;
             [v.x, v.y]
         };
-        if bg.dragged() {
-            board.pan += bg.drag_delta();
-        }
+        board.pan += bg.drag_delta() + keyboard_motion(&bg);
         if bg.contains_pointer()
             && let Some(ptr) = ui.ctx().pointer_hover_pos()
         {
@@ -869,6 +1051,11 @@ impl App {
         if bg.clicked() {
             board.selected = None;
             board.connect = None;
+            if board.neighbors {
+                board.neighbors = false;
+                board.zoom = 0.;
+                ui.ctx().request_repaint();
+            }
         }
         if ui.input(|i| i.key_pressed(Key::Escape)) {
             board.connect = None;
@@ -886,6 +1073,7 @@ impl App {
             let (Some(ra), Some(rb)) = (node_rect(board, &w.a), node_rect(board, &w.b)) else {
                 continue;
             };
+            let grouped = groups.contains_key(&w.a) || groups.contains_key(&w.b);
             let pair = (w.a.min(w.b), w.a.max(w.b));
             let n = parallel.entry(pair).or_default();
             let shift = *n as f32 * 14. * board.zoom;
@@ -897,34 +1085,71 @@ impl App {
                 edge(ra, a, b) + normal * shift,
                 edge(rb, b, a) + normal * shift,
             );
-            let color = w.medium.color(&p);
-            let width = if w.medium == Medium::Fo { 2.6 } else { 2. };
-            let stroke = Stroke::new(width * board.zoom.clamp(0.6, 1.4), color);
-            match w.confidence {
-                Some(Confidence::Probable) => {
-                    painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 9., 6.));
-                }
-                Some(Confidence::Undetermined) => {
-                    painter.extend(egui::Shape::dotted_line(&[a, b], color, 6., 1.4));
-                }
-                _ => {
-                    painter.line_segment([a, b], stroke);
+            let related = board.selected.is_none_or(|id| id == w.a || id == w.b);
+            let color = if grouped {
+                p.muted
+            } else if related {
+                w.medium.color(&p)
+            } else {
+                p.muted.gamma_multiply(0.38)
+            };
+            let route = if doc.arrange == Arrange::Tree
+                && (ra.center().x - rb.center().x).abs() > BLOCK.x * board.zoom
+            {
+                let (left, right) = if ra.center().x < rb.center().x {
+                    (ra, rb)
+                } else {
+                    (rb, ra)
+                };
+                let a = left.right_center() + vec2(0., shift);
+                let b = right.left_center() + vec2(0., shift);
+                let x = (a.x + b.x) / 2. + shift;
+                vec![a, pos2(x, a.y), pos2(x, b.y), b]
+            } else {
+                vec![a, b]
+            };
+            let stroke = Stroke::new(if related { 1.8 } else { 1. }, color);
+            if grouped {
+                painter.extend(egui::Shape::dashed_line(&route, stroke, 4., 4.));
+            } else {
+                match w.confidence {
+                    Some(Confidence::Probable) => {
+                        painter.extend(egui::Shape::dashed_line(&route, stroke, 8., 5.))
+                    }
+                    Some(Confidence::Undetermined) => {
+                        painter.extend(egui::Shape::dotted_line(&route, color, 6., 1.4))
+                    }
+                    _ => {
+                        painter.add(egui::Shape::line(route.clone(), stroke));
+                    }
                 }
             }
-            if w.medium == Medium::Fo {
-                painter.line_segment([a, b], Stroke::new(0.8, p.surface));
+            for at in [route[0], *route.last().unwrap()] {
+                painter.circle_filled(at, 2.6, color);
             }
-            labels.push((w, a + (b - a) / 2. - vec2(0., 11. * board.zoom)));
+            if !grouped && (board.ports || related && board.selected.is_some()) {
+                let end = *route.last().unwrap();
+                let at = if route.len() > 2 {
+                    end - vec2(54. * board.zoom, 11.)
+                } else {
+                    a + (b - a) * 0.5 - vec2(0., 10.)
+                };
+                labels.push((w, at));
+            }
         }
         // Etykiety połączeń nad linią; kliknięcie otwiera edycję.
-        if board.zoom >= 0.4 {
+        if board.zoom >= 0.58 {
             for (w, at) in labels {
                 let g = fit(
                     ui,
                     &w.label(),
-                    FontId::proportional(11. * board.zoom.min(1.3)),
+                    FontId::proportional((11. * board.zoom.min(1.3)).max(10.)),
                     p.text,
-                    240.,
+                    if doc.arrange == Arrange::Tree {
+                        100. * board.zoom
+                    } else {
+                        200.
+                    },
                 );
                 let r = Rect::from_center_size(at, g.size() + vec2(10., 4.));
                 if !rect.intersects(r) {
@@ -933,7 +1158,12 @@ impl App {
                 let id = ui.scope_id().with(("wire", format!("{:?}", w.key)));
                 let response = ui
                     .interact(r.intersect(rect), id, Sense::click())
-                    .on_hover_text(format!("{} · {}", w.origin(), w.certainty()));
+                    .on_hover_text(format!(
+                        "{} · {} · {}",
+                        w.label(),
+                        w.origin(),
+                        w.certainty()
+                    ));
                 painter.rect(
                     r,
                     r.height() / 2.,
@@ -963,6 +1193,32 @@ impl App {
             if !rect.intersects(r) {
                 continue;
             }
+            if let Some((parent, members)) = groups.get(id) {
+                let response = ui
+                    .interact(
+                        r.intersect(rect),
+                        ui.scope_id().with(("group", parent)),
+                        Sense::click(),
+                    )
+                    .on_hover_text("Rozwiń grupę urządzeń");
+                painter.rect(
+                    r,
+                    8.,
+                    if response.hovered() { p.raised } else { p.card },
+                    Stroke::new(1., p.accent2),
+                    egui::StrokeKind::Inside,
+                );
+                let label = format!("+  {} urządzeń", members.len());
+                let g = fit(ui, &label, bold(13.), p.accent2, r.width() - 8.);
+                painter.galley(r.center() - g.size() / 2., g, p.accent2);
+                if response.clicked() {
+                    board.expanded.insert(*parent);
+                    board.center = Some(*parent);
+                    board.zoom = 0.;
+                    ui.ctx().request_repaint();
+                }
+                continue;
+            }
             let row = by_id[id];
             let response = ui
                 .interact(
@@ -971,9 +1227,10 @@ impl App {
                     Sense::click_and_drag(),
                 )
                 .on_hover_text(&row.tooltip);
-            if response.dragged() {
+            let motion = response.drag_delta() + keyboard_motion(&response);
+            if motion != egui::Vec2::ZERO {
                 let [x, y] = points[id];
-                let d = response.drag_delta() / board.zoom;
+                let d = motion / board.zoom;
                 acts.push(Act::Move(*id, [x + d.x, y + d.y]));
             }
             if response.clicked() {
@@ -981,6 +1238,9 @@ impl App {
                     Some(from) if from != *id => acts.push(Act::Join(from, *id)),
                     _ => acts.push(Act::Select(*id)),
                 }
+            }
+            if response.has_focus() && ui.input(|i| i.key_pressed(Key::Delete)) {
+                acts.push(Act::Hide(*id));
             }
             if response.double_clicked() {
                 acts.push(Act::Focus(*id));
@@ -1003,7 +1263,7 @@ impl App {
             let selected = board.selected == Some(*id) || board.connect == Some(*id);
             let clip = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             let mut clip = clip;
-            clip.set_clip_rect(rect.shrink(1.));
+            clip.set_clip_rect(rect.shrink(1.).intersect(ui.clip_rect()));
             paint_block(&clip, r, &c, &p, board.zoom, (response.hovered(), selected));
         }
         if let Some(from) = board.connect
@@ -1070,6 +1330,9 @@ impl App {
         for (text, color) in legend {
             let g = fit(ui, text, FontId::proportional(12.), color, 200.);
             let w = g.size().x;
+            if x + w > rect.right() - 60. {
+                break;
+            }
             painter.galley(pos2(x, rect.bottom() - 24.), g, color);
             x += w + 14.;
         }
@@ -1199,6 +1462,10 @@ impl App {
                     self.map_changed();
                 }
                 Act::Hide(id) => {
+                    if self.board.selected == Some(id) {
+                        self.board.selected = None;
+                        self.board.neighbors = false;
+                    }
                     let doc = self.map_doc();
                     doc.added.remove(&id);
                     doc.pins.remove(&id);
@@ -1267,20 +1534,29 @@ impl App {
                     self.view = View::L3;
                     self.filters.clear();
                 }
+                Act::Place(id) => self.show_on_map(id),
                 Act::Select(id) => {
                     self.board.selected = Some(id);
+                    if self.board.neighbors {
+                        self.board.zoom = 0.;
+                    }
                     if let Some(ctx) = ctx {
                         ctx.request_repaint();
                     }
                 }
+                Act::Root(id) => {
+                    self.map_doc().root = id;
+                    self.board.zoom = 0.;
+                    self.map_changed();
+                }
                 Act::Arrange(how) => {
                     let doc = self.map_doc();
                     doc.arrange = how;
-                    doc.pins.clear();
                     self.board.zoom = 0.;
                     self.map_changed();
                 }
                 Act::Rearrange => {
+                    self.map_doc().root = None;
                     self.map_doc().pins.clear();
                     self.board.zoom = 0.;
                     self.map_changed();
@@ -1447,6 +1723,49 @@ impl App {
     }
 }
 
+/// Only collapse single-link leaves. A group never changes the stored wires or CSV.
+fn leaf_groups(
+    ids: &[Uuid],
+    pairs: &[(Uuid, Uuid)],
+    doc: &Doc,
+    board: &Board,
+) -> BTreeMap<Uuid, (Uuid, Vec<Uuid>)> {
+    let mut neighbors = ids
+        .iter()
+        .map(|&id| (id, Vec::new()))
+        .collect::<BTreeMap<_, _>>();
+    for &(a, b) in pairs {
+        if a != b && neighbors.contains_key(&a) && neighbors.contains_key(&b) {
+            neighbors.get_mut(&a).unwrap().push(b);
+            neighbors.get_mut(&b).unwrap().push(a);
+        }
+    }
+    let mut sets = BTreeMap::<Uuid, Vec<Uuid>>::new();
+    for &id in ids {
+        if let [parent] = neighbors[&id].as_slice()
+            && !board.expanded.contains(parent)
+            && !doc.pins.contains_key(&id)
+            && ![doc.root, board.selected, board.center, board.connect].contains(&Some(id))
+        {
+            sets.entry(*parent).or_default().push(id);
+        }
+    }
+    sets.into_iter()
+        .filter(|(_, v)| v.len() >= 5)
+        .map(|(parent, v)| (v[0], (parent, v)))
+        .collect()
+}
+
+fn neighborhood(known: &BTreeSet<Uuid>, wires: &[Wire], id: Uuid) -> BTreeSet<Uuid> {
+    wires
+        .iter()
+        .filter(|w| w.a == id || w.b == id)
+        .flat_map(|w| [w.a, w.b])
+        .chain([id])
+        .filter(|i| known.contains(i))
+        .collect()
+}
+
 fn remove(doc: &mut Doc, k: &WireKey) {
     match k {
         WireKey::Found(k) => doc.edits.entry(k.clone()).or_default().removed = true,
@@ -1541,12 +1860,12 @@ fn fit_view(b: &mut Board, rect: Rect, points: &BTreeMap<Uuid, [f32; 2]>) {
         min = min.min(vec2(*x, *y) - BLOCK / 2.);
         max = max.max(vec2(*x, *y) + BLOCK / 2.);
     }
-    let size = (max - min) + vec2(80., 110.);
+    let size = (max - min) + vec2(64., 110.);
     let zoom = (rect.width() / size.x)
         .min(rect.height() / size.y)
         .clamp(*ZOOM.start(), 1.25);
     b.zoom = zoom;
-    b.pan = -((min + max) / 2.) * zoom;
+    b.pan = -((min + max) / 2.) * zoom + vec2(0., 6.);
 }
 
 #[cfg(test)]
@@ -1572,7 +1891,7 @@ mod tests {
     fn pyramid_puts_the_most_connected_device_on_top() {
         let n = ids(5);
         let pairs = [(n[1], n[0]), (n[1], n[2]), (n[1], n[3]), (n[3], n[4])];
-        let pos = arrange(&n, &pairs, Arrange::Pyramid);
+        let pos = arrange(&n, &pairs, Arrange::Pyramid, None);
         assert_eq!(pos.len(), 5);
         let top = pos[&n[1]][1];
         assert!(pos.values().all(|p| p[1] >= top));
@@ -1590,7 +1909,7 @@ mod tests {
     fn star_surrounds_the_hub_and_keeps_blocks_apart() {
         let n = ids(9);
         let pairs = n[1..].iter().map(|b| (n[0], *b)).collect::<Vec<_>>();
-        let pos = arrange(&n, &pairs, Arrange::Star);
+        let pos = arrange(&n, &pairs, Arrange::Star, None);
         let hub = pos[&n[0]];
         for id in &n[1..] {
             let d = vec2(pos[id][0] - hub[0], pos[id][1] - hub[1]);
@@ -1607,7 +1926,7 @@ mod tests {
     #[test]
     fn lonely_hosts_and_separate_parts_get_their_own_place() {
         let n = ids(5);
-        let pos = arrange(&n, &[(n[0], n[1]), (n[2], n[3])], Arrange::Pyramid);
+        let pos = arrange(&n, &[(n[0], n[1]), (n[2], n[3])], Arrange::Pyramid, None);
         assert_eq!(pos.len(), 5);
         assert!(pos[&n[4]][1] > pos[&n[1]][1]);
         assert!(pos[&n[2]][0] > pos[&n[0]][0]);
@@ -1743,7 +2062,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = App::default();
         app.show_sample().unwrap();
-        app.page = 1;
+        app.jump(1);
         app.view = View::L2;
         for size in [vec2(1366., 768.), vec2(1040., 640.), vec2(800., 600.)] {
             app.board_fit();
@@ -1772,5 +2091,54 @@ mod tests {
         assert_eq!(app.view, View::L2);
         assert!(app.map_doc().added.contains(&lonely));
         assert_eq!(app.board.entries().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn keyboard_map_changes_survive_reopening() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let path = d.path().join("map.nexora");
+        let mut app = App::default();
+        app.show_sample()?;
+        let r = &app.project.reviews[app.current];
+        let mut db = Store::create(&path, "Test")?;
+        db.save_scan(&r.scan, &r.hosts)?;
+        drop(db);
+        app.open(path.clone())?;
+        let id = app.rows[0].h.id;
+        app.apply(vec![Act::Place(id), Act::Move(id, [72., 85.])], None);
+        app.flush()?;
+        drop(app);
+        let mut reopened = App::default();
+        reopened.open(path)?;
+        assert_eq!(reopened.map_doc().pins.get(&id), Some(&[72., 85.]));
+        reopened.apply(vec![Act::Hide(id)], None);
+        reopened.flush()?;
+        drop(reopened);
+        let mut hidden = App::default();
+        hidden.open(d.path().join("map.nexora"))?;
+        assert!(hidden.map_doc().hidden.contains(&id));
+        assert!(hidden.rows.iter().any(|r| r.h.id == id));
+        Ok(())
+    }
+
+    #[test]
+    fn tree_groups_only_single_link_leaves_and_preserves_pins() {
+        let n = ids(10);
+        let mut pairs = n[1..].iter().map(|&v| (n[0], v)).collect::<Vec<_>>();
+        pairs.push((n[1], n[2]));
+        let mut doc = Doc::default();
+        doc.pins.insert(n[3], [50., 80.]);
+        let groups = leaf_groups(&n, &pairs, &doc, &Board::default());
+        let (_, members) = groups.values().next().unwrap();
+        assert_eq!(members, &n[4..]);
+        let coords = arrange(&n, &pairs, Arrange::Tree, Some(n[2]));
+        assert_eq!(coords.len(), n.len());
+        assert!(coords[&n[2]][0] < coords[&n[0]][0]);
+        for (i, id) in n.iter().enumerate() {
+            for other in &n[i + 1..] {
+                let (a, b) = (coords[id], coords[other]);
+                assert!((a[0] - b[0]).abs() >= BLOCK.x || (a[1] - b[1]).abs() >= BLOCK.y);
+            }
+        }
     }
 }

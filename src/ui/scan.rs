@@ -7,8 +7,7 @@ use crate::{
         Recorder, ScanHandle,
         api::Mac,
         arp,
-        events::{CheckResult, Phase, ScanEvent, Stage, Warning},
-        icmp,
+        events::{Phase, ScanEvent, Stage, Warning},
         plan::{Ipv6Evidence, ScanPlan, ScopeSummary, card_prefixes, source_prefix},
         tcp,
     },
@@ -37,8 +36,6 @@ pub(super) struct Live {
     ot_tcp: Vec<&'static str>,
     ports: Vec<u16>,
     sample: (Instant, u64),
-    /// Ostatni sprawdzany cel, pokazywany w linii poleceń terminala.
-    pub last: String,
 }
 
 impl Live {
@@ -61,27 +58,6 @@ impl Live {
         self.progress = self.progress.max(from + (to - from) * f);
     }
 
-    /// Bieżąca akcja w stylu powłoki, np. „tcp-connect 192.0.2.10:502”.
-    pub fn action(&self) -> String {
-        let verb = match self.phase {
-            Phase::Discovery => "arp-scan",
-            Phase::Ports => "tcp-connect",
-            Phase::Services => "udp-probe",
-        };
-        if self.phase == Phase::Discovery {
-            format!("{verb} --icmp …  odpowiada {} hostów", self.found.len())
-        } else if self.last.is_empty() {
-            format!("{verb} …")
-        } else {
-            format!("{verb} {}", self.last)
-        }
-    }
-
-    /// Pasek postępu w stylu apt: „[###.....]  42%  12/254”.
-    pub fn bar(&self, width: usize) -> String {
-        progress_bar(self.overall(), self.done, self.total, width)
-    }
-
     pub fn phase_label(&self) -> &'static str {
         match self.phase {
             Phase::Discovery => "Wykrywanie hostów",
@@ -89,22 +65,6 @@ impl Live {
             Phase::Services => "Zapytania UDP",
         }
     }
-}
-
-pub(super) fn progress_bar(f: f32, done: usize, total: usize, width: usize) -> String {
-    let f = f.clamp(0., 1.);
-    let fill = ((f * width as f32).round() as usize).min(width);
-    let count = if total > 0 {
-        format!("  {done}/{total}")
-    } else {
-        String::new()
-    };
-    format!(
-        "[{}{}] {:>3.0}%{count}",
-        "#".repeat(fill),
-        ".".repeat(width - fill),
-        f * 100.
-    )
 }
 
 fn range_field<'t>(text: &'t mut String, width: f32, hint: &str) -> egui::TextEdit<'t> {
@@ -137,7 +97,6 @@ pub(super) fn span_of(range: &str) -> Option<(std::net::Ipv4Addr, std::net::Ipv4
 
 #[derive(Clone)]
 pub(super) struct Summary {
-    at: String,
     pub status: ScanStatus,
     pub hosts: usize,
     pub open: usize,
@@ -234,20 +193,13 @@ struct Command {
     open: usize,
     filtered: usize,
     lines: usize,
-    /// Liczba adresów w wykrywaniu hostów (do licznika „bez odpowiedzi”).
-    targets: usize,
 }
 
 impl Command {
     fn summary(&self, stopped: bool) -> (Tone, String) {
         let detail = match self.name.as_str() {
             "tcp-connect" => format!("{} otwartych, {} filtrowanych", self.open, self.filtered),
-            "arp-scan" | "ping-sweep" if self.targets > 0 => format!(
-                "{} hostów, {} adresów bez odpowiedzi",
-                self.results,
-                self.targets.saturating_sub(self.results)
-            ),
-            "arp-scan" | "ping-sweep" => format!("{} hostów", self.results),
+            "arp-scan" => format!("{} hostów", self.results),
             _ => format!("{} wyników", self.results),
         };
         let status = if stopped { "przerwano, " } else { "" };
@@ -286,19 +238,6 @@ impl Terminal {
     }
 
     /// Wiersze widoczne przy bieżącym ustawieniu Verbose.
-    fn visible(&self) -> Vec<usize> {
-        (0..self.lines.len())
-            .filter(|&i| self.verbose || !self.lines[i].verbose)
-            .collect()
-    }
-
-    /// Komenda bez własnego podsumowania (np. nagłówek całego skanu).
-    pub fn announce(&mut self, cmd: impl AsRef<str>) {
-        self.finish_command(false);
-        self.begin(cmd.as_ref());
-        self.active = None;
-    }
-
     fn push_line(&mut self, tone: Tone, text: String, verbose: bool) {
         if let Some(cmd) = &mut self.active {
             cmd.lines += 1;
@@ -329,11 +268,7 @@ impl Terminal {
     }
 
     fn begin(&mut self, cmd: &str) {
-        let name = if cmd.starts_with("nexora-scan import ") {
-            "nexora-scan import"
-        } else {
-            cmd.split_whitespace().next().unwrap_or_default()
-        };
+        let name = cmd.split_whitespace().next().unwrap_or_default();
         self.active = Some(Command {
             name: name.into(),
             start: Instant::now(),
@@ -343,7 +278,6 @@ impl Terminal {
             open: 0,
             filtered: 0,
             lines: 0,
-            targets: 0,
         });
         let mut lines: Vec<String> = vec![format!("{}:~$", self.prompt)];
         for (i, part) in cmd.split(" --").enumerate() {
@@ -400,16 +334,6 @@ impl Terminal {
     }
 
     /// Kończy bieżącą komendę własnym podsumowaniem.
-    pub(super) fn finish_with(&mut self, tone: Tone, summary: String) {
-        if let Some(cmd) = self.active.take()
-            && cmd.results == 0
-            && cmd.errors == 0
-        {
-            self.push(Tone::Quiet, "Brak odpowiedzi.");
-        }
-        self.push(tone, summary);
-    }
-
     pub(super) fn finish_command(&mut self, stopped: bool) {
         if let Some(cmd) = self.parallel.take() {
             if cmd.results == 0 {
@@ -458,7 +382,10 @@ impl Terminal {
         }
     }
 
-    /// Dziennik do zapisu w pliku projektu (tabela meta, klucz `ui.terminal`).
+    pub(super) fn clear(&mut self) {
+        self.lines.clear();
+        self.changes += 1;
+    }
     pub(super) fn json(&self) -> String {
         serde_json::to_string(&self.lines).unwrap_or_default()
     }
@@ -482,11 +409,18 @@ impl Terminal {
         self.saved = self.changes;
     }
 
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         self.lines
             .iter()
             .filter(|l| self.verbose || !l.verbose)
-            .map(|l| format!("{}  {}", l.time, l.text))
+            .map(|l| {
+                format!(
+                    "{}  {}{}",
+                    l.time,
+                    if l.tone == Tone::Warn { "! " } else { "" },
+                    l.text
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -494,15 +428,6 @@ impl Terminal {
     #[cfg(test)]
     pub fn contains(&self, needle: &str) -> bool {
         self.lines.iter().any(|l| l.text.contains(needle))
-    }
-}
-
-/// Np. „32 portów TCP + 2 z zapytań OT”.
-fn port_summary(total: usize, ot: usize) -> String {
-    if ot == 0 {
-        format!("{total} portów TCP")
-    } else {
-        format!("{} portów TCP + {ot} z zapytań OT", total - ot)
     }
 }
 
@@ -640,37 +565,29 @@ fn parse_ot_ports(text: &str) -> Result<Vec<u16>> {
     Ok(ports.into_iter().collect())
 }
 
-fn ot_field(
-    ui: &mut Ui,
-    p: &Palette,
-    key: &'static str,
-    text: &mut String,
-    enabled: bool,
-    width: f32,
-) {
+fn ot_field(ui: &mut Ui, p: &Palette, key: &'static str, text: &mut String, enabled: bool) {
     let default = OtOptions::default_port(key).expect("znany protokół OT");
-    let response = ui
-        .add_enabled(
-            enabled,
-            egui::TextEdit::singleline(text)
-                .id_salt(("ot-port", key))
-                .desired_width(width)
-                .min_size(vec2(0., theme::FIELD_H))
-                .margin(Margin::symmetric(8, 0))
-                .align(egui::Align2::LEFT_CENTER)
-                .hint_text(Text::new(default.to_string()).color(p.muted)),
-        )
-        .on_hover_text("Porty po przecinku. Puste pole: port domyślny.");
+    let response = ui.add_enabled(
+        enabled,
+        egui::TextEdit::singleline(text)
+            .id_salt(("ot-port", key))
+            .desired_width(ui.available_width())
+            .min_size(vec2(0., theme::FIELD_H))
+            .margin(Margin::ZERO)
+            .align(egui::Align2::LEFT_CENTER)
+            .hint_text(Text::new(default.to_string()).color(p.muted)),
+    );
     if response.changed() {
         text.retain(ot_char);
     }
-    if enabled && parse_ot_ports(text).is_err() {
+    if enabled && let Err(e) = parse_ot_ports(text) {
         ui.painter().rect_stroke(
             response.rect,
             4.,
             Stroke::new(1., p.bad),
             egui::StrokeKind::Inside,
         );
+        ui.colored_label(p.bad, e.to_string());
     }
 }
 
@@ -699,6 +616,7 @@ const OT_KEYS: [&str; 13] = [
 
 impl App {
     pub(super) fn load_cards(&mut self) -> Result<()> {
+        self.cards_loaded = true;
         let previous = self
             .cards
             .get(self.card)
@@ -829,6 +747,7 @@ impl App {
         }
         self.profile = match v["tempo"].as_str() {
             Some("it") => Profile::ItStandard,
+            Some("passive") => Profile::PassiveOnly,
             _ => Profile::OtSafe,
         };
         self.preset = match v["preset"].as_str() {
@@ -854,7 +773,12 @@ impl App {
             .filter(|s| !s.trim().is_empty() || v["custom"].is_array())
             .map(str::to_owned)
             .unwrap_or_else(|| port_list(legacy));
-        self.set_preset(self.preset);
+        // Old passive configurations must never opt into sending traffic on load.
+        if self.profile == Profile::PassiveOnly || v["listen"].as_bool() == Some(true) {
+            self.profile = Profile::PassiveOnly;
+        } else {
+            self.set_preset(self.preset);
+        }
         self.assume_up = v["assume_up"].as_bool().unwrap_or(false);
         self.snmp = v["snmp"].as_bool().unwrap_or(true);
         for key in OT_KEYS {
@@ -944,28 +868,36 @@ impl App {
     }
 
     /// Czy można teraz uruchomić skan; w razie przeszkody zwraca jej opis.
-    pub(super) fn can_scan(&self) -> std::result::Result<(), String> {
+    fn scan_project(&self) -> std::result::Result<(), String> {
+        if self.project.db.is_none() || self.project.path.as_os_str().is_empty() {
+            return Err("Utwórz lub otwórz projekt przed skanowaniem.".into());
+        }
         if self.project.locked() {
             return Err("Projekt jest tylko do odczytu.".into());
-        }
-        if self.job.is_some() {
-            return Err("Trwa import pliku.".into());
         }
         if self.pending.is_some() {
             return Err("Najpierw zapisz kopię projektu.".into());
         }
+        Ok(())
+    }
+    pub(super) fn can_scan(&self) -> std::result::Result<(), String> {
+        self.scan_project()?;
         if self.cards.is_empty() {
             return Err("Brak karty sieciowej.".into());
         }
         if self.profile == Profile::PassiveOnly {
-            return Err("Tempo „pasywnie”: Nexora Scan nie wyśle pakietów.".into());
+            return Err("Wybierz profil. Poprzedni tryb nie jest już obsługiwany.".into());
         }
         self.scope().map(|_| ()).map_err(|e| format!("{e:#}"))
     }
 
     pub(super) fn start_scan(&mut self) -> Result<()> {
+        ensure!(
+            self.profile != Profile::PassiveOnly,
+            "Wybierz profil przed rozpoczęciem."
+        );
         ensure!(!self.busy(), "Skan już trwa.");
-        ensure!(!self.project.locked(), "Projekt jest tylko do odczytu.");
+        self.scan_project().map_err(anyhow::Error::msg)?;
         let planned = self.plan();
         self.full_tcp = None;
         let (plan, card, evidence) = planned?;
@@ -1015,7 +947,7 @@ impl App {
             cmd.push_str(" --tcp-all");
         }
         self.term.push(Tone::Quiet, String::new());
-        self.term.announce(cmd);
+        self.term.command(cmd);
         let mut scan = Scan::new(now(), ScanStatus::Interrupted);
         scan.iface_guid.clone_from(&card.guid);
         scan.iface_name = format!("{} · {}", card.name, card.description);
@@ -1100,7 +1032,6 @@ impl App {
                 .collect(),
             ports: vec![],
             sample: (Instant::now(), 0),
-            last: String::new(),
         });
         self.last = None;
         self.message.clear();
@@ -1108,10 +1039,6 @@ impl App {
     }
 
     pub(super) fn poll_scan(&mut self, ctx: &egui::Context) {
-        let point_to_point = self
-            .cards
-            .get(self.card)
-            .is_some_and(|c| c.point_to_point());
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -1128,42 +1055,21 @@ impl App {
                     targets,
                     skipped,
                     ports,
-                    ot_ports,
                     ..
                 } => {
                     live.targets = *targets;
                     live.ports.clone_from(ports);
-                    let skipped = if *skipped == 0 {
-                        String::new()
-                    } else {
-                        format!(", pominięto {skipped} (adres tej karty, sieci lub rozgłoszeniowy)")
-                    };
                     term.push(
                         Tone::Info,
                         format!(
-                            "cel: {targets} adresów{skipped}, {}",
-                            port_summary(ports.len(), *ot_ports)
+                            "cel: {targets} adresów, {skipped} pominiętych, {} portów TCP",
+                            ports.len()
                         ),
                     );
-                    if point_to_point {
-                        term.push(
-                            Tone::Info,
-                            "łącze punkt‑punkt (VPN): ARP niedostępny, wykrywanie pingiem \
-                             (do 3 prób), MAC tylko z tablic przełączników (SNMP)",
-                        );
-                    }
                     if *targets > 0 {
-                        term.command(if point_to_point {
-                            format!(
-                                "ping-sweep --retries {} --targets {targets}",
-                                icmp::ATTEMPTS
-                            )
-                        } else {
-                            format!("arp-scan --icmp --targets {targets}")
-                        });
+                        term.command(format!("arp-scan --icmp --targets {targets}"));
                         if let Some(cmd) = &mut term.active {
                             cmd.scope = format!("{targets} adresów, ");
-                            cmd.targets = *targets;
                         }
                     }
                 }
@@ -1177,7 +1083,6 @@ impl App {
                     live.update_progress();
                 }
                 ScanEvent::HostUp { ip, mac, via, .. } => {
-                    live.last = ip.to_string();
                     let fresh = !live.found.iter().any(|f| f.ip == *ip);
                     if let Some(f) = live.found.iter_mut().find(|f| f.ip == *ip) {
                         f.mac = f.mac.or(*mac);
@@ -1209,7 +1114,6 @@ impl App {
                     }
                 }
                 ScanEvent::Port { target, state, .. } => {
-                    live.last = target.to_string();
                     if live.phase == Phase::Discovery {
                         live.phase = Phase::Ports;
                         live.done = 0;
@@ -1222,10 +1126,10 @@ impl App {
                     }
                     let open = *state == PortState::Open;
                     let line = format!("tcp    {:<21}  {}", target.to_string(), state.label_pl());
-                    if open {
-                        term.push(Tone::Open, line);
-                    } else {
+                    if *state == PortState::Filtered {
                         term.push_detail(Tone::Quiet, line);
+                    } else {
+                        term.push(if open { Tone::Open } else { Tone::Quiet }, line);
                     }
                     if open {
                         if let Some(f) = live.found.iter_mut().find(|f| f.ip == target.ip()) {
@@ -1250,7 +1154,6 @@ impl App {
                     state,
                     ..
                 } => {
-                    live.last = format!("{target}/{proto}");
                     let kind = match *probe {
                         "snmp" => "snmp",
                         "opcua" | "modbus" | "sunspec" | "s7" | "mms" | "iec104" | "dnp3"
@@ -1273,15 +1176,12 @@ impl App {
                     {
                         line.push_str(&format!(" sysName={value}"));
                     }
-                    // Zamknięte usługi (np. UDP bez odpowiedzi) tylko w trybie Verbose.
-                    let closed = name.is_empty() && *state != PortState::Open;
                     if let Some(cmd) = &mut term.parallel
                         && (kind == "snmp" || (kind == "ot" && *proto == "tcp"))
                     {
-                        cmd.results += usize::from(!closed);
-                        let tone = if closed { Tone::Quiet } else { Tone::Open };
-                        term.insert_parallel_line(tone, line, closed);
-                    } else if closed {
+                        cmd.results += 1;
+                        term.insert_parallel(Tone::Open, line);
+                    } else if name.is_empty() && *state == PortState::Closed {
                         term.push_detail(Tone::Quiet, line);
                     } else {
                         term.push(
@@ -1310,32 +1210,10 @@ impl App {
                     }
                 }
                 ScanEvent::EgressCheck(check) => term.push(Tone::Info, format!("egress {check}")),
-                ScanEvent::OtChecked {
-                    target,
-                    probe,
-                    result,
-                } => {
-                    // Rozpoznanie jest już wypisane jako usługa; tu widać zapytania bez wyniku.
-                    if matches!(result, CheckResult::Found(_)) {
-                        continue;
-                    }
-                    let line = format!(
-                        "ot     {:<21}  tcp  {:<15}  {}",
-                        target.to_string(),
-                        super::ot_check::protocol_name(probe),
-                        result.label()
-                    );
-                    if let Some(cmd) = &mut term.parallel {
-                        cmd.results += 1;
-                        term.insert_parallel(Tone::Quiet, line);
-                    } else {
-                        term.push(Tone::Quiet, line);
-                    }
-                }
                 ScanEvent::Egress { report, .. } => {
                     let line = format!("{} · {}", report.line(), report.checks.join(" · "));
                     if let Some(cmd) = &mut term.active {
-                        cmd.scope = format!("{}, ", report.line());
+                        cmd.scope = format!("{line}, ");
                     }
                     live.notes.push(line);
                 }
@@ -1352,6 +1230,8 @@ impl App {
                     term.push(Tone::Warn, format!("uwaga  {line}"));
                     live.notes.push(line);
                 }
+                // Service events already supply the results for this view.
+                ScanEvent::OtChecked { .. } => {}
                 ScanEvent::Finished { status, .. } => finished = Some(*status),
             }
         }
@@ -1389,7 +1269,6 @@ impl App {
             ),
         );
         self.last = Some(Summary {
-            at: clock(),
             status,
             hosts,
             open,
@@ -1404,6 +1283,16 @@ impl App {
             .as_ref()
             .and_then(|db| db.hosts().ok())
             .unwrap_or_default();
+        let mut known = known;
+        if self.project.db.is_none() {
+            known.extend(
+                self.project
+                    .reviews
+                    .iter()
+                    .flat_map(|r| r.hosts.iter().cloned()),
+            );
+        }
+        known.extend(self.host_edits.values().cloned());
         let r = correlate(scan, &self.project.reviews, &known);
         let count = r.hosts.len();
         if let Some(db) = self.project.db.as_mut()
@@ -1411,7 +1300,7 @@ impl App {
         {
             self.message = format!(
                 "{:#}",
-                e.context("Nie udało się zapisać. Wybierz „Projekt → Zapisz kopię”.")
+                e.context("Nie udało się zapisać. Wybierz „Plik → Zapisz kopię”.")
             );
             self.term.push(Tone::Warn, self.message.clone());
             self.pending = Some(r);
@@ -1425,371 +1314,450 @@ impl App {
         self.filters.clear();
         self.table_state.collapse();
         self.refresh();
+        self.jump(1);
         count
     }
 
     pub(super) fn scan_page(&mut self, ui: &mut Ui) {
         let before = self.settings_json();
-        let area = ui.available_rect_before_wrap();
-        if area.width() >= 860. {
-            let right = (area.width() * 0.42).clamp(370., 580.);
-            let gap = 16.;
-            let left = egui::Rect::from_min_max(
-                area.min,
-                egui::pos2(area.right() - right - gap, area.bottom()),
-            );
-            let side =
-                egui::Rect::from_min_max(egui::pos2(area.right() - right, area.top()), area.max);
-            ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-                self.terminal(ui, left);
-            });
-            ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| {
-                ScrollArea::vertical()
-                    .id_salt("scan-settings")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let w = ui.available_width();
-                        self.settings_card(ui, w);
-                    });
-            });
-            ui.allocate_rect(area, egui::Sense::hover());
-        } else {
-            ScrollArea::vertical()
-                .id_salt("scan-narrow")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let w = ui.available_width();
-                    self.settings_card(ui, w);
-                    ui.add_space(12.);
-                    let (rect, _) = ui.allocate_exact_size(vec2(w, 360.), egui::Sense::hover());
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                        self.terminal(ui, rect);
-                    });
-                });
+        ui.spacing_mut().item_spacing.y = 7.;
+        self.scan_connection(ui, ui.available_rect_before_wrap());
+        if self.settings_json() != before {
+            self.touch(|d| d.settings = true);
         }
+    }
+    pub(super) fn scan_panel(&mut self, ui: &mut Ui) {
+        let before = self.settings_json();
+        egui::ScrollArea::vertical()
+            .id_salt("scan-options")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = vec2(8., 6.);
+                self.profile_section(ui);
+                for section in [Self::additional_settings, Self::controller_options] {
+                    ui.add_space(6.);
+                    ui.separator();
+                    ui.add_space(4.);
+                    section(self, ui);
+                }
+                Self::follow_scan_focus(ui);
+            });
         if self.settings_json() != before {
             self.touch(|d| d.settings = true);
         }
     }
 
-    fn idle_prompt(&self) -> String {
-        if self.job.is_some() {
-            return "trwa import pliku".into();
-        }
-        if self.cards.get(self.card).is_none() {
-            return "brak karty sieciowej · wybierz kartę w ustawieniach skanu".into();
-        }
-        if let Err(why) = self.can_scan() {
-            return if self.project.locked()
-                || self.pending.is_some()
-                || self.profile == Profile::PassiveOnly
-            {
-                why
-            } else {
-                format!("zakres wymaga poprawy · {why}")
-            };
-        }
-        if let Some(last) = &self.last {
-            return format!(
-                "ostatni skan {}: {} · {} hostów · {} otwartych portów",
-                last.at,
-                status_text(last.status),
-                last.hosts,
-                last.open
-            );
-        }
-        "czeka na skan · F5 albo Skanuj".into()
+    fn scan_connection(&mut self, ui: &mut Ui, area: egui::Rect) {
+        let p = self.p;
+        let width = area.width();
+        let form_height = (area.height() - 64.).max(40.);
+        ScrollArea::vertical()
+            .id_salt("scan-configuration")
+            .max_height(form_height)
+            .min_scrolled_height(0.)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing = vec2(10., 5.);
+                self.connection_fields(ui);
+                ui.add_space(4.);
+                self.range_section(ui);
+                Self::follow_scan_focus(ui);
+            });
+        let footer = egui::Rect::from_min_max(area.left_bottom() - vec2(0., 46.), area.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(footer), |ui| {
+            ui.horizontal(|ui| {
+                let summary = self
+                    .project
+                    .reviews
+                    .last()
+                    .map(|r| format!("Ostatni przegląd  {}", local(r.scan.started)))
+                    .unwrap_or_else(|| "Brak przeglądów w projekcie".into());
+                if self.project.db.is_none() {
+                    if ui.add(ghost(&p, "Utwórz projekt…")).clicked() {
+                        self.action(|s| s.create(None));
+                    }
+                } else {
+                    ui.label(Text::new(summary).size(13.).color(p.muted));
+                }
+                ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                    if self.scan_button(ui).clicked() {
+                        if self.live.is_some() {
+                            self.stop_all();
+                        } else {
+                            self.action(Self::start_scan);
+                        }
+                    }
+                    ui.label(
+                        Text::new(if self.live.is_some() { "Esc" } else { "F5" })
+                            .size(12.)
+                            .color(p.muted),
+                    );
+                });
+            });
+        });
     }
 
-    fn terminal(&mut self, ui: &mut Ui, rect: egui::Rect) {
-        // Terminal jest zawsze ciemny, także w jasnym motywie.
-        let p = if self.p.dark { self.p } else { theme::DARK };
-        let mut clear = false;
-        ui.painter().rect(
-            rect,
-            14.,
-            p.term,
-            Stroke::new(1., p.border),
-            egui::StrokeKind::Inside,
+    fn controller_options(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        ui.horizontal(|ui| {
+            self.section_title(ui, chrome::Icon::Settings, "Zapytania do sterowników OT");
+            let count = self.ot_count();
+            ui.label(
+                Text::new(format!("{count}/{}", OT_PROBES.len()))
+                    .size(13.)
+                    .color(if count > 0 { p.warn } else { p.muted }),
+            );
+        });
+        self.ot_probes(
+            ui,
+            ui.available_width(),
+            !self.busy() && self.profile != Profile::PassiveOnly,
         );
-        let bar = egui::Rect::from_min_size(rect.min, vec2(rect.width(), 42.));
-        ui.painter().hline(
-            rect.x_range().shrink(1.),
-            bar.bottom(),
-            Stroke::new(1., p.border),
-        );
-        let mut top = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(bar.shrink2(vec2(14., 0.)))
-                .layout(Flow::left_to_right(Align::Center)),
-        );
-        top.spacing_mut().item_spacing.x = 8.;
-        for c in [p.accent, p.warn, p.accent2] {
-            let (r, _) = top.allocate_exact_size(vec2(10., 20.), egui::Sense::hover());
-            top.painter().circle_filled(r.center(), 5., c);
+    }
+    fn follow_scan_focus(ui: &mut Ui) {
+        if let Some(r) = ui
+            .memory(|m| m.focused())
+            .and_then(|id| ui.ctx().read_response(id))
+            && r.gained_focus()
+            && ui.min_rect().contains(r.rect.center())
+        {
+            r.scroll_to_me(None);
         }
-        top.add_space(6.);
-        top.add(
-            egui::Label::new(
-                Text::new(format!("{} — terminal", self.term.prompt))
-                    .monospace()
-                    .size(12.5)
-                    .color(p.muted),
-            )
-            .truncate(),
-        );
-        top.with_layout(Flow::right_to_left(Align::Center), |ui| {
-            let small = |t: &str| {
-                Button::new(Text::new(t).size(12.5).color(p.muted))
-                    .fill(C::TRANSPARENT)
-                    .stroke(Stroke::new(1., p.border))
-                    .corner_radius(12)
-                    .min_size(vec2(0., 24.))
-            };
-            if ui.add(small("Wyczyść")).clicked() {
-                clear = true;
-            }
-            let verbose = self.term.verbose;
-            let toggle = Button::new(
-                Text::new("Verbose")
-                    .size(12.5)
-                    .color(if verbose { p.text } else { p.muted }),
-            )
-            .fill(if verbose {
-                p.accent.gamma_multiply(0.25)
-            } else {
-                C::TRANSPARENT
-            })
-            .stroke(Stroke::new(1., if verbose { p.accent } else { p.border }))
-            .corner_radius(12)
-            .min_size(vec2(0., 24.));
-            if ui
-                .add(toggle)
-                .on_hover_text(if verbose {
-                    "Pokazuje wszystko, także porty filtrowane i zamknięte usługi. Kliknij, aby ukryć."
+    }
+
+    fn section_title(&self, ui: &mut Ui, icon: chrome::Icon, name: &str) {
+        let (r, _) = ui.allocate_exact_size(vec2(20., 32.), egui::Sense::hover());
+        chrome::draw(ui, icon, r.center(), self.p.accent2);
+        ui.label(Text::new(name).font(bold(16.)));
+    }
+
+    pub(super) fn adapter_table(&mut self, ui: &mut Ui) -> Option<usize> {
+        let p = self.p;
+        workspace::list_scroll_style(ui, p);
+        let width = ui.available_width() - ui.spacing().scroll.allocated_width();
+        const VISIBLE: usize = 6;
+        const ROW: f32 = 36.;
+        let start = if width < 600. { 32. } else { 36. };
+        let minimum = [105., 58., 100., 84.];
+        let spare = (width - start - minimum.iter().sum::<f32>()).max(0.);
+        let mut offsets = [start; 5];
+        let defaults = if width < 600. {
+            [82., 136., 96.]
+        } else {
+            [(width * 0.17).clamp(100., 180.), 176., 122.]
+        };
+        let [kind, ip, status] = defaults;
+        let base = [width - start - kind - ip - status, kind, ip, status];
+        let excess: [f32; 4] = std::array::from_fn(|i| (base[i] - minimum[i]).max(0.));
+        let total = excess.iter().sum::<f32>().max(1.);
+        let fractions = self
+            .adapter_widths
+            .unwrap_or_else(|| excess.map(|v| v / total));
+        for i in 0..4 {
+            offsets[i + 1] = offsets[i] + minimum[i] + fractions[i] * spare;
+        }
+        offsets[4] = width;
+        let paint = |ui: &Ui, rect: egui::Rect, fields: [&str; 4], header: bool, online: bool| {
+            for (j, text) in fields.into_iter().enumerate() {
+                let cell = egui::Rect::from_min_max(
+                    rect.left_top() + vec2(offsets[j], 0.),
+                    egui::pos2(rect.left() + offsets[j + 1] - 10., rect.bottom()),
+                );
+                let color = if header || !online {
+                    p.muted
+                } else if j == 3 {
+                    p.good
                 } else {
-                    "Ukryte: porty filtrowane i zamknięte usługi (są w podsumowaniach). Kliknij, aby pokazać."
-                })
-                .clicked()
-            {
-                self.term.verbose = !verbose;
+                    p.text
+                };
+                let font = if header {
+                    bold(12.)
+                } else if j == 2 {
+                    FontId::monospace(12.)
+                } else {
+                    FontId::proportional(13.)
+                };
+                let galley = ui
+                    .painter()
+                    .layout(text.to_owned(), font, color, f32::INFINITY);
+                let mut pos = cell.left_center() - vec2(0., galley.size().y * 0.5);
+                let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+                if j == 3 && !header {
+                    painter.circle_filled(cell.left_center() + vec2(4., 0.), 3., color);
+                    pos.x += 14.;
+                }
+                painter.galley(pos, galley, color);
             }
-            if ui.add(small("Kopiuj")).clicked() {
-                ui.ctx().copy_text(self.term.text());
-                self.message = "Skopiowano dziennik terminala do schowka.".into();
-            }
-        });
-        let body = egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 14., bar.bottom() + 8.),
-            egui::pos2(rect.right() - 6., rect.bottom() - 8.),
+        };
+        let (head, _) = ui.allocate_exact_size(vec2(width, 28.), egui::Sense::hover());
+        ui.painter().rect_filled(head, 6., p.raised);
+        paint(
+            ui,
+            head,
+            ["Interfejs", "Typ", "Adres lokalny", "Stan"],
+            true,
+            false,
         );
-        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(body));
-        inner.spacing_mut().item_spacing = vec2(0., 0.);
-        // Zanikanie krawędzi przewijania bierze kolor tła okna, a terminal jest zawsze
-        // ciemny: w jasnym motywie dawało to jasny gradient u góry terminala.
-        inner.spacing_mut().scroll.fade.strength = 0.;
-        let row = 19.;
-        let font = FontId::monospace(12.5);
-        let running = self.live.is_some();
-        // Podczas skanu dwie dodatkowe linie: bieżąca akcja i pasek postępu.
-        let status = self.live.as_ref().map(|l| {
-            let spin = ["|", "/", "-", "\\"][(ui.input(|i| i.time) * 8.) as usize % 4];
-            let secs = l.started.elapsed().as_secs();
-            let cols = ((body.width() - 380.) / 7.6).clamp(10., 40.) as usize;
-            (
-                l.action(),
-                format!(
-                    "{}  {spin} {:02}:{:02}  {}",
-                    l.bar(cols),
-                    secs / 60,
-                    secs % 60,
-                    l.phase_label()
-                ),
-            )
+        let mut pick = None;
+        let key = ui.scope_id().with("last-adapter");
+        let reveal = ui.data_mut(|d| {
+            let previous = d.get_temp::<usize>(key);
+            d.insert_temp(key, self.card);
+            previous != Some(self.card)
         });
-        let idle = (!running).then(|| self.idle_prompt());
-        let extra = if status.is_some() { 2 } else { 1 };
-        let shown = self.term.visible();
-        ScrollArea::vertical()
-            .id_salt("terminal")
-            .stick_to_bottom(true)
+        let mut list = egui::ScrollArea::vertical()
+            .id_salt("network-adapters")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
+        if reveal {
+            list = list.vertical_scroll_offset(self.card.saturating_sub(VISIBLE - 1) as f32 * ROW);
+        }
+        list.max_height(VISIBLE as f32 * ROW)
+            .min_scrolled_height(VISIBLE as f32 * ROW)
             .auto_shrink([false, false])
-            .show_rows(&mut inner, row, shown.len() + extra, |ui, range| {
-                let w = ui.available_width() - 8.;
-                for i in range {
-                    let (rect, _) = ui.allocate_exact_size(vec2(w, row), egui::Sense::hover());
-                    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                    let Some(l) = shown.get(i).and_then(|&j| self.term.lines.get(j)) else {
-                        if let Some((_, bar)) = status.as_ref().filter(|_| i > shown.len()) {
-                            painter.text(
-                                rect.left_center(),
-                                egui::Align2::LEFT_CENTER,
-                                bar,
-                                font.clone(),
-                                p.accent,
-                            );
-                            continue;
-                        }
-                        let mut x = painter.text(
-                            rect.left_center(),
-                            egui::Align2::LEFT_CENTER,
-                            format!("{}:~$", self.term.prompt),
-                            font.clone(),
-                            p.accent2,
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                for (i, c) in self.cards.iter().enumerate() {
+                    let selected = i == self.card;
+                    let (r, response) =
+                        ui.allocate_exact_size(vec2(width, ROW), egui::Sense::click());
+                    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if selected || response.hovered() || response.has_focus() {
+                        ui.painter().rect_filled(
+                            r,
+                            5.,
+                            if selected { p.surface } else { p.raised },
                         );
-                        if let Some((action, _)) = &status {
-                            x = painter.text(
-                                x.right_center() + vec2(8., 0.),
-                                egui::Align2::LEFT_CENTER,
-                                action,
-                                font.clone(),
-                                p.text,
-                            );
-                        }
-                        if let Some(message) = &idle {
-                            let mut job = egui::text::LayoutJob::simple_singleline(
-                                message.clone(),
-                                font.clone(),
-                                p.muted,
-                            );
-                            job.wrap.max_width = (rect.right() - x.right() - 24.).max(1.);
-                            job.wrap.max_rows = 1;
-                            let galley = painter.layout_job(job);
-                            let pos = x.right_center() + vec2(8., -galley.size().y / 2.);
-                            x = egui::Rect::from_min_size(pos, galley.size());
-                            painter.galley(pos, galley, p.muted);
-                        }
-                        let blink = running || (ui.input(|i| i.time) * 1.6) as i64 % 2 == 0;
-                        if blink {
-                            painter.rect_filled(
-                                egui::Rect::from_min_size(
-                                    egui::pos2(x.right() + 8., rect.top() + 3.),
-                                    vec2(8., row - 6.),
-                                ),
-                                1.,
-                                p.text.gamma_multiply(0.8),
-                            );
-                        }
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_millis(400));
-                        continue;
-                    };
-                    let color = match l.tone {
-                        Tone::Prompt => p.accent2,
-                        Tone::Info | Tone::Open => p.text,
-                        Tone::Good => p.good,
-                        Tone::Quiet => p.muted.gamma_multiply(0.75),
-                        Tone::Warn => p.warn,
-                    };
-                    painter.text(
-                        rect.left_center(),
-                        egui::Align2::LEFT_CENTER,
-                        &l.text,
-                        font.clone(),
-                        color,
+                    }
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(
+                            r,
+                            5.,
+                            Stroke::new(1., p.accent2),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    let center = r.left_center() + vec2(17., 0.);
+                    ui.painter().circle_stroke(
+                        center,
+                        6.,
+                        Stroke::new(1.4, if selected { p.accent2 } else { p.muted }),
                     );
+                    if selected {
+                        ui.painter().circle_filled(center, 3., p.accent2);
+                    }
+                    let ip = source_prefix(c)
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| "Brak IPv4".into());
+                    let status = if c.active() {
+                        "Połączona"
+                    } else {
+                        "Rozłączona"
+                    };
+                    let kind = c.kind.as_str();
+                    let name = if c.description.is_empty() || c.description == c.name {
+                        c.name.clone()
+                    } else {
+                        format!("{}   ·   {}", c.name, c.description)
+                    };
+                    paint(
+                        ui,
+                        r,
+                        [&name, if kind.is_empty() { "—" } else { kind }, &ip, status],
+                        false,
+                        c.active(),
+                    );
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
+                    if response.clicked() {
+                        pick = Some(i);
+                        ui.data_mut(|d| d.insert_temp(key, i));
+                    }
+                    if !c.description.is_empty() {
+                        response.on_hover_text(&c.description);
+                    }
+                }
+                for i in self.cards.len()..VISIBLE {
+                    let (r, _) = ui.allocate_exact_size(vec2(width, ROW), egui::Sense::hover());
+                    if self.cards.is_empty() && i == 0 {
+                        ui.painter().text(
+                            r.left_center() + vec2(12., 0.),
+                            egui::Align2::LEFT_CENTER,
+                            "Brak kart sieciowych. Użyj przycisku „Odśwież karty”.",
+                            FontId::proportional(13.),
+                            p.muted,
+                        );
+                    } else {
+                        for x in &offsets[..4] {
+                            ui.painter().text(
+                                r.left_center() + vec2(*x, 0.),
+                                egui::Align2::LEFT_CENTER,
+                                "—",
+                                FontId::proportional(13.),
+                                p.muted.gamma_multiply(0.55),
+                            );
+                        }
+                    }
                 }
             });
-        if clear {
-            self.term.lines.clear();
-            self.term.changes += 1;
+        // Register grips after rows so Tab goes to the interface choices first.
+        for i in 0..3 {
+            let center = head.left_center() + vec2(offsets[i + 1] - 5., 0.);
+            let grip=ui.interact(egui::Rect::from_center_size(center,vec2(10.,head.height())),
+                ui.scope_id().with(("adapter-divider",i)),egui::Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                .on_hover_text("Przeciągnij lub użyj Shift + ← / →. Dwuklik lub Enter przywraca domyślne szerokości.");
+            let active = grip.hovered() || grip.has_focus() || grip.dragged();
+            ui.painter().vline(
+                center.x,
+                head.shrink(5.).y_range(),
+                Stroke::new(
+                    1.3,
+                    if active {
+                        p.accent
+                    } else {
+                        p.muted.gamma_multiply(0.5)
+                    },
+                ),
+            );
+            let dx = if grip.dragged() {
+                grip.drag_delta().x
+            } else {
+                keyboard_motion(&grip).x
+            };
+            if grip.double_clicked() || grip.has_focus() && ui.input(|k| k.key_pressed(Key::Enter))
+            {
+                self.adapter_widths = None;
+                ui.ctx().request_repaint();
+            } else if spare > 0. && dx != 0. {
+                let mut next = fractions;
+                let shift = (dx / spare).clamp(-next[i], next[i + 1]);
+                next[i] += shift;
+                next[i + 1] -= shift;
+                self.adapter_widths = Some(next);
+                ui.ctx().request_repaint();
+            }
         }
+        pick
     }
 
-    fn settings_card(&mut self, ui: &mut Ui, width: f32) {
+    fn connection_fields(&mut self, ui: &mut Ui) {
         let p = self.p;
+        let inner = ui.available_width();
         let locked = self.busy();
-        card(&p).show(ui, |ui| {
-            let inner = width - 38.;
-            ui.set_width(inner);
-            ui.horizontal(|ui| {
-                theme::heading(&p, ui, "Ustawienia skanu");
-                ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add_enabled(!locked, ghost(&p, "Odśwież karty"))
-                        .clicked()
-                    {
-                        self.action(Self::load_cards);
+        ui.horizontal(|ui| {
+            self.section_title(ui, chrome::Icon::Network, "Połączenie");
+            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled(
+                        !locked,
+                        Button::new(Text::new("Odśwież karty").size(13.).color(p.muted))
+                            .frame(false),
+                    )
+                    .clicked()
+                {
+                    self.action(Self::load_cards);
+                }
+            });
+        });
+        ui.add_space(4.);
+        ui.add_enabled_ui(!locked, |ui| {
+            let pick = self.adapter_table(ui);
+            if let Some(i) = pick
+                && i != self.card
+            {
+                self.card = i;
+                self.reset_range();
+                if let Some(c) = self.cards.get(i) {
+                    self.term.prompt = format!("nexora-scan@{}", c.name.replace(' ', "-"));
+                }
+            }
+            if let Some(c) = self.cards.get(self.card) {
+                let gw = if c.gateways.is_empty() {
+                    "brak".into()
+                } else {
+                    c.gateways.join(", ")
+                };
+                let dns = if c.dns.is_empty() {
+                    "brak".into()
+                } else {
+                    c.dns.join(", ")
+                };
+                ui.add_space(2.);
+                Frame::new()
+                    .fill(p.surface)
+                    .corner_radius(8)
+                    .inner_margin(Margin::symmetric(12, 9))
+                    .show(ui, |ui| {
+                        ui.set_width(inner - 24.);
+                        ui.columns(3, |cols| {
+                            for (col, (title, value)) in cols.iter_mut().zip([
+                                ("MAC", c.mac.as_str()),
+                                ("Brama", &gw),
+                                ("DNS", &dns),
+                            ]) {
+                                col.spacing_mut().item_spacing.y = 2.;
+                                col.spacing_mut().interact_size.y = 16.;
+                                col.label(Text::new(title).size(12.).color(p.muted));
+                                col.add(
+                                    egui::Label::new(
+                                        Text::new(if value.is_empty() { "—" } else { value })
+                                            .font(FontId::monospace(12.5)),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(value);
+                            }
+                        });
+                    });
+                if !c.active() {
+                    ui.label(
+                        Text::new("Karta jest rozłączona. Podłącz kabel albo wybierz inną kartę.")
+                            .size(12.5)
+                            .color(p.warn),
+                    );
+                } else if c.gateways.is_empty() {
+                    ui.label(
+                        Text::new(
+                            "Brak bramy: sieć izolowana albo brak DHCP. Sprawdź zakres ręcznie.",
+                        )
+                        .size(12.5)
+                        .color(p.warn),
+                    );
+                }
+            }
+        });
+    }
+
+    fn range_section(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let inner = ui.available_width();
+        ui.horizontal(|ui| {
+            self.section_title(ui, chrome::Icon::Network, "Zakres adresów");
+            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                ui.add_enabled_ui(!self.busy(), |ui| {
+                    let mut span = self.span;
+                    if theme::segmented(
+                        &p,
+                        ui,
+                        &mut span,
+                        &[(false, "Według maski"), (true, "Według adresów od–do")],
+                        310_f32.min(inner - 155.),
+                    ) {
+                        self.span = span;
+                        if span
+                            && (self.range_from.trim().is_empty()
+                                || self.range_to.trim().is_empty())
+                        {
+                            self.fill_span();
+                        }
                     }
                 });
             });
-            ui.add_space(4.);
-            ui.add_enabled_ui(!locked, |ui| {
-                caption(&p, ui, "Karta sieciowa");
-                let selected = self
-                    .cards
-                    .get(self.card)
-                    .map(|c| format!("{}  ·  {}", c.name, c.description))
-                    .unwrap_or_else(|| "Brak kart sieciowych".into());
-                let mut pick = None;
-                egui::ComboBox::from_id_salt("card")
-                    .width(inner)
-                    .truncate()
-                    .selected_text(Text::new(selected))
-                    .show_ui(ui, |ui| {
-                        for (i, c) in self.cards.iter().enumerate() {
-                            let ip = source_prefix(c)
-                                .map(|n| n.to_string())
-                                .unwrap_or_else(|| "brak IPv4".into());
-                            let state = if c.active() { "połączona" } else { "rozłączona" };
-                            let text = format!("{}  ·  {}  ·  {ip}  ·  {state}", c.name, c.kind);
-                            if ui
-                                .selectable_label(i == self.card, text)
-                                .on_hover_text(&c.description)
-                                .clicked()
-                            {
-                                pick = Some(i);
-                            }
-                        }
-                    });
-                if let Some(i) = pick
-                    && i != self.card
-                {
-                    self.card = i;
-                    self.reset_range();
-                    if let Some(c) = self.cards.get(i) {
-                        self.term.prompt = format!("nexora-scan@{}", c.name.replace(' ', "-"));
-                    }
-                }
-                if let Some(c) = self.cards.get(self.card) {
-                    let gw = if c.gateways.is_empty() {
-                        "brak".into()
-                    } else {
-                        c.gateways.join(", ")
-                    };
-                    let dns = if c.dns.is_empty() {
-                        "brak".into()
-                    } else {
-                        c.dns.join(", ")
-                    };
-                    ui.add(
-                        egui::Label::new(
-                            Text::new(format!(
-                                "MAC {}  ·  brama {gw}  ·  DNS {dns}",
-                                if c.mac.is_empty() { "—" } else { &c.mac }
-                            ))
-                            .size(12.)
-                            .monospace()
-                            .color(p.muted),
-                        )
-                        .truncate(),
-                    );
-                    if !c.active() {
-                        ui.label(
-                            Text::new("Karta jest rozłączona. Podłącz kabel albo wybierz inną kartę.")
-                                .size(12.5)
-                                .color(p.warn),
-                        );
-                    } else if c.gateways.is_empty() {
-                        ui.label(
-                            Text::new("Brak bramy: sieć izolowana albo brak DHCP. Sprawdź zakres ręcznie.")
-                                .size(12.5)
-                                .color(p.warn),
-                        );
-                    }
-                }
-                ui.add_space(8.);
-                caption(&p, ui, "Zakres adresów");
+        });
+        ui.add_enabled_ui(!self.busy(),|ui|{
                 ui.horizontal(|ui| {
                     let button = 96.;
                     let field = range_field;
@@ -1820,20 +1788,6 @@ impl App {
                     }
                 });
                 ui.add_space(4.);
-                let mut span = self.span;
-                if theme::segmented(
-                    &p,
-                    ui,
-                    &mut span,
-                    &[(false, "Według maski"), (true, "Według adresów od–do")],
-                    inner,
-                ) {
-                    self.span = span;
-                    if span && (self.range_from.trim().is_empty() || self.range_to.trim().is_empty())
-                    {
-                        self.fill_span();
-                    }
-                }
                 match self.scope() {
                     Ok(s) => {
                         let mut text = format!(
@@ -1860,25 +1814,32 @@ impl App {
                         ui.label(Text::new(format!("{e:#}")).size(12.5).color(p.warn));
                     }
                 }
-                ui.add_space(8.);
-                caption(&p, ui, "Profil");
-                let mut preset = self.preset;
-                if theme::segmented(
-                    &p,
-                    ui,
-                    &mut preset,
-                    &[
-                        (Preset::Ot, "OT"),
-                        (Preset::It, "IT"),
-                        (Preset::Custom, "Własny"),
-                    ],
-                    inner,
-                ) {
-                    self.set_preset(preset);
+            });
+    }
+
+    fn profile_section(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let inner = ui.available_width();
+        ui.horizontal(|ui| self.section_title(ui, chrome::Icon::Scan, "Profil skanu"));
+        ui.add_enabled_ui(!self.busy(),|ui|{
+                let mut preset = (self.profile != Profile::PassiveOnly).then_some(self.preset);
+                if theme::segmented(&p,ui,&mut preset,&[
+                    (Some(Preset::Ot),"OT"),(Some(Preset::It),"IT"),(Some(Preset::Custom),"Własny")
+                ],inner) && let Some(value)=preset{self.set_preset(value);}
+                if self.profile == Profile::PassiveOnly {
+                    ui.colored_label(p.warn,"Poprzedni tryb nie jest już obsługiwany. Skanowanie pozostaje wyłączone do czasu wyboru profilu.");
+                    return;
                 }
-                self.profile_fields(ui,inner);
-                let active = self.profile != Profile::PassiveOnly;
-                ui.add_space(8.);
+                self.profile_fields(ui, inner);
+        });
+    }
+
+    fn additional_settings(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let inner = ui.available_width();
+        let active = self.profile != Profile::PassiveOnly;
+        ui.horizontal(|ui| self.section_title(ui, chrome::Icon::Settings, "Opcje dodatkowe"));
+        ui.add_enabled_ui(!self.busy(), |ui|{
                 ui.add_enabled_ui(active, |ui| {
                     ui.spacing_mut().item_spacing.y = 6.;
                     theme::switch_row(
@@ -1928,16 +1889,12 @@ impl App {
                             });
                     }
                 });
-                ui.add_space(10.);
-                self.ot_probes(ui, inner, active);
             });
-        });
     }
 
     fn profile_fields(&mut self, ui: &mut Ui, width: f32) {
         let p = self.p;
         let custom = self.preset == Preset::Custom;
-        ui.add_space(6.);
         if custom {
             ui.columns(3, |cols| {
                 for (col, label) in
@@ -1977,7 +1934,7 @@ impl App {
                 }
             });
         }
-        caption(&p, ui, "Porty TCP");
+        ui.label(Text::new("Porty TCP").font(bold(13.)).color(p.muted));
         let mut preset = port_list(self.profile);
         let text = if custom { &mut self.ports } else { &mut preset };
         let font = FontId::monospace(12.);
@@ -2027,22 +1984,12 @@ impl App {
             "{ports} portów · {} pakietów/s · {} hostów naraz · {} poł./host · szac. czas: ~{minutes} min",
             l.per_second, l.hosts, l.per_host
         );
-        ui.add(egui::Label::new(Text::new(&label).size(11.).color(p.muted)).truncate())
+        ui.add(egui::Label::new(Text::new(&label).size(12.5).color(p.muted)).wrap())
             .on_hover_text(label);
     }
 
     fn ot_probes(&mut self, ui: &mut Ui, inner: f32, active: bool) {
         let p = self.p;
-        let enabled = self.ot_count();
-        // Sekcja zawsze widoczna: bez strzałki zwijania, nagłówek jak pozostałe pola.
-        ui.horizontal(|ui| {
-            caption(&p, ui, "Zapytania do sterowników OT");
-            ui.label(
-                Text::new(format!("{enabled}/13"))
-                    .font(bold(11.5))
-                    .color(if enabled == 0 { p.muted } else { p.warn }),
-            );
-        });
         ui.add_enabled_ui(active, |ui| {
                     ui.horizontal(|ui| {
                         ui.add(
@@ -2051,56 +1998,33 @@ impl App {
                                     .size(12.)
                                     .color(p.warn),
                             )
-                            .truncate(),
+                            .wrap(),
                         )
                         .on_hover_text("Każde zapytanie jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch.");
                     });
                     ui.add_space(4.);
-                    ui.label(Text::new("Puste pole: port domyślny. Porty z pól TCP są dopisywane do skanu, a zapytanie trafia tylko na otwarte. UDP: na każdy port z pola.").size(12.).color(p.muted));
-                    // Jedna linia na usługę: przełącznik z nazwą i wyrównane pole portów.
-                    let columns = if inner >= 600. { 2 } else { 1 };
-                    let name_w = 170.;
-                    let field = ((inner - 16. * (columns - 1) as f32) / columns as f32 - name_w - 8.)
-                        .clamp(90., 220.);
+                    ui.label(Text::new("Pola ograniczają zapytania do portów skanu. Dla UDP dostępne są tylko porty domyślne.").size(12.).color(p.muted));
+                    let columns = if inner >= 420. {2} else {1};
                     let mut ot = self.ot.clone();
-                    let mut error = None;
-                    egui::Grid::new("otgrid")
-                        .num_columns(columns * 2)
-                        .min_col_width(0.)
-                        .spacing([8., 4.])
-                        .show(ui, |ui| {
-                            for (n, ((name, what), flag)) in
-                                OT_PROBES.iter().zip(ot_flags(&mut ot)).enumerate()
-                            {
-                                let key = OT_KEYS[n];
-                                let text = self.ot_ports.entry(key.into()).or_default();
-                                ui.allocate_ui_with_layout(
-                                    vec2(name_w, theme::FIELD_H),
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        ui.set_min_size(vec2(name_w, theme::FIELD_H));
-                                        theme::switch_row(&p, ui, flag, name).on_hover_text(*what);
-                                    },
-                                );
-                                ot_field(ui, &p, key, text, *flag, field);
-                                if *flag && error.is_none() && let Err(e) = parse_ot_ports(text) {
-                                    error = Some(format!("{name}: {e}"));
-                                }
-                                if (n + 1) % columns == 0 {
-                                    ui.end_row();
-                                }
+                    let mut fields=OT_PROBES.iter().zip(ot_flags(&mut ot)).enumerate();
+                    for _ in 0..OT_PROBES.len().div_ceil(columns) {
+                        ui.columns(columns, |cols| {
+                            for (col,(n,((name,what),flag))) in cols.iter_mut().zip(fields.by_ref()){
+                                theme::switch_row(&p,col,flag,name).on_hover_text(*what);
+                                let key=OT_KEYS[n];
+                                let text=self.ot_ports.entry(key.into()).or_default();
+                                ot_field(col,&p,key,text,*flag);
                             }
                         });
-                    if let Some(e) = error {
-                        ui.colored_label(p.bad, Text::new(e).size(12.));
                     }
+                    drop(fields);
                     self.ot = ot;
-                    if enabled > 0 {
+                    if self.ot_count() > 0 {
                         ui.add_space(4.);
                         if ui
                             .add(
-                                Button::new(Text::new("Wyłącz wszystkie").size(12.5).color(p.text))
-                                    .min_size(vec2(0., 28.)),
+                                Button::new(Text::new("Wyłącz wszystkie").size(12.5).color(p.muted))
+                                    .frame(false),
                             )
                             .clicked()
                         {
@@ -2136,7 +2060,7 @@ pub(super) fn profile_label(p: Profile) -> &'static str {
         Profile::Custom(_) => "Własny",
         Profile::OtSafe => "OT bezpieczny",
         Profile::ItStandard => "IT standard",
-        Profile::PassiveOnly => "Tylko pasywnie",
+        Profile::PassiveOnly => "Brak profilu",
     }
 }
 
@@ -2144,12 +2068,6 @@ pub(super) fn profile_label(p: Profile) -> &'static str {
 mod tests {
     use super::*;
     use crate::scan::{Fixture, replay};
-    #[test]
-    fn port_summary_names_ports_added_by_ot_queries() {
-        assert_eq!(port_summary(32, 0), "32 portów TCP");
-        assert_eq!(port_summary(34, 2), "32 portów TCP + 2 z zapytań OT");
-    }
-
     #[test]
     fn ot_lists_and_settings_are_restrictive() -> Result<()> {
         assert!(parse_ot_ports("")?.is_empty());
@@ -2184,7 +2102,7 @@ mod tests {
     #[test]
     fn fixture_commands_have_results_and_summaries() -> Result<()> {
         let mut app = App::default();
-        assert!(app.idle_prompt().contains("brak karty"));
+        assert!(app.can_scan().unwrap_err().contains("projekt"));
         let (send, events) = crossbeam_channel::unbounded();
         let at = now();
         let mut ports = Vec::new();
@@ -2275,7 +2193,6 @@ mod tests {
             ot_tcp: vec!["modbus"],
             ports: vec![],
             sample: (Instant::now(), 0),
-            last: String::new(),
         });
         app.poll_scan(&egui::Context::default());
         assert!(app.egress);
@@ -2302,32 +2219,12 @@ mod tests {
     #[test]
     fn stopped_and_failed_commands_warn() {
         let mut t = Terminal::default();
-        t.command("nexora-scan import test.csv");
-        t.push(Tone::Warn, "Błąd importu");
+        t.command("nexora-scan");
+        t.push(Tone::Warn, "Błąd operacji");
         t.finish_command(false);
         assert!(t.lines.back().unwrap().tone == Tone::Warn);
         t.command("arp-scan");
         t.finish_command(true);
         assert!(t.lines.back().unwrap().tone == Tone::Warn);
-    }
-
-    #[test]
-    fn verbose_hides_closed_and_filtered_lines_until_enabled() {
-        let mut t = Terminal::default();
-        t.announce("nexora-scan --profile ot");
-        t.command("tcp-connect -p 502 --hosts 1");
-        t.push(Tone::Good, "tcp  10.0.0.1:502  otwarty");
-        t.push_detail(Tone::Quiet, "tcp  10.0.0.1:80  filtrowany");
-        t.finish_command(false);
-        let quiet = t.text();
-        assert!(quiet.contains("nexora-scan --profile ot"));
-        assert!(quiet.contains("otwarty"));
-        assert!(!quiet.contains("10.0.0.1:80"));
-        // Root komenda nie dostaje własnego podsumowania.
-        assert_eq!(quiet.matches("└─").count(), 1);
-        assert!(quiet.contains("└─ tcp-connect: "), "{quiet}");
-        t.verbose = true;
-        assert!(t.text().contains("10.0.0.1:80  filtrowany"));
-        assert_eq!(t.visible().len(), t.lines.len());
     }
 }

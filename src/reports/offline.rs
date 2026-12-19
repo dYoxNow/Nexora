@@ -173,15 +173,17 @@ pub(crate) fn host_row(
             .collect::<Vec<_>>()
             .join(" | ")
     };
-    let mac = e
-        .values(Mac)
+    let mac = h
+        .manual(Mac)
+        .into_iter()
+        .chain(e.values(Mac).filter(|_| h.manual(Mac).is_none()))
         .filter_map(crate::scan::oui::mac)
         .map(|mac| mac[0] & 2 != 0)
         .max();
     let pick = |key| h.manual(key).map_or_else(|| values(e, key), str::to_owned);
     vec![
-        values(e, Ip),
-        values(e, Mac),
+        pick(Ip),
+        pick(Mac),
         match mac {
             Some(true) => "tak",
             Some(false) => "nie",
@@ -305,7 +307,7 @@ impl Report {
             } else {
                 h.label.clone()
             };
-            let ip = values(e, Ip);
+            let ip = h.manual(Ip).map_or_else(|| values(e, Ip), str::to_owned);
             let title = [name.as_str(), ip.as_str()]
                 .into_iter()
                 .filter(|v| !v.is_empty())
@@ -575,7 +577,7 @@ fn host_details(h: &Host, e: &Evidence<'_>) -> Vec<String> {
     };
     [
         labelled(&[
-            ("MAC", values(e, Mac)),
+            ("MAC", pick(Mac)),
             ("Producent", pick(Vendor)),
             ("Model", pick(Model)),
             ("Firmware", pick(Firmware)),

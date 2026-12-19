@@ -182,7 +182,7 @@ impl Conditions {
             ));
         }
         if self.ot {
-            list.push((8, "Sterowniki OT".into()));
+            list.push((8, "Porty i usługi OT".into()));
         }
         for (i, v) in self.empty.iter().enumerate() {
             if let Some(empty) = v {
@@ -260,7 +260,7 @@ pub(super) struct Filters {
     active: Conditions,
     selected: String,
     saved: Vec<SavedFilter>,
-    panel: bool,
+    pub(super) panel: bool,
     naming: Option<(Option<usize>, String)>,
 }
 
@@ -305,6 +305,13 @@ fn filter_label(p: &Palette, ui: &mut Ui, label: &str) {
 }
 
 /// Wiersz siatki: etykieta i lista Dowolne / tak / nie.
+// A filter's drop-down may extend beyond the clipped panel.
+fn filter_popup(ui: &Ui) {
+    if ui.input(|i| i.pointer.any_click()) && ui.ui_contains_pointer() {
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique("filter-popup-click"), true));
+    }
+}
+
 fn option(p: &Palette, ui: &mut Ui, label: &str, value: &mut Option<bool>, yes: &str, no: &str) {
     filter_label(p, ui, label);
     egui::ComboBox::from_id_salt(label)
@@ -318,6 +325,7 @@ fn option(p: &Palette, ui: &mut Ui, label: &str, value: &mut Option<bool>, yes: 
             for (v, title) in [(None, "Dowolne"), (Some(true), yes), (Some(false), no)] {
                 ui.selectable_value(value, v, title);
             }
+            filter_popup(ui);
         });
     ui.end_row();
 }
@@ -337,6 +345,7 @@ fn choice(p: &Palette, ui: &mut Ui, label: &str, value: &mut String, choices: BT
             for c in choices {
                 ui.selectable_value(value, c.clone(), c);
             }
+            filter_popup(ui);
         });
     ui.end_row();
 }
@@ -371,13 +380,18 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
     let mut result = Vec::new();
     for h in &r.hosts {
         let e = &lookup[&h.id];
-        let ips = e
-            .values(Ip)
+        let ips = h
+            .manual(Ip)
+            .into_iter()
+            .chain(e.values(Ip).filter(|_| h.manual(Ip).is_none()))
             .filter_map(|s| s.parse::<IpAddr>().ok())
             .collect::<BTreeSet<_>>();
         let mut ip = ips.first().map(ToString::to_string).unwrap_or_default();
         if ips.len() > 1 {
             ip.push_str(&format!(" +{}", ips.len() - 1));
+        }
+        if let Some(value) = h.manual(Ip) {
+            ip = value.into();
         }
         let mut status = d.status(h.id).to_string();
         if d.possible.contains_key(&h.id) {
@@ -421,9 +435,9 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
         let fields = [
             status,
             ip,
-            values(e, Mac),
+            shown(h, e, Mac),
             shown(h, e, Vendor),
-            h.class.label_pl().to_owned(),
+            h.category.label().to_owned(),
             name,
             services,
             shown(h, e, Model),
@@ -441,8 +455,15 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
         };
         let search = format!(
             "{} {} {}",
-            format_args!("{} {} {} {}", fields.join(" "), h.role, h.location, h.note),
-            values(e, Ip),
+            format_args!(
+                "{} {} {} {} {}",
+                fields.join(" "),
+                h.role,
+                h.location,
+                h.note,
+                h.details.values().cloned().collect::<Vec<_>>().join(" ")
+            ),
+            shown(h, e, Ip),
             e.services
                 .iter()
                 .map(|s| format!("{} {} {}", s.proto, s.port, s.name))
@@ -452,13 +473,14 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
         .to_lowercase();
         flags.push_str(&format!(
             "\n{} · {}\n{} · {}\n{}\n{}",
-            values(e, Ip),
+            shown(h, e, Ip),
             fields[2],
             fields[5],
             source,
             fields[3],
             fields[0]
         ));
+        flags.push_str(&format!("\nKategoria · {}", fields[4]));
         let export = reports::offline::host_row(
             h,
             e,
@@ -486,8 +508,10 @@ pub(super) fn rows(r: &Review, d: &Changes) -> Vec<Row> {
             .services
             .iter()
             .any(|s| s.state == crate::model::PortState::Open && s.name.is_empty());
-        let random = e
-            .values(Mac)
+        let random = h
+            .manual(Mac)
+            .into_iter()
+            .chain(e.values(Mac).filter(|_| h.manual(Mac).is_none()))
             .filter_map(crate::scan::oui::mac)
             .map(|mac| mac[0] & 2 != 0)
             .max();
@@ -540,14 +564,12 @@ pub(super) fn source_label(s: crate::model::Source) -> &'static str {
     }
 }
 
-const COLUMNS: [(&str, usize, f32); 7] = [
-    ("IP", 1, 132.),
-    ("MAC", 2, 151.),
+const COLUMNS: [(&str, usize, f32); 5] = [
+    ("IP", 1, 150.),
+    ("MAC", 2, 150.),
     ("Nazwa", 5, 150.),
     ("Producent", 3, 130.),
     ("Model", 7, 130.),
-    ("Zmiana", 0, 140.),
-    ("Widziany", 8, 107.),
 ];
 
 /// Najmniejsza szerokość kolumny listy hostów.
@@ -556,21 +578,21 @@ pub(super) const MIN_COLUMN: f32 = 72.;
 /// Szerokości kolumn dopasowane do szerokości tabeli: proporcje z ustawień,
 /// suma równa `avail`, żadna kolumna węższa niż [`MIN_COLUMN`]. Gdy okno jest
 /// węższe niż suma minimów, tabela przewija się w poziomie.
-pub(super) fn fit_columns(widths: [f32; 7], avail: f32) -> [f32; 7] {
+pub(super) fn fit_columns(widths: [f32; 5], avail: f32) -> [f32; 5] {
     let wanted = widths.map(|w| w.max(MIN_COLUMN));
-    if avail <= MIN_COLUMN * 7. {
-        return [MIN_COLUMN; 7];
+    if avail <= MIN_COLUMN * 5. {
+        return [MIN_COLUMN; 5];
     }
     let mut out = wanted;
-    let mut fixed = [false; 7];
+    let mut fixed = [false; 5];
     loop {
         let free = avail - MIN_COLUMN * fixed.iter().filter(|f| **f).count() as f32;
-        let flexible = (0..7)
+        let flexible = (0..5)
             .filter(|i| !fixed[*i])
             .map(|i| wanted[i])
             .sum::<f32>();
         let mut again = false;
-        for i in 0..7 {
+        for i in 0..5 {
             if fixed[i] {
                 continue;
             }
@@ -588,8 +610,10 @@ pub(super) fn fit_columns(widths: [f32; 7], avail: f32) -> [f32; 7] {
 }
 
 pub(super) struct TableState {
-    pub widths: [f32; 7],
-    pub expanded: BTreeMap<Uuid, f32>,
+    pub widths: [f32; 5],
+    pub selected: Option<Uuid>,
+    pub panel: bool,
+    pub tab: usize,
     focus: Option<Uuid>,
     order: usize,
     descending: bool,
@@ -599,7 +623,9 @@ impl Default for TableState {
     fn default() -> Self {
         Self {
             widths: COLUMNS.map(|c| c.2),
-            expanded: BTreeMap::new(),
+            selected: None,
+            panel: false,
+            tab: 0,
             focus: None,
             order: 0,
             descending: false,
@@ -609,19 +635,20 @@ impl Default for TableState {
 }
 impl TableState {
     pub fn collapse(&mut self) {
-        self.expanded.clear();
+        self.selected = None;
+        self.panel = false;
+        self.tab = 0;
         self.focus = None;
     }
     pub fn focus(&mut self, id: Uuid) {
-        self.expanded.entry(id).or_insert(350.);
+        self.selected = Some(id);
+        self.panel = true;
         self.focus = Some(id);
     }
     pub fn sort(&self, rows: &mut [Row]) {
         let field = COLUMNS[self.order].1;
         match field {
-            0 => rows.sort_by_key(|r| (r.change, r.address, r.h.id)),
             1 => rows.sort_by_key(|r| (r.address, r.h.id)),
-            8 => rows.sort_by_key(|r| (r.h.last_seen, r.address, r.h.id)),
             _ => rows.sort_by_cached_key(|r| (r.fields[field].to_lowercase(), r.address, r.h.id)),
         }
         if self.descending {
@@ -629,7 +656,7 @@ impl TableState {
         }
     }
 
-    fn header(&mut self, ui: &mut Ui, p: Palette, widths: [f32; 7]) -> bool {
+    fn header(&mut self, ui: &mut Ui, p: Palette, widths: [f32; 5]) -> bool {
         let (rect, _) =
             ui.allocate_exact_size(vec2(widths.iter().sum(), 38.), egui::Sense::hover());
         ui.painter().rect_filled(rect, 6., p.raised);
@@ -687,7 +714,12 @@ impl TableState {
                 handle.shrink(5.).y_range(),
                 Stroke::new(1.5, if grip.hovered() { p.accent } else { p.border }),
             );
-            if grip.double_clicked() {
+            let step = keyboard_motion(&grip).x;
+            if step != 0. {
+                self.widths[i] = (widths[i] + step).clamp(MIN_COLUMN, 4096.);
+            } else if grip.double_clicked()
+                || grip.has_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+            {
                 self.widths = COLUMNS.map(|c| c.2);
             } else if grip.dragged() {
                 // Kolumna rośnie kosztem sąsiedniej, więc tabela nie wychodzi poza okno.
@@ -704,12 +736,13 @@ impl TableState {
     }
 }
 
-/// Akcje wybrane w rozwiniętej karcie hosta, wykonywane po narysowaniu tabeli.
+/// Akcje wykonywane po narysowaniu panelu hosta.
 #[derive(Default)]
 struct CardActions {
+    tab: usize,
     save: bool,
     full: Option<IpAddr>,
-    check: Option<(Uuid, IpAddr, String)>,
+
     map: Option<Uuid>,
 }
 
@@ -839,200 +872,205 @@ impl App {
     pub(super) fn network(&mut self, ui: &mut Ui) {
         let p = self.p;
         let width = ui.available_width();
-        let side = width >= 900. && self.view == View::L2;
+
         ui.horizontal(|ui| {
-            ui.label(Text::new("Sieć").font(bold(24.)));
-            ui.add_space(6.);
-            let r = &self.project.reviews[self.current];
-            ui.add(
-                egui::Label::new(
-                    Text::new(format!(
-                        "przegląd {}  ·  {}",
-                        local(r.scan.started),
-                        r.scan.profile
-                    ))
-                    .color(p.muted),
-                )
-                .truncate(),
+            theme::segmented(
+                &p,
+                ui,
+                &mut self.view,
+                &[(View::L3, "Lista hostów"), (View::L2, "Mapa")],
+                if width < 440. { 184. } else { 222. },
             );
+
             ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                let saved = self.can_export();
                 if self.view == View::L3
                     && ui
-                        .add_enabled(saved, ghost(&p, "Eksport CSV"))
+                        .add_enabled(
+                            self.can_export(),
+                            ghost(&p, if width < 440. { "CSV" } else { "Eksport CSV" }),
+                        )
                         .on_hover_text("Ctrl+E · tylko widoczne wiersze")
                         .on_disabled_hover_text("Najpierw zapisz projekt na dysku (Ctrl+S).")
                         .clicked()
                 {
                     self.action(Self::csv);
                 }
-                let mut view = self.view;
-                theme::segmented(
-                    &p,
-                    ui,
-                    &mut view,
-                    &[(View::L3, "Lista hostów"), (View::L2, "Mapa")],
-                    240.,
-                );
-                self.view = view;
             });
         });
-        ui.add_space(10.);
+        let r = &self.project.reviews[self.current];
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 20.;
+            ui.label(Text::new(local(r.scan.started)).color(p.muted).size(13.));
+            for (n, title, color) in [
+                (r.hosts.len(), "Obecne", p.text),
+                (self.delta.added.len(), "Nowe", p.good),
+                (self.delta.changed.len(), "Zmienione", p.warn),
+                (self.delta.missing.len(), "Brakujące", p.bad),
+            ] {
+                ui.label(Text::new("·").color(p.muted));
+                ui.add(
+                    egui::Label::new(
+                        Text::new(format!("{title}  {n}"))
+                            .size(13.)
+                            .color(if n == 0 { p.muted } else { color }),
+                    )
+                    .extend(),
+                );
+            }
+            ui.label(
+                Text::new(format!("·   {}", r.scan.profile))
+                    .size(12.)
+                    .color(p.muted),
+            );
+        });
+        ui.separator();
         if self.view == View::L3 {
             self.filters(ui);
             ui.add_space(10.);
         }
-        let area = ui.available_rect_before_wrap();
-        if side {
-            let sidebar = (width * 0.22).clamp(240., 300.);
-            let left = egui::Rect::from_min_size(area.min, vec2(sidebar, area.height()));
-            let right = egui::Rect::from_min_max(
-                egui::pos2(area.left() + sidebar + 12., area.top()),
-                area.max,
-            );
-            ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| {
-                self.relations(ui, sidebar, area.height());
-            });
-            ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
-                self.l2(ui);
-            });
-            ui.allocate_rect(area, egui::Sense::hover());
-        } else if self.view == View::L3 {
+        if self.view == View::L3 {
             self.table(ui);
         } else {
+            self.filters.panel = false;
             self.l2(ui);
         }
     }
 
-    fn filter_panel(&mut self, ui: &mut Ui) {
+    fn filter_panel(&mut self, ui: &mut Ui) -> egui::Response {
         let f = &mut self.filters.active;
         let p = self.p;
         let rows = &self.rows;
-        card(&p).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            caption(&p, ui, "Zmiana");
-            ui.horizontal_wrapped(|ui| {
-                for (on, label) in f.changes.iter_mut().zip(CHANGES) {
-                    ui.checkbox(on, label);
-                }
-                ui.add_space(12.);
-                ui.checkbox(&mut f.ot, "Tylko sterowniki OT");
-            });
-            ui.add_space(8.);
-            let grid = |ui: &mut Ui, id: &str, body: &mut dyn FnMut(&mut Ui)| {
-                egui::Grid::new(id)
-                    .num_columns(2)
-                    .spacing([8., 6.])
-                    .show(ui, |ui| body(ui));
-            };
-            let wide = ui.available_width() >= 2. * (FILTER_LABEL + FILTER_FIELD + 40.);
-            let mut ports = |ui: &mut Ui| {
-                caption(&p, ui, "Porty i usługi");
-                grid(ui, "filter-ports", &mut |ui| {
-                    filter_label(&p, ui, "Otwarte porty");
-                    ui.add(
-                        filter_text(&mut f.ports, "np. 22, 80, 502").desired_width(FILTER_FIELD),
-                    );
-                    ui.end_row();
-                    filter_label(&p, ui, "Dopasowanie");
-                    theme::segmented(
-                        &p,
-                        ui,
-                        &mut f.all,
-                        &[(false, "Dowolny z listy"), (true, "Wszystkie")],
-                        FILTER_FIELD,
-                    );
-                    ui.end_row();
-                    filter_label(&p, ui, "Bez portów");
-                    ui.add(filter_text(&mut f.exclude, "np. 23, 3389").desired_width(FILTER_FIELD));
-                    ui.end_row();
-                    option(
-                        &p,
-                        ui,
-                        "Nasłuch",
-                        &mut f.listening,
-                        "Ma otwarte porty",
-                        "Brak otwartych",
-                    );
-                    option(
-                        &p,
-                        ui,
-                        "Nieustalone",
-                        &mut f.unknown,
-                        "Usługa nieustalona",
-                        "Wszystkie ustalone",
-                    );
-                    choice(
-                        &p,
-                        ui,
-                        "Usługa",
-                        &mut f.service,
-                        rows.iter().flat_map(|r| r.services.iter()).collect(),
-                    );
-                });
-            };
-            let mut device = |ui: &mut Ui| {
-                caption(&p, ui, "Urządzenie");
-                grid(ui, "filter-device", &mut |ui| {
-                    choice(
-                        &p,
-                        ui,
-                        "Producent",
-                        &mut f.vendor,
-                        rows.iter()
-                            .map(|r| &r.fields[3])
-                            .filter(|s| !s.is_empty())
-                            .collect(),
-                    );
-                    choice(
-                        &p,
-                        ui,
-                        "Rodzaj",
-                        &mut f.class,
-                        rows.iter()
-                            .map(|r| &r.fields[4])
-                            .filter(|s| !s.is_empty())
-                            .collect(),
-                    );
-                    filter_label(&p, ui, "Podsieć");
-                    ui.add(
-                        filter_text(&mut f.subnet, "CIDR lub od–do").desired_width(FILTER_FIELD),
-                    );
-                    ui.end_row();
-                    option(&p, ui, "MAC losowy", &mut f.random, "Tak", "Nie");
-                    option(
-                        &p,
-                        ui,
-                        "Widziany",
-                        &mut f.current,
-                        "W bieżącym przeglądzie",
-                        "Tylko w starszych",
-                    );
-                });
-            };
-            let mut fields = |ui: &mut Ui| {
-                caption(&p, ui, "Pola opisu");
-                grid(ui, "filter-fields", &mut |ui| {
-                    for (field, label) in f.empty.iter_mut().zip(EMPTY_FIELDS) {
-                        option(&p, ui, label, field, "Puste", "Wypełnione");
+        card(&p)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                caption(&p, ui, "Zmiana");
+                ui.horizontal_wrapped(|ui| {
+                    for (on, label) in f.changes.iter_mut().zip(CHANGES) {
+                        ui.checkbox(on, label);
                     }
+                    ui.add_space(12.);
+                    ui.checkbox(&mut f.ot, "Porty i usługi OT");
                 });
-            };
-            if wide {
-                ui.columns(2, |cols| {
-                    ports(&mut cols[0]);
-                    cols[0].add_space(8.);
-                    device(&mut cols[0]);
-                    fields(&mut cols[1]);
-                });
-            } else {
-                ports(ui);
                 ui.add_space(8.);
-                device(ui);
-                ui.add_space(8.);
-                fields(ui);
-            }
-        });
+                let grid = |ui: &mut Ui, id: &str, body: &mut dyn FnMut(&mut Ui)| {
+                    egui::Grid::new(id)
+                        .num_columns(2)
+                        .spacing([8., 6.])
+                        .show(ui, |ui| body(ui));
+                };
+                let wide = ui.available_width() >= 2. * (FILTER_LABEL + FILTER_FIELD + 40.);
+                let mut ports = |ui: &mut Ui| {
+                    caption(&p, ui, "Porty i usługi");
+                    grid(ui, "filter-ports", &mut |ui| {
+                        filter_label(&p, ui, "Otwarte porty");
+                        ui.add(
+                            filter_text(&mut f.ports, "np. 22, 80, 502")
+                                .desired_width(FILTER_FIELD),
+                        );
+                        ui.end_row();
+                        filter_label(&p, ui, "Dopasowanie");
+                        theme::segmented(
+                            &p,
+                            ui,
+                            &mut f.all,
+                            &[(false, "Dowolny z listy"), (true, "Wszystkie")],
+                            FILTER_FIELD,
+                        );
+                        ui.end_row();
+                        filter_label(&p, ui, "Bez portów");
+                        ui.add(
+                            filter_text(&mut f.exclude, "np. 23, 3389").desired_width(FILTER_FIELD),
+                        );
+                        ui.end_row();
+                        option(
+                            &p,
+                            ui,
+                            "Nasłuch",
+                            &mut f.listening,
+                            "Ma otwarte porty",
+                            "Brak otwartych",
+                        );
+                        option(
+                            &p,
+                            ui,
+                            "Nieustalone",
+                            &mut f.unknown,
+                            "Usługa nieustalona",
+                            "Wszystkie ustalone",
+                        );
+                        choice(
+                            &p,
+                            ui,
+                            "Usługa",
+                            &mut f.service,
+                            rows.iter().flat_map(|r| r.services.iter()).collect(),
+                        );
+                    });
+                };
+                let mut device = |ui: &mut Ui| {
+                    caption(&p, ui, "Urządzenie");
+                    grid(ui, "filter-device", &mut |ui| {
+                        choice(
+                            &p,
+                            ui,
+                            "Producent",
+                            &mut f.vendor,
+                            rows.iter()
+                                .map(|r| &r.fields[3])
+                                .filter(|s| !s.is_empty())
+                                .collect(),
+                        );
+                        choice(
+                            &p,
+                            ui,
+                            "Rodzaj",
+                            &mut f.class,
+                            rows.iter()
+                                .map(|r| &r.fields[4])
+                                .filter(|s| !s.is_empty())
+                                .collect(),
+                        );
+                        filter_label(&p, ui, "Podsieć");
+                        ui.add(
+                            filter_text(&mut f.subnet, "CIDR lub od–do")
+                                .desired_width(FILTER_FIELD),
+                        );
+                        ui.end_row();
+                        option(&p, ui, "MAC losowy", &mut f.random, "Tak", "Nie");
+                        option(
+                            &p,
+                            ui,
+                            "Widziany",
+                            &mut f.current,
+                            "W bieżącym przeglądzie",
+                            "Tylko w starszych",
+                        );
+                    });
+                };
+                let mut fields = |ui: &mut Ui| {
+                    caption(&p, ui, "Pola opisu");
+                    grid(ui, "filter-fields", &mut |ui| {
+                        for (field, label) in f.empty.iter_mut().zip(EMPTY_FIELDS) {
+                            option(&p, ui, label, field, "Puste", "Wypełnione");
+                        }
+                    });
+                };
+                if wide {
+                    ui.columns(2, |cols| {
+                        ports(&mut cols[0]);
+                        cols[0].add_space(8.);
+                        device(&mut cols[0]);
+                        fields(&mut cols[1]);
+                    });
+                } else {
+                    ports(ui);
+                    ui.add_space(8.);
+                    device(ui);
+                    ui.add_space(8.);
+                    fields(ui);
+                }
+            })
+            .response
     }
 
     fn filter_tabs(&mut self, ui: &mut Ui) {
@@ -1073,7 +1111,7 @@ impl App {
                     };
                 }
                 if !locked {
-                    response.context_menu(|ui| {
+                    let mut actions = |ui: &mut Ui| {
                         if ui.button("Zmień nazwę").clicked() {
                             f.naming = Some((Some(index), item.name.clone()));
                             ui.close();
@@ -1092,7 +1130,9 @@ impl App {
                             delete = Some((index, true));
                             ui.close();
                         }
-                    });
+                    };
+                    response.context_menu(&mut actions);
+                    ui.menu_button("…", actions);
                 }
             }
         });
@@ -1168,35 +1208,30 @@ impl App {
     fn filters(&mut self, ui: &mut Ui) {
         let p = self.p;
         let before = self.filters.active.clone();
-        let max = (ui.available_height() * 0.62).max(130.);
+        let max = (ui.available_height() - 165.).max(60.);
         ScrollArea::vertical()
             .id_salt("filter-scroll")
             .max_height(max)
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                let mut toggled = false;
                 ui.horizontal_wrapped(|ui| {
                     let response = Frame::new()
                         .fill(p.card)
                         .stroke(Stroke::new(1., p.border))
-                        .corner_radius(17)
+                        .corner_radius(7)
                         .inner_margin(Margin::symmetric(12, 0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let (rect, _) =
                                     ui.allocate_exact_size(vec2(16., 26.), egui::Sense::hover());
-                                theme::paint_icon(
-                                    ui.painter(),
-                                    theme::Icon::Search,
-                                    rect.center(),
-                                    14.,
-                                    p.muted,
-                                );
+                                theme::search_icon(ui.painter(), rect.center(), 14., p.muted);
                                 ui.add(
                                     filter_text(
                                         &mut self.filters.active.text,
                                         "Szukaj: IP, MAC, nazwa, producent, port",
                                     )
-                                    .desired_width(270.)
+                                    .desired_width((ui.available_width() - 360.).clamp(170., 420.))
                                     .frame(Frame::NONE),
                                 )
                             })
@@ -1209,6 +1244,7 @@ impl App {
                     }
                     let count = self.filters.active.tags().len();
                     if ui.add(ghost(&p, &format!("Filtry ({count})"))).clicked() {
+                        toggled = true;
                         self.filters.panel = !self.filters.panel;
                     }
                     if ui
@@ -1217,13 +1253,16 @@ impl App {
                     {
                         self.filters.naming = Some((None, String::new()));
                     }
-                    ui.label(
-                        Text::new(format!(
-                            "{} z {} hostów",
-                            self.visible().len(),
-                            self.rows.len()
-                        ))
-                        .color(p.muted),
+                    ui.add(
+                        egui::Label::new(
+                            Text::new(format!(
+                                "Wiersze  {} / {}",
+                                self.visible().len(),
+                                self.rows.len()
+                            ))
+                            .color(p.muted),
+                        )
+                        .extend(),
                     );
                 });
                 let tags = self.filters.active.tags();
@@ -1243,7 +1282,14 @@ impl App {
                     });
                 }
                 if self.filters.panel {
-                    self.filter_panel(ui);
+                    let panel = self.filter_panel(ui);
+                    let in_popup = ui
+                        .data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("filter-popup-click")))
+                        .unwrap_or_default();
+                    if !toggled && !in_popup && panel.clicked_elsewhere() {
+                        self.filters.panel = false;
+                        ui.ctx().request_repaint();
+                    }
                 }
                 if self.filters.active != before {
                     self.filters.selected.clear();
@@ -1257,155 +1303,165 @@ impl App {
 
     fn table(&mut self, ui: &mut Ui) {
         let p = self.p;
-        let avail = ui.available_width() - 2.;
-        let widths = fit_columns(self.table_state.widths, avail - 2.);
+        let avail = ui.available_width();
+        let widths = fit_columns(self.table_state.widths, (avail - 1.).max(710.));
+        let mut clicked = None;
         let width = widths.iter().sum::<f32>();
-        let height = (ui.available_height() - 54.).max(60.);
-        let mut changed = None;
-        let mut actions = CardActions::default();
-        let wires = if self.table_state.expanded.is_empty() {
-            Vec::new()
-        } else {
-            self.map_wires()
-        };
-        card(&p).inner_margin(Margin::ZERO).show(ui, |ui| {
-            ui.set_width(avail);
-            ui.spacing_mut().item_spacing.y = 0.;
-            ScrollArea::horizontal().id_salt("hscroll").show(ui, |ui| {
-                ui.set_min_width(width);
-                if self.table_state.header(ui, p, widths) {
-                    self.table_state.sort(&mut self.rows);
-                }
-                let visible = self.visible();
-                let mut offsets = Vec::with_capacity(visible.len() + 1);
-                offsets.push(0.);
-                for &i in &visible {
-                    let h = self
-                        .table_state
-                        .expanded
-                        .get(&self.rows[i].h.id)
-                        .copied()
-                        .unwrap_or_default();
-                    offsets.push(offsets.last().unwrap() + 38. + h);
-                }
-                let mut scroll = ScrollArea::vertical()
-                    .id_salt("rows")
-                    .max_height(height)
-                    .auto_shrink([false, false]);
-                if let Some(id) = self.table_state.focus.take()
-                    && let Some(n) = visible.iter().position(|&i| self.rows[i].h.id == id)
-                {
-                    scroll = scroll.vertical_scroll_offset(offsets[n]);
-                }
-                self.table_state.rendered = 0;
-                scroll.show_viewport(ui, |ui, view| {
-                    let first = offsets
-                        .partition_point(|y| *y <= view.top())
-                        .saturating_sub(1);
-                    let end = offsets
-                        .partition_point(|y| *y < view.bottom())
-                        .min(visible.len());
-                    ui.set_min_height(*offsets.last().unwrap());
-                    ui.add_space(offsets[first]);
-                    for &i in &visible[first..end] {
-                        self.table_state.rendered += 1;
-                        let row = &self.rows[i];
-                        let id = row.h.id;
-                        let expanded = self.table_state.expanded.contains_key(&id);
-                        let (rect, response) =
-                            ui.allocate_exact_size(vec2(width, 38.), egui::Sense::click());
-                        let response = response
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(&row.tooltip);
-                        if expanded || response.hovered() {
-                            ui.painter().rect_filled(
-                                rect,
-                                0.,
-                                if expanded {
-                                    p.accent.gamma_multiply(0.13)
-                                } else {
-                                    p.raised
-                                },
-                            );
+        let height = (ui.available_height() - 38. - if width > avail { 8. } else { 0. }).max(60.);
+        Frame::new()
+            .fill(p.bg)
+            .inner_margin(Margin::ZERO)
+            .show(ui, |ui| {
+                ui.set_width(avail);
+                ui.spacing_mut().item_spacing.y = 0.;
+                workspace::list_scroll_style(ui, p);
+                egui::ScrollArea::horizontal()
+                    .id_salt("hscroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_min_width(width);
+                        if self.table_state.header(ui, p, widths) {
+                            self.table_state.sort(&mut self.rows);
                         }
-                        ui.painter().hline(
-                            rect.x_range(),
-                            rect.bottom(),
-                            Stroke::new(1., p.border),
-                        );
-                        let mut x = rect.left();
-                        for (j, (_, field, _)) in COLUMNS.iter().copied().enumerate() {
-                            let mut area = egui::Rect::from_min_size(
-                                egui::pos2(x, rect.top()),
-                                vec2(widths[j], 38.),
-                            );
-                            if j == 0 {
-                                cell(
-                                    ui,
-                                    area,
-                                    if expanded { "▾" } else { "▸" },
-                                    bold(14.),
-                                    p.muted,
-                                );
-                                area.min.x += 18.;
-                            }
-                            let color = if field == 0 {
-                                [p.good, p.warn, p.bad, p.muted, p.text][row.change]
-                            } else {
-                                p.text
-                            };
-                            cell(
-                                ui,
-                                area,
-                                &row.fields[field],
-                                if field == 1 || field == 2 {
-                                    FontId::monospace(12.)
-                                } else {
-                                    FontId::proportional(13.)
-                                },
-                                color,
-                            );
-                            x += widths[j];
+                        let visible = self.visible();
+                        let offset = |n: usize| n as f32 * 38.;
+                        let mut scroll = ScrollArea::vertical()
+                            .id_salt("rows")
+                            .max_height(height)
+                            .auto_shrink([false, false]);
+                        if let Some(id) = self.table_state.focus.take()
+                            && let Some(n) = visible.iter().position(|&i| self.rows[i].h.id == id)
+                        {
+                            scroll = scroll.vertical_scroll_offset(offset(n));
                         }
-                        if response.clicked() {
-                            if expanded {
-                                self.table_state.expanded.remove(&id);
-                            } else {
-                                self.table_state.expanded.insert(id, 350.);
-                            }
-                            ui.ctx().request_repaint();
-                        }
-                        if expanded {
-                            let mut host = self.host_edits.get(&id).unwrap_or(&row.h).clone();
-                            let start = ui.cursor().top();
-                            ui.push_id(id, |ui| {
-                                ui.spacing_mut().item_spacing.y = 5.;
-                                if self.detail(ui, &mut host, width, avail, &mut actions, &wires) {
-                                    changed = Some(host);
+                        self.table_state.rendered = 0;
+                        scroll.show_viewport(ui, |ui, view| {
+                            let row_at = |y: f32| ((y / 38.).floor() as usize).min(visible.len());
+                            let first = row_at(view.top());
+                            let end = (row_at(view.bottom()) + 1).min(visible.len());
+                            ui.set_min_height(offset(visible.len()));
+                            ui.add_space(offset(first));
+                            for &i in &visible[first..end] {
+                                self.table_state.rendered += 1;
+                                let row = &self.rows[i];
+                                let id = row.h.id;
+                                let selected = self.table_state.selected == Some(id);
+                                let (rect, response) =
+                                    ui.allocate_exact_size(vec2(width, 38.), egui::Sense::click());
+                                let response =
+                                    response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                                if selected || response.hovered() {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        0.,
+                                        if selected { p.surface } else { p.raised },
+                                    );
                                 }
-                            });
-                            let measured = ui.cursor().top() - start;
-                            if let Some(h) = self.table_state.expanded.get_mut(&id)
-                                && (*h - measured).abs() > 0.1
-                            {
-                                *h = measured;
-                                ui.ctx().request_repaint();
+                                ui.painter().hline(
+                                    rect.x_range(),
+                                    rect.bottom(),
+                                    Stroke::new(1., p.border),
+                                );
+                                let mut x = rect.left();
+                                for (j, (_, field, _)) in COLUMNS.iter().copied().enumerate() {
+                                    let mut area = egui::Rect::from_min_size(
+                                        egui::pos2(x, rect.top()),
+                                        vec2(widths[j], 38.),
+                                    );
+                                    if j == 0 {
+                                        cell(
+                                            ui,
+                                            area,
+                                            if selected { "●" } else { "" },
+                                            bold(14.),
+                                            p.muted,
+                                        );
+                                        area.min.x += 18.;
+                                    }
+                                    if field == 5 {
+                                        row.h.category.paint(
+                                            ui,
+                                            area.left_center() + vec2(14., 0.),
+                                            p.accent,
+                                        );
+                                        area.min.x += 22.;
+                                    }
+                                    cell(
+                                        ui,
+                                        area,
+                                        &row.fields[field],
+                                        if field == 1 || field == 2 {
+                                            FontId::monospace(12.)
+                                        } else {
+                                            FontId::proportional(13.)
+                                        },
+                                        p.text,
+                                    );
+                                    x += widths[j];
+                                }
+                                if response.gained_focus()
+                                    && !response.is_pointer_button_down_on()
+                                    && !response.clicked()
+                                {
+                                    response.scroll_to_me(None);
+                                }
+                                if response.clicked() {
+                                    clicked = Some(id);
+                                    ui.ctx().request_repaint();
+                                }
                             }
-                        }
-                    }
-                });
+                        });
+                    });
             });
-        });
+        if let Some(id) = clicked {
+            if self.table_state.panel && self.table_state.selected == Some(id) {
+                self.table_state.collapse();
+            } else {
+                self.table_state.selected = Some(id);
+                self.table_state.panel = true;
+            }
+        }
+    }
+
+    pub(super) fn host_panel(&mut self, ui: &mut Ui) {
+        let card = ui.available_rect_before_wrap();
+        let p = self.p;
+        let mut actions = CardActions {
+            tab: self.table_state.tab,
+            ..Default::default()
+        };
+        let mut changed = None;
+        if let Some(id) = self.table_state.selected
+            && let Some(row) = self.rows.iter().find(|r| r.h.id == id)
+        {
+            let mut host = self.host_edits.get(&id).unwrap_or(&row.h).clone();
+            let wires = self.map_wires();
+            let mut details = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("host-card", id))
+                    .max_rect(card),
+            );
+            details.shrink_clip_rect(card);
+            if self.detail(&mut details, &mut host, &mut actions, &wires) {
+                changed = Some(host);
+            }
+        } else {
+            ui.painter().text(
+                card.center(),
+                egui::Align2::CENTER_CENTER,
+                "Wybierz hosta z tabeli, aby zobaczyć jego szczegóły.",
+                FontId::proportional(14.),
+                p.muted,
+            );
+        }
+        self.table_state.tab = actions.tab;
         if let Some(h) = changed {
             self.host_edits.insert(h.id, h.clone());
             self.touch(|d| d.host = true);
             self.apply_host(&h);
         }
         let CardActions {
-            save,
-            full,
-            check,
-            map,
+            save, full, map, ..
         } = actions;
         if let Some(id) = map {
             self.show_on_map(id);
@@ -1413,14 +1469,11 @@ impl App {
         if save {
             self.action(Self::save_host_edits);
         }
-        if let Some((id, ip, title)) = check {
-            self.open_ot_check(id, ip, title);
-        }
         if let Some(ip) = full {
             self.full_tcp = Some(ip);
             self.action(|s| {
                 s.start_scan()?;
-                s.page = 0;
+                s.jump(0);
                 Ok(())
             });
         }
@@ -1430,8 +1483,6 @@ impl App {
         &self,
         ui: &mut Ui,
         h: &mut Host,
-        width: f32,
-        avail: f32,
         actions: &mut CardActions,
         wires: &[super::map::Wire],
     ) -> bool {
@@ -1472,287 +1523,234 @@ impl App {
                 .find(|r| r.h.id == other)
                 .map_or_else(|| "—".to_owned(), super::map::short_name)
         };
-        Frame::new()
-            .fill(p.raised.gamma_multiply(0.55))
-            .inner_margin(Margin::same(14))
-            .show(ui, |ui| {
-                ui.set_width(width - 28.);
-                // Nagłówek karty: kto to jest i co można z nim zrobić.
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        Text::new(if name.is_empty() {
-                            h.class.label_pl()
-                        } else {
-                            &name
-                        })
-                        .font(bold(16.))
-                        .color(p.text),
-                    );
-                    let ids = [values(ev, Ip), values(ev, Mac)]
-                        .into_iter()
-                        .filter(|v| !v.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("  ·  ");
-                    ui.label(Text::new(ids).font(FontId::monospace(12.5)).color(p.muted));
-                    ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add(ghost(&p, "Pokaż na mapie"))
-                            .on_hover_text("Otwiera mapę z zaznaczonym hostem")
-                            .clicked()
-                        {
-                            actions.map = Some(id);
-                        }
-                        let Some(ip) = ip else {
-                            return;
-                        };
-                        if !super::ot_check::unknown_ports(&ev.services).is_empty() {
-                            let title = if name.is_empty() {
-                                ip.to_string()
-                            } else {
-                                format!("{name} · {ip}")
-                            };
-                            if ui
-                                .add_enabled(
-                                    !self.busy() && !self.project.locked(),
-                                    ghost(&p, "Sprawdź usługi OT"),
-                                )
-                                .on_hover_text("Zapytania OT na nierozpoznanych portach tego hosta")
-                                .on_disabled_hover_text("Dostępne po zakończeniu skanu")
-                                .clicked()
-                            {
-                                actions.check = Some((id, ip, title));
-                            }
-                        }
-                        let minutes = 65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
-                        if ui
-                            .add_enabled(
-                                !self.busy()
-                                    && !self.project.locked()
-                                    && self.profile != Profile::PassiveOnly,
-                                ghost(&p, "Pełny skan TCP"),
-                            )
-                            .on_hover_text(format!("Porty 1–65535 tego hosta · ok. {minutes} min"))
-                            .clicked()
-                        {
-                            actions.full = Some(ip);
-                        }
-                    });
-                });
-                ui.add_space(8.);
-                let mut section = |ui: &mut Ui, i: usize| {
-                    Frame::new()
-                        .fill(p.card)
-                        .stroke(Stroke::new(1., p.border))
-                        .corner_radius(10)
-                        .inner_margin(Margin::same(12))
-                        .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    let title = ["Opis", "Porty i usługi", "Połączenia"][i];
-                    let count = match i {
-                        2 => format!("  {}", mine.len()),
-                        _ => String::new(),
+        let width = ui.available_width();
+        let row_height = 32.;
+        ui.spacing_mut().item_spacing = vec2(8., 8.);
+        ui.spacing_mut().interact_size.y = row_height;
+        ui.spacing_mut().button_padding = vec2(6., 2.);
+        let address = shown(h, ev, Ip);
+        let title = if name.is_empty() {
+            if address.is_empty() {
+                h.category.label()
+            } else {
+                &address
+            }
+        } else {
+            &name
+        };
+        let heading = width - 190.;
+        ui.horizontal(|ui| {
+            let (badge, response) = ui.allocate_exact_size(vec2(22., 34.), egui::Sense::hover());
+            h.category.paint(ui, badge.center(), p.accent2);
+            response.on_hover_text(h.category.label());
+            let text = if heading > 280. && title != address && !address.is_empty() {
+                format!("{title}   ·   {address}")
+            } else {
+                title.to_owned()
+            };
+            ui.allocate_ui_with_layout(
+                vec2(heading - 32., 34.),
+                Flow::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_width(heading - 32.);
+                    ui.add(egui::Label::new(Text::new(text).font(bold(14.))).truncate())
+                        .on_hover_text(format!("{title}  ·  {address}  ·  {}", shown(h, ev, Mac)));
+                },
+            );
+            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
+                let size = vec2(27., 28.);
+                if let Some(ip) = ip {
+                    let minutes = 65_535 * 4 / self.profile.limits().per_second.max(1) / 60;
+                    if chrome::tool(
+                        ui,
+                        p,
+                        chrome::Icon::Scan,
+                        &format!("Pełny skan TCP · porty 1–65535 · ok. {minutes} min"),
+                        size,
+                        !self.busy()
+                            && self.project.db.is_some()
+                            && !self.project.locked()
+                            && self.profile != Profile::PassiveOnly,
+                    )
+                    .clicked()
+                    {
+                        actions.full = Some(ip);
+                    }
+                }
+                if chrome::tool(ui, p, chrome::Icon::Network, "Pokaż na mapie", size, true)
+                    .clicked()
+                {
+                    actions.map = Some(id);
+                }
+                if self.dirty.host {
+                    actions.save = ui
+                        .button(Text::new("Zapisz").size(13.).color(p.accent2))
+                        .on_hover_text("Zapisz opis")
+                        .clicked();
+                }
+            });
+        });
+        theme::segmented(
+            &p,
+            ui,
+            &mut actions.tab,
+            &[
+                (0usize, "Dane"),
+                (4, "Więcej"),
+                (1, "Porty"),
+                (2, "Łącza"),
+                (3, "Historia"),
+            ],
+            width,
+        );
+        ui.add_space(6.);
+        let tab = actions.tab;
+        let content = |ui: &mut Ui| {
+            ui.set_width(ui.available_width());
+            if h.manual(Ip).is_some_and(|v| v != ev.first(Ip)) {
+                ui.label(
+                    Text::new(format!("Adres źródłowy w przeglądzie: {}", ev.first(Ip)))
+                        .size(12.)
+                        .color(p.warn),
+                );
+            }
+            match tab {
+                0 | 4 => {
+                    ui.add_enabled_ui(!self.project.locked(), |ui|{
+                    ui.spacing_mut().item_spacing.x=5.;
+                    let field = |ui:&mut Ui,label:&str,value:&mut String,hint:String|{
+                        ui.horizontal(|ui|{
+                            ui.spacing_mut().item_spacing.x=5.;
+                            let label_width=104.;
+                            Self::host_field_label(ui,p,label,label_width);
+                            let tip=if hint.is_empty(){label.to_owned()}else{format!("W przeglądzie · {hint}\nWyczyść pole, aby przywrócić tę wartość.")};
+                            ui.add(egui::TextEdit::singleline(value)
+                                .font(FontId::proportional(13.))
+                                .margin(Margin::symmetric(6,0))
+                                .min_size(vec2(0.,row_height))
+                                .align(egui::Align2::LEFT_CENTER)
+                                .desired_width(ui.available_width())
+                                .hint_text(if hint.is_empty(){Text::new("—")}else{Text::new(hint).color(p.muted)}))
+                                .on_hover_text(tip).changed()
+                        }).inner
                     };
-                    caption(&p, ui, &format!("{title}{count}"));
-                    ui.add_space(2.);
-                    match i {
-                        0 => {
-                            ui.add_enabled_ui(!self.project.locked(), |ui| {
-                                for (title, v, hint) in [
-                                    ("Nazwa", &mut h.label, detected.clone()),
-                                    ("Rola", &mut h.role, String::new()),
-                                    ("Lokalizacja", &mut h.location, String::new()),
-                                    ("Producent", &mut h.vendor, values(ev, Vendor)),
-                                    ("Model", &mut h.model, values(ev, Model)),
-                                    ("Firmware", &mut h.firmware, values(ev, Firmware)),
-                                ] {
-                                    ui.horizontal(|ui| {
-                                        ui.allocate_ui_with_layout(
-                                            vec2(84., theme::FIELD_H),
-                                            Flow::left_to_right(Align::Center),
-                                            |ui| {
-                                                ui.set_min_size(vec2(84., theme::FIELD_H));
-                                                ui.label(
-                                                    Text::new(title).size(12.5).color(p.muted),
-                                                );
-                                            },
-                                        );
-                                        edited |= ui
-                                            .add(
-                                                egui::TextEdit::singleline(v)
-                                                    .min_size(vec2(0., theme::FIELD_H))
-                                                    .margin(Margin::symmetric(8, 0))
-                                                    .align(egui::Align2::LEFT_CENTER)
-                                                    .desired_width(ui.available_width())
-                                                    .hint_text(if hint.is_empty() {
-                                                        "—".to_owned()
-                                                    } else {
-                                                        format!("wykryto: {hint}")
-                                                    }),
-                                            )
-                                            .changed();
-                                    });
-                                }
-                                ui.label(Text::new("Notatka").size(12.5).color(p.muted));
-                                edited |= ui
-                                    .add(
-                                        egui::TextEdit::multiline(&mut h.note)
-                                            .desired_rows(2)
-                                            .desired_width(f32::INFINITY),
-                                    )
-                                    .changed();
-                                if self.dirty.host || edited {
-                                    actions.save |= ui.add(primary(&p, "Zapisz opis")).clicked();
-                                }
-                            });
+                    let observation = |ui:&mut Ui,h:&mut Host,key|{
+                        let mut v=h.details.get(&key).cloned().unwrap_or_default();
+                        let changed=field(ui,key_label(key),&mut v,values(ev,key));
+                        if changed {
+                            if v.is_empty(){h.details.remove(&key);}else{h.details.insert(key,v);}
                         }
-                        1 => {
-                            use crate::model::PortState::*;
-                            let mut services = ev
-                                .services
-                                .iter()
-                                .copied()
-                                .filter(|s| matches!(s.state, Open | OpenOrFiltered))
-                                .collect::<Vec<_>>();
-                            services.sort_by_key(|s| (s.name.is_empty(), s.port, &s.proto));
-                            if services.is_empty() {
-                                ui.label(Text::new("Brak otwartych portów").color(p.muted));
+                        changed
+                    };
+                    if tab==0 {
+                        edited |= field(ui,"Nazwa",&mut h.label,detected);
+                        edited |= Self::category_picker(ui,p,h);
+                        edited |= field(ui,"Rola",&mut h.role,String::new());
+                        ui.separator();
+                        edited |= observation(ui,h,Ip);
+                        edited |= observation(ui,h,Mac);
+                        edited |= field(ui,"Lokalizacja",&mut h.location,String::new());
+                        ui.separator();
+                        edited |= field(ui,"Producent",&mut h.vendor,values(ev,Vendor));
+                        edited |= field(ui,"Model",&mut h.model,values(ev,Model));
+                        edited |= field(ui,"Firmware",&mut h.firmware,values(ev,Firmware));
+                    }else{
+                        for key in [Serial,Os,Protocol,Vlan,Segment,Prefix,Gateway,RoutedVia,Egress]{
+                            edited |= observation(ui,h,key);
+                        }
+                        ui.add_space(2.);
+                        edited |= ui.add(egui::TextEdit::multiline(&mut h.note).hint_text("Notatka o urządzeniu…").desired_rows(2).desired_width(f32::INFINITY)).changed();
+                    }
+                });
+                }
+                1 => {
+                    use crate::model::PortState::*;
+                    let mut services = ev
+                        .services
+                        .iter()
+                        .copied()
+                        .filter(|s| matches!(s.state, Open | OpenOrFiltered))
+                        .collect::<Vec<_>>();
+                    services.sort_by_key(|s| (s.name.is_empty(), s.port, &s.proto));
+                    if services.is_empty() {
+                        ui.label(Text::new("Brak otwartych portów").color(p.muted));
+                    }
+                    ui.spacing_mut().item_spacing.y = 4.;
+                    for s in services {
+                        ui.horizontal(|ui| {
+                            theme::pill(ui, &format!("{}/{}", s.proto, s.port), p.text, p.raised);
+                            let (text, color) = if s.name.is_empty() {
+                                ("usługa nieustalona", p.muted)
+                            } else {
+                                (s.name.as_str(), p.text)
+                            };
+                            ui.label(Text::new(text).size(13.).color(color));
+                            if !s.banner.is_empty() && !s.name.is_empty() {
+                                ui.add(
+                                    egui::Label::new(Text::new(&s.banner).size(12.).color(p.muted))
+                                        .truncate(),
+                                )
+                                .on_hover_text(&s.banner);
                             }
-                            ScrollArea::vertical()
-                                .id_salt(("services", id))
-                                .max_height(300.)
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 4.;
-                                    for s in services {
-                                        ui.horizontal(|ui| {
-                                            theme::pill(
-                                                ui,
-                                                &format!("{}/{}", s.proto, s.port),
-                                                p.text,
-                                                p.raised,
-                                            );
-                                            let (text, color) = if s.name.is_empty() {
-                                                ("usługa nieustalona", p.muted)
-                                            } else {
-                                                (s.name.as_str(), p.text)
-                                            };
-                                            ui.label(Text::new(text).size(13.).color(color));
-                                            if !s.banner.is_empty() && !s.name.is_empty() {
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        Text::new(&s.banner)
-                                                            .size(12.)
-                                                            .color(p.muted),
-                                                    )
-                                                    .truncate(),
-                                                )
-                                                .on_hover_text(&s.banner);
-                                            }
-                                        });
-                                    }
-                                    for (title, list) in port_groups(&ev.services)
-                                        .into_iter()
-                                        .filter(|(t, _)| *t == "Filtrowane" || *t == "Zamknięte")
-                                    {
-                                        ui.add_space(4.);
-                                        ui.label(
-                                            Text::new(format!("{title} ({})", list.len()))
-                                                .size(12.)
-                                                .color(p.muted),
-                                        );
-                                        ui.horizontal_wrapped(|ui| {
-                                            ui.spacing_mut().item_spacing = vec2(4., 4.);
-                                            for s in list {
-                                                theme::pill(
-                                                    ui,
-                                                    &format!("{}/{}", s.proto, s.port),
-                                                    p.muted,
-                                                    p.raised,
-                                                );
-                                            }
-                                        });
-                                    }
-                                });
-                        }
-                        _ => {
-                            if mine.is_empty() {
-                                ui.label(
-                                    Text::new(
-                                        "Brak połączeń. Dodaj je na mapie (prawy przycisk na bloku hosta).",
-                                    )
-                                    .size(12.5)
-                                    .color(p.muted),
+                        });
+                    }
+                    for (title, list) in port_groups(&ev.services)
+                        .into_iter()
+                        .filter(|(t, _)| *t == "Filtrowane" || *t == "Zamknięte")
+                    {
+                        ui.add_space(4.);
+                        ui.label(
+                            Text::new(format!("{title} ({})", list.len()))
+                                .size(12.)
+                                .color(p.muted),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(4., 4.);
+                            for s in list {
+                                theme::pill(
+                                    ui,
+                                    &format!("{}/{}", s.proto, s.port),
+                                    p.muted,
+                                    p.raised,
                                 );
                             }
-                            ScrollArea::vertical()
-                                .id_salt(("links", id))
-                                .max_height(300.)
-                                .show(ui, |ui| {
-                                    for w in &mine {
-                                        let (other, here, there) = w.ends(id);
-                                        ui.horizontal(|ui| {
-                                            theme::pill(
-                                                ui,
-                                                w.medium.short(),
-                                                p.card,
-                                                if w.medium == super::map::Medium::Fo {
-                                                    p.warn
-                                                } else {
-                                                    p.accent2
-                                                },
-                                            );
-                                            ui.add(
-                                                egui::Label::new(
-                                                    Text::new(format!("↔ {}", names(other)))
-                                                        .font(bold(13.))
-                                                        .color(p.text),
-                                                )
-                                                .truncate(),
-                                            );
-                                        });
-                                        ui.add(
-                                            egui::Label::new(
-                                                Text::new(format!(
-                                                    "port tutaj {}  ·  po drugiej stronie {}  ·  {}  ·  {}",
-                                                    super::map::port(here),
-                                                    super::map::port(there),
-                                                    w.origin(),
-                                                    w.certainty()
-                                                ))
-                                                .size(12.)
-                                                .color(p.muted),
-                                            )
-                                            .wrap(),
-                                        );
-                                        ui.add_space(4.);
-                                    }
-                                });
-                        }
-                    }
                         });
-                };
-                if avail < 620. {
-                    for i in 0..3 {
-                        ui.push_id(i, |ui| section(ui, i));
-                        ui.add_space(8.);
                     }
-                } else if avail < 940. {
-                    // Węższe okno: opis po lewej, porty i połączenia jedne pod drugimi po prawej.
-                    ui.columns(2, |cols| {
-                        section(&mut cols[0], 0);
-                        let right = &mut cols[1];
-                        right.push_id(1, |ui| section(ui, 1));
-                        right.add_space(8.);
-                        right.push_id(2, |ui| section(ui, 2));
-                    });
-                } else {
-                    ui.columns(3, |cols| {
-                        for (i, col) in cols.iter_mut().enumerate() {
-                            section(col, i);
-                        }
-                    });
                 }
-                ui.add_space(4.);
-                ui.collapsing("Historia", |ui| {
+                2 => {
+                    if mine.is_empty() {
+                        ui.label(
+                            Text::new("Brak połączeń. Możesz je dodać na mapie hostów.")
+                                .size(13.)
+                                .color(p.muted),
+                        );
+                    }
+                    for w in &mine {
+                        let (other, here, there) = w.ends(id);
+                        ui.horizontal_wrapped(|ui| {
+                            theme::pill(ui, w.medium.short(), p.text, p.raised);
+                            ui.label(
+                                Text::new(format!(
+                                    "{}  →  {}",
+                                    super::map::port(here),
+                                    names(other)
+                                ))
+                                .font(bold(13.)),
+                            );
+                            ui.label(
+                                Text::new(format!(
+                                    "·  port {}   ·   {}   ·   {}",
+                                    super::map::port(there),
+                                    w.origin(),
+                                    w.certainty()
+                                ))
+                                .size(12.)
+                                .color(p.muted),
+                            );
+                        });
+                    }
+                }
+                _ => {
                     if let Some(prev) = self.previous {
                         ui.label(
                             Text::new(format!(
@@ -1788,38 +1786,57 @@ impl App {
                             });
                         });
                     }
-                });
-                ui.collapsing("Skąd to wiemy", |ui| {
-                    for key in [Vendor, Model, Firmware] {
-                        if h.manual(key).is_some() {
-                            ui.label(format!("{} · wpisano ręcznie", key_label(key)));
+                    ui.separator();
+                    ui.collapsing("Skąd to wiemy", |ui| {
+                        for key in [
+                            Ip, Mac, Vendor, Model, Firmware, Serial, Os, Vlan, Segment, RoutedVia,
+                            Prefix, Gateway, Protocol, Egress,
+                        ] {
+                            if h.manual(key).is_some() {
+                                ui.label(format!("{} · wpisano ręcznie", key_label(key)));
+                            }
                         }
-                    }
-                    for (key, sources, at) in provenance(&r.scan, id) {
-                        ui.label(format!(
-                            "{} · {} · {}",
-                            key_label(key),
-                            sources.join(", "),
-                            local(at)
-                        ));
-                    }
-                    for (net, how) in located(ev, r, &self.cards) {
-                        ui.label(format!("{net} · {how}"));
-                    }
-                    for link in self
-                        .map
-                        .links
-                        .iter()
-                        .filter(|l| l.a_host == id || l.b_host == id)
-                    {
-                        ui.label(format!(
-                            "{} · {}",
-                            relation(link),
-                            confidence(link.confidence)
-                        ));
-                    }
-                });
-            });
+                        for (key, sources, at) in provenance(&r.scan, id) {
+                            ui.label(format!(
+                                "{} · {} · {}",
+                                key_label(key),
+                                sources.join(", "),
+                                local(at)
+                            ));
+                        }
+                        for (net, how) in located(ev, r, &self.cards) {
+                            ui.label(format!("{net} · {how}"));
+                        }
+                        for link in self
+                            .map
+                            .links
+                            .iter()
+                            .filter(|l| l.a_host == id || l.b_host == id)
+                        {
+                            ui.label(format!(
+                                "{} · {}",
+                                relation(link),
+                                confidence(link.confidence)
+                            ));
+                        }
+                    });
+                }
+            }
+            if let Some(r) = ui
+                .memory(|m| m.focused())
+                .and_then(|id| ui.ctx().read_response(id))
+                && r.gained_focus()
+                && ui.min_rect().contains(r.rect.center())
+            {
+                r.scroll_to_me(None);
+            }
+        };
+        egui::ScrollArea::vertical()
+            .id_salt(("host-details", id, tab))
+            .max_height(ui.available_height())
+            .min_scrolled_height(0.)
+            .auto_shrink([false, false])
+            .show(ui, content);
         edited
     }
 }
@@ -1847,6 +1864,76 @@ fn key_label(key: ObservationKey) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn outside_click_closes_filters_without_resetting_them() {
+        let ctx = egui::Context::default();
+        let mut a = App::default();
+        a.set_mode(&ctx, Mode::Dark);
+        a.filters.active.ports = "80".into();
+        let frame = |a: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(1100., 900.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| a.filters(ui),
+            );
+            out.textures_delta.clear();
+            out.shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some((
+                        t.galley.text().to_owned(),
+                        t.visual_bounding_rect().center(),
+                    )),
+                    _ => None,
+                })
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let click = |a: &mut App, pos| {
+            frame(a, vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                frame(
+                    a,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        pressed,
+                        button: egui::PointerButton::Primary,
+                        modifiers: Default::default(),
+                    }],
+                );
+            }
+        };
+        let labels = frame(&mut a, vec![]);
+        click(
+            &mut a,
+            *labels
+                .iter()
+                .find(|(k, _)| k.starts_with("Filtry ("))
+                .unwrap()
+                .1,
+        );
+        assert!(a.filters.panel);
+        let labels = frame(&mut a, vec![]);
+        click(&mut a, labels["Otwarte porty"]);
+        assert!(a.filters.panel);
+        click(&mut a, labels["Dowolne"]);
+        let options = frame(&mut a, vec![]);
+        let item = options
+            .iter()
+            .find(|(k, _)| !labels.contains_key(*k) && !k.is_empty())
+            .unwrap();
+        click(&mut a, *item.1);
+        assert!(a.filters.panel);
+        click(&mut a, egui::pos2(100., 870.));
+        assert!(!a.filters.panel);
+        assert_eq!(a.filters.active.ports, "80");
+    }
+
     #[test]
     fn filter_conditions_and_intersection() -> Result<()> {
         let mut a = App::default();
@@ -2110,7 +2197,7 @@ mod tests {
                 row.fields[k] = ["alpha", "Beta"][i].into();
             }
         }
-        for order in 0..7 {
+        for order in 0..5 {
             a.table_state.order = order;
             for descending in [true, false] {
                 a.table_state.descending = descending;
@@ -2128,11 +2215,11 @@ mod tests {
             assert!((w.iter().sum::<f32>() - avail).abs() < 0.5, "{avail}");
             assert!(w.iter().all(|w| *w >= MIN_COLUMN - 0.01));
         }
-        assert_eq!(fit_columns(a.table_state.widths, 300.), [MIN_COLUMN; 7]);
-        // „Zmiana” stoi tuż przed „Widziany”, nie na początku.
-        let names = COLUMNS.map(|c| c.0);
-        assert_eq!(names[0], "IP");
-        assert_eq!(&names[5..], ["Zmiana", "Widziany"]);
+        assert_eq!(fit_columns(a.table_state.widths, 300.), [MIN_COLUMN; 5]);
+        assert_eq!(
+            COLUMNS.map(|c| c.0),
+            ["IP", "MAC", "Nazwa", "Producent", "Model"]
+        );
         Ok(())
     }
 

@@ -87,7 +87,25 @@ impl PortState {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Kind {
+    Switch,
+    Router,
+    Lte,
+    Computer,
+    Edge,
+    Server,
+    Firewall,
+    Wifi,
+    Camera,
+    Controller,
+    Printer,
+    Network,
+    #[default]
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ObservationKey {
     Ip,
@@ -173,16 +191,32 @@ pub struct Host {
     pub model: String,
     #[serde(default)]
     pub firmware: String,
+    #[serde(default)]
+    pub category: Kind,
+    #[serde(default)]
+    pub details: std::collections::BTreeMap<ObservationKey, String>,
 }
 
 impl Host {
+    pub fn copy_description(&mut self, h: &Self) {
+        self.label.clone_from(&h.label);
+        self.role.clone_from(&h.role);
+        self.location.clone_from(&h.location);
+        self.note.clone_from(&h.note);
+        self.vendor.clone_from(&h.vendor);
+        self.model.clone_from(&h.model);
+        self.firmware.clone_from(&h.firmware);
+        self.category = h.category;
+        self.details.clone_from(&h.details);
+    }
+
     /// Ręczna wartość producenta, modelu lub firmware, jeśli ją wpisano.
     pub fn manual(&self, key: ObservationKey) -> Option<&str> {
         let v = match key {
             ObservationKey::Vendor => &self.vendor,
             ObservationKey::Model => &self.model,
             ObservationKey::Firmware => &self.firmware,
-            _ => return None,
+            _ => self.details.get(&key)?,
         };
         (!v.trim().is_empty()).then_some(v.trim())
     }
@@ -201,6 +235,8 @@ impl Host {
             vendor: String::new(),
             model: String::new(),
             firmware: String::new(),
+            category: Kind::Other,
+            details: Default::default(),
         }
     }
 }

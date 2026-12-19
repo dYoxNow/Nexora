@@ -7,8 +7,9 @@ use std::path::Path;
 impl Store {
     pub fn edit_host(&mut self, host: &Host) -> Result<()> {
         self.ensure_writable()?;
+        let tx = self.db.transaction()?;
         ensure!(
-            self.db.execute(
+            tx.execute(
                 "UPDATE host SET label=?1,role=?2,location=?3,note=?4 WHERE id=?5",
                 params![
                     host.label,
@@ -20,7 +21,9 @@ impl Store {
             )? == 1,
             "Host nie istnieje."
         );
-        super::save_manual(&self.db, std::slice::from_ref(host))
+        super::save_manual(&tx, std::slice::from_ref(host))?;
+        tx.commit()?;
+        self.persist()
     }
 
     pub fn set_site(&mut self, site: &str) -> Result<()> {
@@ -41,10 +44,11 @@ impl Store {
             "INSERT INTO meta(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             params![key, value],
         )?;
-        Ok(())
+        self.persist()
     }
 
     pub fn copy_to(&self, path: &Path) -> Result<Self> {
+        ensure!(!self.encrypted(), "Kopia wymaga hasła.");
         crate::system::check_local_input(path.parent().context("Brak folderu.")?)?;
         std::fs::File::create_new(path).context("Wybierz nową nazwę pliku.")?;
         self.db.backup(

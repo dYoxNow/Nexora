@@ -474,11 +474,13 @@ fn services_are_recognised_by_their_answers_within_the_limits() {
         }
     }
     let review = crate::classify::Review::new(scan, &[]);
-    let cam = review
-        .hosts
-        .iter()
-        .find(|h| h.label.is_empty() && h.class == crate::model::HostClass::Cctv);
-    assert!(cam.is_some());
+    assert!(!review.hosts.is_empty());
+    assert!(
+        review
+            .hosts
+            .iter()
+            .all(|h| h.class == crate::model::HostClass::Unknown)
+    );
 }
 
 #[test]

@@ -107,6 +107,21 @@ foreach($key in (Get-OrderedStrings @($data.Packages.Keys))){
     }
 }
 
+$mdiUrl='https://registry.npmjs.org/@mdi/svg/-/svg-7.4.47.tgz'
+$mdiCredits=@"
+Material Design Icons 7.4.47 by Pictogrammers
+Converted from SVG to 48 x 48 alpha masks for Nexora Scan by scripts/build-devices.ps1.
+Austin Andrews: server, server-network, switch, wall
+Google: printer
+Jeff Anders: integrated-circuit-chip
+Michael Richins: dots-horizontal-circle-outline, router-network-wireless
+Roberto Graham: cctv
+SarinManS: desktop-tower-monitor
+sergiocarlotto: router
+Simran: access-point, lan
+"@
+$mdiText=Add-Text 'Material Design Icons' ($mdiCredits+$lf+$lf+(Read-Plain 'assets/mdi-license.txt')+$lf+(Read-Plain 'LICENSE')) $mdiUrl
+Add-Entry 'Material Design Icons' '7.4.47' 'resource' 'Apache-2.0' $mdiUrl (Get-Sha256File 'assets/devices.alpha') 'devices.alpha' @($mdiText) '13 device icons rasterized from @mdi/svg'
 $fontBase='https://raw.githubusercontent.com/google/fonts/15e8fc68b03a0214ace8b52ca0153e1b597345ec/ofl/lato'
 if((Get-Sha256File 'assets/ofl.txt') -ne '74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e'){throw 'Verify Lato license'}
 $fontText=Add-Text 'ofl.txt' (Read-Plain 'assets/ofl.txt') "$fontBase/OFL.txt"

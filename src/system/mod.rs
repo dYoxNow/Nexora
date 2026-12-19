@@ -1,9 +1,20 @@
 use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, ptr};
 use windows_sys::Win32::Storage::FileSystem::*;
 mod net;
+pub(crate) mod project_crypto;
 mod scan_net;
 pub use net::{cards, neighbors};
 pub use scan_net::WindowsNet;
+
+/// Move within one volume without replacing any destination, even in a race.
+pub(crate) fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (a, b) = (wide(from), wide(to));
+    // SAFETY: both UTF-16 buffers are NUL-terminated and live through the call.
+    if unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), 0) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
 
 pub fn open_shared_read(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;

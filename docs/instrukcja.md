@@ -1,73 +1,100 @@
-# Nexora Scan 2.2.2 · instrukcja
+# Nexora Scan 3.0.0 · instrukcja
 
 ## 1. Projekt
 
 Rozpakuj paczkę na lokalnym dysku i uruchom **nexora-scan.exe**. Program działa z uprawnieniami zwykłego użytkownika.
 
-- Nazwę obiektu wpisujesz bezpośrednio w górnym pasku, w dowolnym widoku. Po pierwszym zapisie zmiana nazwy trafia do pliku projektu.
-- Menu **Projekt** zawiera **Nowy projekt**, **Otwórz** i **Zapisz kopię**. Projekt tylko do odczytu pozwala przeglądać historię. Aby dopisać nowy przegląd, wybierz **Zapisz kopię**.
-- Wyniki skanu bez otwartego projektu zapiszesz przyciskiem **Zapisz projekt** (Ctrl+S).
-- Okna zapisu i otwierania startują w folderze **Dokumenty\nexora-scan** (folder Dokumenty w języku systemu, także przekierowany do OneDrive). Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.zip`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_Projekt_Filtr_RRRR-MM-DD_GGMM”), z czasem przeglądu. Istniejący plik projektu nigdy nie jest nadpisywany.
-- **Autozapis** jest dostępny po pierwszym zapisaniu projektu na dysk, wcześniej przełącznik jest wyszarzony. Gdy jest włączony, zmiany nazwy obiektu, opisów hostów, mapy, ustawień skanu i dziennik terminala zapisują się 1,5 s po ostatniej edycji oraz przy zamykaniu okna. Bez autozapisu zapisuje je **Zapisz** (Ctrl+S). Wyniki skanów zapisują się zawsze od razu.
+Program otwiera się w zmaksymalizowanym oknie z ciemnym motywem. Pasek tytułu zawiera przyciski panelu projektów, **Wstecz** i **Dalej** oraz menu **Plik**, **Edytuj**, **Widok** i **Pomoc**. W menu **Widok** możesz też przechodzić między sekcjami. U góry panelu znajdziesz ustawienia i zakładki **Skan**, **Sieć** i **Przeglądy**. Nad zakładkami znajduje się **Szukaj w aplikacji** (Ctrl+F). Wyszukasz widoki i ustawienia, foldery i projekty według nazw oraz hosty i przeglądy otwartego projektu. Wybierz wynik strzałkami i zatwierdź Enterem. Esc zamyka wyszukiwarkę. Przyciski **Nowy projekt** i **Otwórz** są na dole panelu. Dwukrotne kliknięcie pustego miejsca na pasku tytułu przełącza rozmiar okna. Przeciągnij ten pasek, aby przesunąć okno.
+
+W sekcji **Ostatnie** kliknij pinezkę przy projekcie, aby dodać go do **Przypiętych**. Kliknij pinezkę ponownie, aby go odpiąć. Sekcje **Przypięte**, **Ostatnie** i **Foldery** mają stałe nagłówki i oddzielnie przewijaną zawartość. Możesz przypiąć dowolną liczbę projektów. Jednocześnie widać do 10 przypiętych projektów. **Ostatnie** przechowują 10 ostatnio otwieranych projektów. Ikona koła zębatego obok nazwy Nexora Scan otwiera ustawienia.
+
+Wybierz **Edytuj → Ustawienia → Wybierz folder**. Panel **Projekty** pokazuje wybrany katalog i jego zawartość. Wybierz folder, użyj **+** obok nagłówka **Foldery**, wpisz nazwę i zatwierdź Enterem. **Plik → Nowy projekt** proponuje zapis w zaznaczonym folderze. Okrągła strzałka obok **Foldery** odświeża katalog i rozwinięte podfoldery. Zielony znacznik potwierdza odczyt. Czerwony krzyżyk oznacza błąd, którego opis znajdziesz na pasku stanu. Otwarcie projektu rozwija jego listę hostów. Wybierz hosta, aby pokazać szczegóły na stronie **Sieć**.
+
+W sekcji **Foldery** kliknij **…** po prawej stronie projektu lub podfolderu. Wybierz **Zmień nazwę** (F2), aby zmienić nazwę pliku lub folderu. Rozszerzenie .nexora jest dodawane automatycznie. Nazwa obiektu w danych projektu pozostaje bez zmian. Projekt możesz też przypiąć lub odpiąć. Aby usunąć element, wybierz **Usuń** (Del). Sprawdź nazwę i ścieżkę w oknie potwierdzenia. **Usuń** trwale usuwa element. W przypadku folderu usunięte zostaną również wszystkie pliki i podfoldery, także te niewidoczne w drzewie. **Anuluj** lub Esc zamyka okno bez usuwania. Głównego katalogu zapisów nie można usunąć z aplikacji.
+
+Przeciągnij folder lub plik projektu na folder docelowy. Przenosi to rzeczywiste pliki, w tym całą zawartość folderu. Aplikacja zachowuje przypięcia i historię oraz nie nadpisuje elementów o tej samej nazwie. Aby przenieść element klawiaturą, naciśnij **F6**, przejdź do elementu klawiszem Tab i naciśnij **Ctrl+M**. Przejdź do folderu docelowego i ponownie naciśnij **Ctrl+M**. Esc anuluje wybór.
+
+- Nazwę obiektu wpisujesz bezpośrednio w górnym pasku, w każdej sekcji. Po pierwszym zapisie zmiana nazwy trafia do pliku projektu.
+- Menu **Plik** zawiera **Nowy projekt**, **Otwórz** i **Zapisz kopię**. Projekt tylko do odczytu pozwala przeglądać historię. Aby dopisać nowy przegląd, wybierz **Zapisz kopię**.
+- Przed skanowaniem utwórz lub otwórz projekt z prawem zapisu. Po pierwszym przeglądzie przycisk zmieni nazwę na **Skanuj ponownie**.
+- Domyślny folder projektów to **Dokumenty\nexora-scan**. Rozszerzenie pliku (`.nexora`, `.pdf`, `.csv`, `.zip`, `.json`) program dopisuje sam. Eksporty są dostępne dopiero po zapisaniu projektu na dysku. Ich nazwy mają postać „Review_Projekt_RRRR-MM-DD_GGMM” (także „Changes_…” i „Hosts_Projekt_Filtr_RRRR-MM-DD_GGMM”), z czasem przeglądu. Utworzenie nowego projektu wymaga wolnej nazwy pliku.
+- **Autozapis** jest dostępny po pierwszym zapisaniu projektu na dysk, wcześniej przełącznik jest wyszarzony. Gdy jest włączony, zmiany nazwy obiektu, opisów hostów i ustawień skanu zapisują się 1,5 s po ostatniej edycji oraz przy zamykaniu okna. Bez autozapisu zapisuje je **Zapisz** (Ctrl+S). Wyniki skanów zapisują się zawsze od razu.
 - Plik z Nexory 1.x otwórz przez **Otwórz** i wybierz **Importuj do nowego projektu**. Oryginał pozostaje bez zmian.
 
-Projekt nie jest szyfrowany przez program. Trzymaj go na dysku chronionym przez BitLocker i w folderze z ograniczonym dostępem. To samo dotyczy raportów.
+### Hasło i kopie projektów
+
+Przy tworzeniu projektu lub pierwszym zapisie wyników wpisz dwukrotnie hasło o długości co najmniej 8 znaków. Wymagana jest przynajmniej jedna litera, jedna cyfra i jeden znak specjalny. Wybierz unikalną, długą frazę i zachowaj ją w menedżerze haseł. **Nie ma funkcji resetowania hasła.** Zamknięta kłódka oznacza, że projekt wymaga hasła. Otwarta kłódka oznacza, że możesz wracać do projektu bez wpisywania hasła do końca sesji. Program przechowuje klucze w pamięci. Zakończ aplikację, aby ponownie zablokować wszystkie projekty. Starsze projekty bez szyfrowania nie mają kłódki. Ten sam plik i hasło działają na innym komputerze z wersją Nexora Scan obsługującą szyfrowanie.
+
+Aby zmienić hasło w tym samym pliku, wybierz **Foldery → … → Zmień hasło**. Wpisz dotychczasowe hasło, a następnie dwukrotnie nowe. Aby zachować osobny plik, wybierz **Plik → Zapisz kopię** i ustaw hasło dla kopii. Oryginał zachowuje dotychczasowe hasło. Starsze projekty SQLite otwierają się tylko do odczytu. Zapisz zaszyfrowaną kopię i sprawdź, czy można ją ponownie otworzyć. Oryginalny plik pozostaje nieszyfrowany.
+
+Program szyfruje zawartość projektu za pomocą AES-256-GCM. Klucz wyprowadza z hasła przez PBKDF2-HMAC-SHA256 z losową solą i 600 000 iteracji. Nazwy plików, ścieżki, ustawienia aplikacji, ostatnio używane zakresy, dane wykonawcy i eksportowane raporty nie są chronione hasłem projektu. Używaj dysku z szyfrowaniem i folderu z ograniczonym dostępem. Nie zapisuj poufnych informacji w nazwach plików.
+
+### Nazwy i przewijanie
+
+Nazwy folderów i projektów mogą zawierać litery, w tym polskie, cyfry, spacje i znaki `- _ . ( ) [ ]`. Kropka i spacja nie mogą być na początku ani końcu. Nazwy urządzeń Windows, np. CON czy LPT1, są zastrzeżone. Limit wynosi 80 jednostek UTF-16 dla nazwy bez rozszerzenia i 240 dla pełnej ścieżki. Przy rozpakowywaniu archiwum wybierz krótki katalog docelowy. Długość całej ścieżki zależy też od jego nazwy.
+
+Listy przypiętych i ostatnich projektów oraz drzewo folderów mają niezależne pionowe paski przewijania. Gdy drzewo jest za szerokie, na dole pojawia się również pasek poziomy.
 
 ## 2. Skan
 
-1. Wybierz kartę sieciową podłączoną do badanej sieci. **Odśwież karty** odczytuje je ponownie, na przykład po podłączeniu kabla.
-2. Sprawdź zakres. Domyślnie jest to podsieć karty. Przełącznik pod polem wybiera tryb: **Według maski** (adresy, zakresy lub podsieci, np. 10.20.0.0/24) albo **Według adresów od–do** (dwa pola, np. od 10.1.2.1 do 10.3.10.254; adres „od” nie może być wyższy niż „do”). Przy zakresie ponad 1024 adresów program pokazuje ostrzeżenie z szacowanym czasem, bez potrzeby potwierdzania. Twarde limity pozostają: najwyżej 65 536 adresów, a w sieci bez DHCP zakres mniejszy niż /16.
+W widokach **Skan**, **Sieć** i **Przeglądy** treść jest wyśrodkowana. Podczas zmniejszania okna najpierw zwężają się marginesy. W widoku **Skan** po otwarciu opcji lewą połowę obszaru roboczego zajmują interfejsy i zakres adresów, a prawą ustawienia skanu. Kliknij ikonę panelu obok przycisku minimalizacji lub naciśnij **Ctrl+Shift+B**, aby wyświetlić profil, dodatkowe opcje i zapytania OT. Na wąskim ekranie panel opcji tymczasowo zajmuje miejsce panelu projektów. Zamknięcie opcji przywraca poprzedni układ.
+
+Jeśli wcześniej wybrano wycofany tryb pasywny, skanowanie pozostanie zablokowane do ręcznego wyboru profilu. Zapisane wcześniej przeglądy pozostają dostępne.
+
+1. W tabeli **Połączenie** kliknij wiersz karty sieciowej lub przejdź do niego klawiszem Tab i naciśnij Enter. Zaznaczenie wskazuje kółko po lewej. Tabela ma stałą wysokość sześciu wierszy. Kreski oznaczają wolne miejsca. Dalsze interfejsy są dostępne przez pasek przewijania po prawej. Przeciągnij granicę kolumny lub przejdź do niej klawiszem Tab i użyj Shift + ← albo →. Program pamięta proporcje. Dwuklik lub Enter na granicy przywraca domyślne szerokości. Pod tabelą znajdziesz MAC, bramę i DNS wybranej karty. **Odśwież karty** odczytuje je ponownie, na przykład po podłączeniu kabla.
+2. Sprawdź zakres. Domyślnie jest to podsieć karty. Przełącznik nad polem wybiera tryb: **Według maski** (adresy, zakresy lub podsieci, np. 10.20.0.0/24) albo **Według adresów od–do** (dwa pola, np. od 10.1.2.1 do 10.3.10.254; adres „od” nie może być wyższy niż „do”). Przy zakresie ponad 1024 adresów program pokazuje ostrzeżenie z szacowanym czasem, bez potrzeby potwierdzania. Twarde limity pozostają: najwyżej 65 536 adresów, a w sieci bez DHCP zakres mniejszy niż /16.
 3. Wybierz profil:
    - **OT**: 20 pakietów/s, 4 hosty naraz, 1 połączenie na host, porty typowe dla automatyki i CCTV.
    - **IT**: 200 pakietów/s, 32 hosty naraz, 4 połączenia na host, dodatkowe porty usług biurowych.
    - **Własny** pozwala ustawić 1–100 pakietów/s, 1–32 hosty naraz i 1–4 połączenia na host. Wpisz od 1 do 4096 portów TCP, np. `22, 80, 443, 8000-8010`. Przyciski **Wczytaj OT** i **Wczytaj IT** kopiują ustawienia i porty. Przy wczytywaniu IT tempo zostaje ograniczone do 100 pakietów/s. Powyżej 20 pakietów/s korzystaj z profilu tylko w sieciach bez sterowników.
 4. Opcje:
    - **Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP** pomaga przy hostach, które nie odpowiadają na ping.
-   - **Odczyt SNMP** wysyła zapytania GET z podaną community (domyślnie `public`). Community nie trafia do projektu. Przełączniki z odczytem SNMP dostarczają połączeń do mapy oraz adresów MAC z tablic ARP i LLDP.
-   - **Zapytania do sterowników OT** są widoczne od razu, ale każde jest domyślnie wyłączone. Każde jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch. Włączaj je po uzgodnieniu z właścicielem instalacji. Puste pole przy usłudze oznacza wyłącznie domyślny port. Pola przyjmują liczby oddzielone przecinkami. Porty wpisane przy włączonej usłudze TCP są dopisywane do skanu portów (terminal pokazuje np. „32 portów TCP + 2 z zapytań OT”), a zapytanie idzie tylko na te z nich, które okazały się otwarte. Usługi UDP (DNP3, BACnet, FINS, KNX, CoAP) są odpytywane na każdym porcie z pola, wyłącznie na hostach, które odpowiedziały podczas wykrywania. Program zapamiętuje listy portów, ale wyłącza przełączniki OT po otwarciu projektu.
-   - **Test wyjścia do Internetu** pozostaje włączony po skanie i ponownym uruchomieniu, jeśli go włączysz. Przed zmianą sieci sprawdź to ustawienie. Test sprawdza bramę, DNS karty, DNS i TCP 443 do 1.1.1.1 oraz 9.9.9.9, a także ścieżkę ICMP do 8 skoków. Karta rozwiązuje nazwy one.one.one.one i dns.quad9.net, po czym program sprawdza TCP 443 pod uzyskanymi publicznymi adresami IPv4. Wynik zawiera publiczny adres IP wyjścia: z bramą program pyta OpenDNS (`myip.opendns.com`), a resolver karty o `whoami.akamai.net`. Bez bramy program ogranicza się do DNS karty. Szczegóły i czasy odpowiedzi znajdziesz w terminalu, w przeglądach i w raporcie. Systemy IDS mogą zgłosić ten ruch.
-5. Naciśnij **Skanuj** w górnym pasku (F5). Pasek obok przycisku pokazuje postęp całego skanu, a terminal po lewej stronie widoku Skan wypisuje na żywo każdą komendę Nexory i jej wynik (wykryte hosty, porty, usługi, ostrzeżenia). **Kopiuj** zapisuje dziennik do schowka. **Verbose** pokazuje także porty filtrowane i zamknięte usługi (domyślnie są ukryte, ale liczone w podsumowaniach). Wynik każdego zapytania OT jest zawsze widoczny, także „brak odpowiedzi”. Dziennik zapisuje się w projekcie i wraca po jego otwarciu. **Esc** zatrzymuje skan w ciągu sekundy i zachowuje wyniki częściowe. Odłączenie kabla przerywa skan.
+   - **Odczyt SNMP** wysyła zapytania GET z podaną community (domyślnie `public`). Community nie trafia do projektu. Przełączniki z odczytem SNMP dostarczają danych do mapy L2.
+   - **Zapytania do sterowników OT** są widoczne od razu, ale każde jest domyślnie wyłączone. Każde jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch. Włączaj je po uzgodnieniu z właścicielem instalacji. Puste pole przy usłudze oznacza wyłącznie domyślny port. Pola przyjmują liczby oddzielone przecinkami. Ograniczają zapytania do portów już objętych skanem. Dla UDP dostępne są tylko porty domyślne. Program zapamiętuje listy portów, ale wyłącza przełączniki OT po otwarciu projektu.
+   - **Test wyjścia do Internetu** pozostaje włączony po skanie i ponownym uruchomieniu, jeśli go włączysz. Przed zmianą sieci sprawdź to ustawienie. Test sprawdza bramę, DNS karty, DNS i TCP 443 do 1.1.1.1 oraz 9.9.9.9, a także ścieżkę ICMP do 8 skoków. Karta rozwiązuje nazwy one.one.one.one i dns.quad9.net, po czym program sprawdza TCP 443 pod uzyskanymi publicznymi adresami IPv4. Bez bramy program ogranicza się do DNS karty. Szczegóły i czasy odpowiedzi znajdziesz w dzienniku, w przeglądach i w raporcie. Systemy IDS mogą zgłosić ten ruch.
+5. Przycisk **Skanuj** (F5) znajduje się na stałym pasku w prawym dolnym rogu widoku **Skan**. Dolny pasek pokazuje postęp. **Edytuj → Kopiuj dziennik** kopiuje dziennik bieżącego projektu do schowka. Włącz **Pełny dziennik**, aby uwzględnić także filtrowane porty i zamknięte usługi. Projekt przechowuje do 6000 ostatnich wpisów. **Esc** zatrzymuje skan w ciągu sekundy i zachowuje wyniki częściowe. Odłączenie kabla przerywa skan.
 
 ### Skan przez VPN
 
-Gdy łączysz się z siecią zdalnie, wybierz kartę VPN. Program rozpoznaje tunel po zachowaniu karty: łącze punkt-punkt (L2TP, PPTP, SSTP, IKEv2), adres /32, kartę bez ARP (WireGuard, OpenVPN) albo kartę klienta VPN bez bramy (np. GlobalProtect, AnyConnect, FortiClient). Domyślny zakres to sieć zdalna z tablicy tras tunelu. Hosty są wykrywane pingiem (do 3 prób na adres), a porty, usługi i SNMP działają tak samo jak w sieci lokalnej. Przez tunel adresy MAC są znane tylko z tablic przełączników odczytanych przez SNMP. Nie widać też urządzeń ogłaszających się przez WS-Discovery, SSDP i mDNS. Jeśli brama VPN blokuje ping, włącz **Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP**.
+Gdy łączysz się z siecią zdalnie, wybierz kartę VPN. Program rozpoznaje tunel po zachowaniu karty: łącze punkt-punkt (L2TP, PPTP, SSTP, IKEv2), adres /32, kartę bez ARP (WireGuard, OpenVPN) albo kartę klienta VPN bez bramy (np. GlobalProtect, AnyConnect, FortiClient). Domyślny zakres to sieć zdalna z tablicy tras tunelu. Hosty są wykrywane pingiem, a porty, usługi i SNMP działają tak samo jak w sieci lokalnej. Przez tunel nie widać adresów MAC ani urządzeń ogłaszających się przez WS-Discovery, SSDP i mDNS. Jeśli brama VPN blokuje ping, włącz **Sprawdzaj porty także na adresach bez odpowiedzi ARP/ICMP**.
 
-Po zakończeniu skanu program dopasowuje hosty do poprzednich przeglądów po MAC, a gdy MAC jest administrowany lokalnie, po parze IP i MAC. W trakcie skanu terminal pokazuje bieżącą akcję i pasek postępu, a dolny pasek fazę i procent.
+Po zakończeniu skanu program dopasowuje hosty do poprzednich przeglądów po MAC, a gdy MAC jest administrowany lokalnie, po parze IP i MAC.
 
 ## 3. Sieć
 
-Widok **Sieć** pokazuje listę hostów z wyszukiwarką (Ctrl+F).
+Sekcja **Sieć** pokazuje listę hostów z lokalną wyszukiwarką i kolumnami **IP**, **MAC**, **Nazwa**, **Producent** i **Model**. W menu **Edytuj** możesz skopiować IP lub MAC wybranego hosta i wyczyścić filtry.
 
-Kliknij nagłówek, aby posortować kolumnę. Kolejne kliknięcie odwraca kierunek. Kolumny wypełniają szerokość tabeli i mają minimalną szerokość. Przeciągnij krawędź nagłówka, aby poszerzyć kolumnę kosztem sąsiedniej. Dwuklik przywraca domyślne szerokości.
+Kliknij nagłówek, aby posortować kolumnę. Kolejne kliknięcie odwraca kierunek. Przeciągnij prawą krawędź nagłówka, aby zmienić szerokość. Dwuklik przywraca domyślną szerokość.
 
-Kliknij wiersz, aby rozwinąć kartę hosta. Możesz otworzyć kilka kart naraz. Nagłówek karty pokazuje nazwę, IP i MAC oraz akcje: **Pełny skan TCP** (podpowiedź podaje szacowany czas), **Sprawdź usługi OT** i **Pokaż na mapie**. W **Opisie** uzupełnisz nazwę, rolę, lokalizację, producenta, model, firmware i notatkę. Dane ręczne mają pierwszeństwo przed wykrytymi. **Porty i usługi** pokazują otwarte porty z rozpoznaną usługą i banerem, a pod nimi porty filtrowane i zamknięte. **Połączenia** wymieniają urządzenia po drugiej stronie, porty po obu stronach, typ (ETH lub FO), źródło i pewność. Gdy host ma otwarte porty TCP bez rozpoznanej usługi, przycisk **Sprawdź usługi OT** otwiera okno wyboru: porty są domyślnie zaznaczone, a protokoły OT wyłączone. Nexora Scan najpierw sprawdza, czy port jest nadal otwarty, a potem wysyła po jednym zapytaniu tylko do odczytu każdego wybranego protokołu, zawsze z limitami profilu OT (20 pakietów/s, 1 połączenie). Przebieg widać w terminalu. Rozpoznane usługi zapisują się w bieżącym przeglądzie ze źródłem „ręczne sprawdzenie OT”, a przy nierozpoznanych portach zostaje dopisek, jakie protokoły sprawdzono.
+Kliknij wiersz lub zaznacz go klawiaturą i naciśnij Enter. Najechanie na wiersz nie wyświetla dymka. Karta otwiera się w prawym panelu. Możesz ją schować i ponownie wyświetlić bez utraty wyboru za pomocą ikony obok minimalizacji lub skrótu **Ctrl+Shift+B**. W zakładce **Dane** znajdziesz nazwę, kategorię, rolę, IP, MAC, lokalizację i dane sprzętu. Zakładka **Więcej** zawiera dodatkowe parametry i notatkę. Przy zmianie hosta zachowuje aktywną zakładkę. Dłuższą zawartość przewiniesz wewnątrz karty. Aby wyczyścić wybór, wybierz ten sam wiersz ponownie, kliknij × lub naciśnij Esc. W polu **Kategoria** wybierz typ urządzenia lub **Bez kategorii**. Program nie przypisuje kategorii na podstawie portów, producenta ani usług. Filtr **Porty i usługi OT** dotyczy samych wyników przeglądu.
 
-W **Historii** zobaczysz porównanie wybranych przeglądów oraz zdarzenia od najnowszego. Kolejne przeglądy bez zmian mają jeden wspólny wpis. Rozwiń **Skąd to wiemy**, aby sprawdzić źródła danych.
+W **Adresach** i **Dodatkowych danych urządzenia** możesz poprawić IP, MAC, numer seryjny, system, VLAN, segment, trasę, podsieć, bramę, protokół i wyjście. Wyczyść pole, aby wrócić do odczytu. Zmiany IP i MAC dotyczą opisu hosta i jego adresów na liście oraz w tabeli hostów. Dopasowanie hostów, historia i pomiary korzystają z oryginalnych danych. Przed kolejnym pomiarem sprawdź adres źródłowy.
 
-Otwórz **Filtry**, aby połączyć tekst, zmianę, otwarte porty, wykluczone porty, usługę, nieustalone usługi, producenta, rodzaj urządzenia, stan pól, podsieć, MAC i obecność w przeglądzie. Host musi spełniać wszystkie wybrane warunki. Przy portach wybierz **Dowolny z listy** lub **Wszystkie**. Pole **Bez portów** ukrywa hosty z którymkolwiek z podanych portów otwartym, np. 502 bez 23 to sterowniki Modbus bez Telnetu. **Nieustalone** pokazuje hosty z otwartym portem bez rozpoznanej usługi, czyli kandydatów do ręcznego sprawdzenia OT. Kliknij ✕ przy warunku, aby usunąć tylko ten warunek, albo **Wyczyść**, aby usunąć wszystkie.
+W zakładce **Dane** uzupełnisz nazwę, rolę, lokalizację, firmware, producenta, model i notatkę. Dane ręczne mają pierwszeństwo przed wykrytymi. **Porty** są pogrupowane według stanu. **Usługi** pokazują najpierw wyniki rozpoznane. Podpowiedź przy przycisku **Pełny skan TCP** podaje szacowany czas dla jednego hosta.
 
-Wybierz **Zapisz filtr…** i nadaj nazwę. Kliknij zakładkę, aby zastosować filtr. Liczba w nawiasie pokazuje liczbę pasujących hostów. Prawy przycisk myszy na własnej zakładce pozwala ją przemianować, nadpisać lub usunąć.
+Zakładka **Łącza** pokazuje połączenia hosta. W **Historii** zobaczysz porównanie wybranych przeglądów oraz zdarzenia od najnowszego. Kolejne przeglądy bez zmian mają jeden wspólny wpis. Rozwiń **Skąd to wiemy**, aby sprawdzić źródła danych.
+
+Otwórz **Filtry**, aby połączyć tekst, zmianę, otwarte porty, usługę, producenta, stan pól, podsieć, MAC i obecność w przeglądzie. Host musi spełniać wszystkie wybrane warunki. Przy portach wybierz **Dowolny z** lub **Wszystkie z**. Kliknij ✕ przy warunku, aby usunąć tylko ten warunek, albo **Wyczyść**, aby usunąć wszystkie.
+
+Wybierz **Zapisz filtr…** i nadaj nazwę. Kliknij zakładkę, aby zastosować filtr. Liczba w nawiasie pokazuje liczbę pasujących hostów. Menu **…** przy własnej zakładce pozwala ją przemianować, nadpisać lub usunąć. Filtry zapisują się w bieżącym projekcie. Możesz wykluczyć porty, wskazać otwarte porty bez nazwy usługi i wybrać ręcznie przypisany rodzaj urządzenia.
 
 Ctrl+E zapisuje tylko widoczne hosty w pojedynczym pliku CSV z nazwą filtra.
 
-## 4. Mapa
+## 4. Połączenia L2
 
-Przełącznik **Mapa** w widoku **Sieć** pokazuje urządzenia jako bloki z tymi samymi polami co lista hostów: nazwa, zmiana, IP, MAC, producent, model i czas ostatniej obserwacji.
+W sekcji **Sieć** wybierz **Mapa**. Mapa może zawierać połączenia wykryte przez LLDP, CDP lub FDB oraz dodane ręcznie. Wpis FDB wskazuje port, przez który widać adres. Między urządzeniami może znajdować się kolejny przełącznik.
 
-- Lista po lewej ma wyszukiwarkę. Przeciągnij blok na mapę, aby go dodać. Kliknięcie bloku, który już jest na mapie, zaznacza go.
-- **Piramida** układa urządzenia warstwami od najbardziej połączonego, **Gwiazda** stawia je w środku, a sąsiadów wokół. Przeciągnij blok, aby go przesunąć. **Ułóż automatycznie** usuwa ręczne przesunięcia.
-- Przeciągnij tło, aby przesunąć widok. Kółko myszy przybliża i oddala w miejscu kursora. Przyciski **+**, **−** i **Dopasuj** są w prawym górnym rogu mapy.
-- Prawy przycisk na bloku: **Połącz z…** (potem kliknij urządzenie docelowe, Esc anuluje), **Pokaż w liście hostów**, **Usuń z mapy**. Dwuklik bloku otwiera jego kartę w liście.
-- **Dodaj połączenie** otwiera edytor: urządzenia po obu stronach, porty fizyczne i typ **Ethernet (ETH)** albo **Światłowód (FO)**. Etykieta nad linią pokazuje porty i typ, a jej kliknięcie otwiera edycję.
-- Połączenia wykryte (LLDP, CDP, FDB) można poprawić: wpisać port, którego nie udało się odczytać, zmienić typ albo usunąć połączenie z mapy. **Przywróć wykryte** przywraca usunięte. Źródło takiego połączenia ma dopisek „port wpisany ręcznie”.
-- Linia ciągła to połączenie potwierdzone albo ręczne, kreskowana prawdopodobne, kropkowana nieustalone. Sam wpis FDB wskazuje port, przez który widać adres, a po drodze może być kolejny przełącznik.
-- Lista **Połączenia** pod mapą podaje urządzenie i port po obu stronach, typ, źródło i pewność. **Eksport CSV** zapisuje ją w pliku (separator średnik, UTF-8 z BOM).
+Na karcie hosta wybierz **Pokaż na mapie**. Otwórz prawy panel (Ctrl+Shift+B). Na liście obok mapy wyszukaj hosta po nazwie, IP lub MAC. Wybierz wynik, żeby wyśrodkować mapę na urządzeniu. W menu **Widok** możesz pokazać wszystkie hosty i etykiety portów.
 
-Ręczne zmiany mapy zapisują się w projekcie osobno dla każdego przeglądu. Plik pozostaje zgodny z wersją 2.1.0.
+Układ **Drzewo** prowadzi od korzenia w prawo. Wybierz urządzenie i użyj **Korzeń**, aby zmienić początek drzewa. **Tylko sąsiedzi** ogranicza widok do wybranego urządzenia i jego bezpośrednich połączeń. Gdy co najmniej pięć urządzeń końcowych ma po jednym łączu do tego samego hosta, mapa może pokazać je jako grupę. Kliknij grupę, żeby ją rozwinąć. Grupowanie nie zmienia zapisanych połączeń ani eksportu CSV.
+
+Dostępne są również układy **Piramida** i **Gwiazda**. Przesuń zaznaczony blok za pomocą Shift i strzałek. Delete ukrywa blok na mapie i zachowuje hosta na liście. **Widok → Ułóż od nowa** resetuje przesunięcia i wybór korzenia.
+
+Wybierz **+ Połączenie** i określ urządzenia, porty oraz medium. Przycisk **Łącza** otwiera listę połączeń, którą można edytować. Każdy przegląd ma osobny układ w projekcie. **Widok → Eksport CSV** zapisuje połączenia wraz z portami i źródłem danych.
 
 ## 5. Przeglądy i raporty
 
-Nad historią wybierz **Przegląd A** i **Przegląd B**. Kliknięcie wiersza ustawia B, a **Porównaj** ustawia A. Przycisk ⇄ zamienia wybór. Jeżeli A jest późniejszy, program pokaże komunikat i przycisk **Zamień**. Zmiany zawsze liczone są od wcześniejszego do późniejszego przeglądu. Projekt zapamiętuje obie pozycje.
+Otwórz historię przeglądów w prawym panelu (Ctrl+Shift+B). W zakładce **Porównanie** wybierz **Przegląd A** i **Przegląd B**. Kliknięcie wiersza ustawia B, a Shift z kliknięciem ustawia A. Przycisk ⇄ zamienia wybór. Jeżeli A jest późniejszy, program pokaże komunikat i przycisk **Zamień**. Zmiany zawsze liczone są od wcześniejszego do późniejszego przeglądu. Projekt zapamiętuje obie pozycje.
 
 | Wynik | Jak go odczytać |
 |---|---|
@@ -79,15 +106,27 @@ Nad historią wybierz **Przegląd A** i **Przegląd B**. Kliknięcie wiersza ust
 
 **Raporty**: wpisz wykonawcę i wybierz raport bieżącego przeglądu albo raport zmian między dwoma przeglądami. Każdy raport jest dostępny jako PDF, CSV (ZIP) i JSON. Archiwum zawiera `hosty.csv`, `porty.csv` i `meta.csv`, a raport zmian dodatkowo `zmiany.csv`. Każdy plik ma jeden nagłówek, separator średnik, kodowanie UTF-8 z BOM i zakończenia CRLF. Daty w tabelach są w formacie ISO 8601 z przesunięciem strefy. PDF ma zawsze układ pionowy A4: stronę tytułową (z logo firmy, jeśli je ustawisz w **Ustawienia → Logo firmy w raporcie**, PNG albo JPEG), a potem listę hostów z otwartymi portami albo listę zmian, z wyśrodkowaną stroną tytułową. Raport zawiera tylko porty otwarte. Przy każdym hoście są MAC, producent, model, firmware, rola, lokalizacja i notatka (wartości wpisane ręcznie mają pierwszeństwo). Te same pola są w raporcie zmian i w eksporcie CSV hostów.
 
-**Zapamiętane ustawienia**: Nexora Scan zapisuje w `%APPDATA%\nexora-scan\ustawienia.json` ostatnią kartę sieciową, zakres, profil, porty, motyw, wykonawcę raportów i ostatni folder. Program pamięta też szerokości kolumn, stan testu wyjścia i przycisku Verbose. Zapytania do sterowników OT są po każdym uruchomieniu wyłączone.
+**Zapamiętane ustawienia**: Nexora Scan zapisuje w `%APPDATA%\nexora-scan\ustawienia.json` ostatnią kartę sieciową, zakres, profil, porty, motyw, wykonawcę raportów i ostatni folder. Program pamięta też szerokości kolumn i stan testu wyjścia. Zapytania do sterowników OT są po każdym uruchomieniu wyłączone.
 
 ## 6. Skróty
 
 | Klawisz | Działanie |
 |---|---|
-| F5 | Skanuj |
+| Tab / Shift+Tab | Następna lub poprzednia kontrolka |
+| Enter / Spacja | Aktywuj kontrolkę |
+| Alt+← / Alt+→ | Wstecz lub dalej |
+| Ctrl+N / Ctrl+O | Nowy projekt lub otwarcie projektu |
+| Ctrl+, | Ustawienia |
+| Ctrl+Shift+B | Pokaż lub ukryj prawy panel bieżącego widoku |
+| Ctrl+B / F6 | Zwiń lub rozwiń panel projektów / przejdź do drzewa |
+| ↑ / ↓, Home / End | Wybierz hosta na liście w drzewie |
+| Shift + strzałki | Przesuń węzeł na mapie lub zmień szerokość kolumny na jej krawędzi |
+| F10 | Przejdź do menu Plik i otwórz je Enterem |
+| F1 | Pomoc |
+| F5 | Skanuj na stronie Skan |
+| Ctrl+M | Wskaż element do przeniesienia, potem folder docelowy |
 | Esc | Zatrzymaj skan, zwiń karty hostów |
 | Ctrl+1–3 | Skan, Sieć, Przeglądy |
-| Ctrl+F | Szukaj hosta |
+| Ctrl+F | Szukaj w aplikacji |
 | Ctrl+S | Zapisz projekt lub niezapisane zmiany |
 | Ctrl+E | Eksport hostów do CSV |

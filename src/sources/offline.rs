@@ -291,7 +291,7 @@ mod tests {
             &[],
         );
         assert_eq!(r.scan.status, ScanStatus::Import);
-        assert_eq!(r.hosts[0].class, HostClass::Ot);
+        assert_eq!(r.hosts[0].class, HostClass::Unknown);
         assert_eq!(r.scan.imports[0].sha256.len(), 64);
         assert!(csv("section,ip\nother,192.0.2.1").is_err());
         assert!(csv("ip,port\n192.0.2.1,502").is_err());

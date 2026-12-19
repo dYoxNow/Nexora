@@ -4,7 +4,7 @@ resolver = "3"
 
 [package]
 name = "nexora-scan"
-version = "2.2.2"
+version = "3.0.0"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
@@ -25,10 +25,12 @@ serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = {version = "1", features = ["v4","v5","serde"]}
 sha2 = "0.10"
+zeroize = "1.9"
 time = {version = "0.3.55",features=["formatting","parsing","macros"]}
 quick-xml = "0.42"
-rusqlite = {version = "0.44", features = ["bundled","backup","limits","hooks"]}
+rusqlite = {version = "0.44", features = ["bundled","backup","limits","hooks","serialize"]}
 petgraph = {version = "0.8", default-features = false, features = ["std","stable_graph"]}
+egui = {version = "0.38.1", default-features=false, features=["experimental"]}
 eframe = {version = "0.38.1", default-features=false, features=["accesskit","clipboard"]}
 wgpu = {version = "30", default-features = false, features=["dx12","wgsl","std"],optional=true}
 csv = "1"
@@ -44,7 +46,7 @@ socket2 = "0.6.5"
 pcap-parser = "0.17"
 etherparse = "0.21"
 windows-sys = {version="0.61",features=[
-  "Win32_Foundation","Win32_Storage_FileSystem","Win32_UI_WindowsAndMessaging",
+  "Win32_Security_Cryptography","Win32_Foundation","Win32_Storage_FileSystem","Win32_UI_WindowsAndMessaging",
   "Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Networking_WinSock",
   "Win32_System_Com","Win32_System_IO","Win32_System_Time","Win32_UI_Shell"
 ]}

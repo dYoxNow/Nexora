@@ -24,10 +24,14 @@ impl App {
             serde_json::from_str(&self.settings_json()).unwrap_or_default();
         serde_json::json!({
             "mode": mode,
+            "shell": 3,
+            "pinned":self.workspace.pinned,
+            "recent":self.workspace.recent,
             "operator": self.operator,
             "wide": self.wide,
-            "verbose": self.term.verbose,
-            "columns2": self.table_state.widths,
+            "adapter_widths":self.adapter_widths,
+            "root": self.workspace.root,
+            "verbose":self.term.verbose,"columns2": self.table_state.widths,
             "last_dir": self.last_dir.as_ref().map(|d| d.to_string_lossy().into_owned()),
             "card": self.cards.get(self.card).map(|c| c.guid.clone()).or_else(|| self.preferred_card.clone()),
             "scan": scan,
@@ -41,19 +45,38 @@ impl App {
             return;
         };
         self.mode = match v["mode"].as_str() {
-            Some("light") => Mode::Light,
+            Some("light") if v["shell"] == 3 => Mode::Light,
             Some("contrast") => Mode::Contrast,
             _ => Mode::Dark,
         };
         self.p = self.mode.palette();
-        if let Ok(widths) = serde_json::from_value::<[f32; 7]>(v["columns2"].clone()) {
+        self.term.verbose = v["verbose"].as_bool().unwrap_or_default();
+        self.adapter_widths = serde_json::from_value::<[f32; 4]>(v["adapter_widths"].clone())
+            .ok()
+            .filter(|w| {
+                w.iter().all(|n| n.is_finite() && *n >= 0. && *n <= 1.)
+                    && (w.iter().sum::<f32>() - 1.).abs() < 0.001
+            });
+        let widths = serde_json::from_value::<[f32; 5]>(v["columns2"].clone())
+            .or_else(|_| {
+                serde_json::from_value::<[f32; 7]>(v["columns2"].clone())
+                    .map(|w| [w[0], w[1], w[2], w[3], w[4]])
+            })
+            .or_else(|_| {
+                serde_json::from_value::<[f32; 7]>(v["columns"].clone())
+                    .map(|w| [w[1], w[2], w[3], w[4], w[5]])
+            });
+        if let Ok(widths) = widths {
             self.table_state.widths = widths.map(|w| w.clamp(super::hosts::MIN_COLUMN, 4096.));
         }
         if let Some(o) = v["operator"].as_str() {
             self.operator = o.to_owned();
         }
-        self.wide = v["wide"].as_bool().unwrap_or(true);
-        self.term.verbose = v["verbose"].as_bool().unwrap_or(false);
+        self.workspace.pinned = serde_json::from_value(v["pinned"].clone()).unwrap_or_default();
+        self.workspace.recent = serde_json::from_value(v["recent"].clone()).unwrap_or_default();
+        self.workspace.recent.truncate(workspace::PROJECT_LIMIT);
+        self.workspace.root = v["root"].as_str().map(PathBuf::from);
+        self.wide = v["shell"] != 3 || v["wide"].as_bool().unwrap_or(true);
         self.last_dir = v["last_dir"]
             .as_str()
             .map(PathBuf::from)
@@ -73,6 +96,9 @@ impl App {
 
     /// Zapisuje ustawienia, gdy coś się zmieniło. Wywoływane co klatkę; zapis tylko po zmianie.
     pub(super) fn save_prefs(&mut self) {
+        if cfg!(test) {
+            return;
+        }
         let json = self.prefs_json();
         if json == self.saved_prefs {
             return;
