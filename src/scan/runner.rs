@@ -1187,6 +1187,15 @@ impl Ctx {
             }
             let at = now();
             let records = tables.records(&tables.device(name, *ip), at);
+            for (host, vlan) in super::snmp_walk::host_vlans(&records) {
+                self.emit(ScanEvent::Observed {
+                    ip: host,
+                    key: crate::model::ObservationKey::Vlan,
+                    value: vlan,
+                    source: Source::Snmp,
+                    at,
+                });
+            }
             for r in records.iter().filter(|r| r.section == "arp") {
                 if let Ok(addr) = r.get("ip").parse::<IpAddr>() {
                     self.foreign(addr, "ARP przełącznika");

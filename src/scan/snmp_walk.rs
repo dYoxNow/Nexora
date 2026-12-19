@@ -32,6 +32,19 @@ pub const REM_MAN_ADDR: &[u32] = &[1, 0, 8802, 1, 1, 2, 1, 4, 2, 1, 3];
 /// ipNetToMediaPhysAddress: tablica ARP przełącznika (ifIndex.a.b.c.d → MAC).
 pub const ARP_PHYS: &[u32] = &[1, 3, 6, 1, 2, 1, 4, 22, 1, 2];
 
+/// ifOperStatus, ifHighSpeed (Mb/s), ifAlias.
+pub const IF_OPER: &[u32] = &[1, 3, 6, 1, 2, 1, 2, 2, 1, 8];
+pub const IF_SPEED: &[u32] = &[1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 15];
+pub const IF_ALIAS: &[u32] = &[1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 18];
+/// dot1qPvid (indeks: port mostu) i dot1qVlanStaticName (indeks: VLAN).
+pub const PVID: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 5, 1, 1];
+pub const VLAN_NAME: &[u32] = &[1, 3, 6, 1, 2, 1, 17, 7, 1, 4, 3, 1, 1];
+/// CISCO-CDP-MIB cdpCacheTable: adres, identyfikator urządzenia, port, platforma.
+pub const CDP_ADDR: &[u32] = &[1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1, 4];
+pub const CDP_ID: &[u32] = &[1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1, 6];
+pub const CDP_PORT: &[u32] = &[1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1, 7];
+pub const CDP_PLATFORM: &[u32] = &[1, 3, 6, 1, 4, 1, 9, 9, 23, 1, 2, 1, 1, 8];
+
 pub const REQUESTS: usize = 1500;
 pub const ROWS: usize = 8192;
 const LLDP_TTL: &str = "120";
@@ -216,6 +229,15 @@ pub struct Tables {
     pub rem_sys_name: Column,
     pub rem_man_addr: Column,
     pub arp: Column,
+    pub if_oper: Column,
+    pub if_speed: Column,
+    pub if_alias: Column,
+    pub pvid: Column,
+    pub vlan_name: Column,
+    pub cdp_addr: Column,
+    pub cdp_id: Column,
+    pub cdp_port: Column,
+    pub cdp_platform: Column,
 }
 
 impl Tables {
@@ -245,6 +267,20 @@ impl Tables {
             if !t.rem_chassis.is_empty() {
                 t.rem_sys_name = w.column(REM_SYS_NAME);
                 t.rem_man_addr = w.column(REM_MAN_ADDR);
+            }
+        }
+        // Stan portów, VLAN i CDP tylko od urządzenia z tablicami przełącznika.
+        if !t.is_empty() {
+            t.if_oper = w.column(IF_OPER);
+            t.if_speed = w.column(IF_SPEED);
+            t.if_alias = w.column(IF_ALIAS);
+            t.pvid = w.column(PVID);
+            t.vlan_name = w.column(VLAN_NAME);
+            t.cdp_id = w.column(CDP_ID);
+            if !t.cdp_id.is_empty() {
+                t.cdp_addr = w.column(CDP_ADDR);
+                t.cdp_port = w.column(CDP_PORT);
+                t.cdp_platform = w.column(CDP_PLATFORM);
             }
         }
         // Tablica ARP tylko od przełącznika, który odpowiedział tablicami mostu.
@@ -321,6 +357,30 @@ impl Tables {
                     ("if_index", i.to_string()),
                     ("if_name", name.unwrap_or_else(|| format!("if{i}"))),
                     ("port_mac", phys.unwrap_or_default()),
+                    (
+                        "if_status",
+                        match self.if_oper.get(index).and_then(number) {
+                            Some(1) => "up".into(),
+                            Some(2) => "down".into(),
+                            Some(n) => n.to_string(),
+                            None => String::new(),
+                        },
+                    ),
+                    (
+                        "speed_mbps",
+                        self.if_speed
+                            .get(index)
+                            .and_then(number)
+                            .map(|v| v.to_string())
+                            .unwrap_or_default(),
+                    ),
+                    (
+                        "if_alias",
+                        self.if_alias
+                            .get(index)
+                            .map(|b| text(&b.value))
+                            .unwrap_or_default(),
+                    ),
                 ],
             );
         }
@@ -328,7 +388,18 @@ impl Tables {
             if let (Some(p), Some(i)) = (index_at(index, 0), number(b)) {
                 push(
                     "bridge",
-                    vec![("bridge_port", p.to_string()), ("if_index", i.to_string())],
+                    vec![
+                        ("bridge_port", p.to_string()),
+                        ("if_index", i.to_string()),
+                        (
+                            "pvid",
+                            self.pvid
+                                .get(index)
+                                .and_then(number)
+                                .map(|v| v.to_string())
+                                .unwrap_or_default(),
+                        ),
+                    ],
                 );
             }
         }
@@ -357,6 +428,12 @@ impl Tables {
                     ("bridge_port", p.to_string()),
                     ("mac", mac),
                     ("vlan", vid.map(|v| v.to_string()).unwrap_or_default()),
+                    (
+                        "vlan_name",
+                        vid.and_then(|v| self.vlan_name.get(&vec![v]))
+                            .map(|b| text(&b.value))
+                            .unwrap_or_default(),
+                    ),
                     ("state", state),
                 ]);
             }
@@ -420,6 +497,56 @@ impl Tables {
                 );
             }
         }
+        {
+            let kind = self.chassis.as_ref().map_or(7, |c| c.0);
+            for (index, b) in &self.cdp_id {
+                let Some(local) = index_at(index, 0) else {
+                    continue;
+                };
+                let lp = [local];
+                let port_a = self
+                    .if_name
+                    .get(&lp[..])
+                    .map(|v| text(&v.value))
+                    .unwrap_or_else(|| local.to_string());
+                let to_ip = self
+                    .cdp_addr
+                    .get(index)
+                    .and_then(|v| <[u8; 4]>::try_from(v.value.as_slice()).ok())
+                    .map(|o| IpAddr::from(o).to_string())
+                    .unwrap_or_default();
+                let to = text(&b.value);
+                push(
+                    "cdp",
+                    vec![
+                        ("from", device.to_owned()),
+                        ("to", to.clone()),
+                        ("to_ip", to_ip),
+                        ("to_name", to),
+                        (
+                            "platform",
+                            self.cdp_platform
+                                .get(index)
+                                .map(|v| text(&v.value))
+                                .unwrap_or_default(),
+                        ),
+                        ("chassis_a_type", kind.to_string()),
+                        ("chassis_b_type", "cdp_name".into()),
+                        ("port_a", port_a),
+                        ("port_a_type", "6".into()),
+                        (
+                            "port_b",
+                            self.cdp_port
+                                .get(index)
+                                .map(|v| text(&v.value))
+                                .unwrap_or_default(),
+                        ),
+                        ("port_b_type", "6".into()),
+                        ("ttl", LLDP_TTL.into()),
+                    ],
+                );
+            }
+        }
         for (index, b) in &self.arp {
             let (Some(mac), [_, a, bb, c, d]) = (mac_of(&b.value), index.as_slice()) else {
                 continue;
@@ -440,6 +567,38 @@ impl Tables {
         out.retain(|r| r.section != "lldp" || !r.get("to").is_empty());
         out
     }
+}
+
+/// VLAN hostów znanych z tablicy ARP przełącznika: z wiersza FDB (802.1Q) albo
+/// z natywnego VLAN-u portu, na którym przełącznik widzi adres MAC.
+pub fn host_vlans(records: &[Record]) -> Vec<(IpAddr, String)> {
+    let pvid: BTreeMap<&str, &str> = records
+        .iter()
+        .filter(|r| r.section == "bridge" && !r.get("pvid").is_empty())
+        .map(|r| (r.get("bridge_port"), r.get("pvid")))
+        .collect();
+    let mut out = Vec::new();
+    for arp in records.iter().filter(|r| r.section == "arp") {
+        let Ok(ip) = arp.get("ip").parse::<IpAddr>() else {
+            continue;
+        };
+        let mac = arp.get("mac");
+        let vlan = records
+            .iter()
+            .filter(|r| r.section == "fdb" && r.get("mac").eq_ignore_ascii_case(mac))
+            .find_map(|r| {
+                let v = r.get("vlan");
+                if v.is_empty() {
+                    pvid.get(r.get("bridge_port")).map(|v| (*v).to_owned())
+                } else {
+                    Some(v.to_owned())
+                }
+            });
+        if let Some(v) = vlan {
+            out.push((ip, v));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -489,6 +648,10 @@ pub mod agent {
                         binds.push((start, 0x82, Vec::new()));
                     }
                 }
+                0xa1 => match mib.range(start.clone()..).find(|(k, _)| **k != start) {
+                    Some((k, (t, v))) => binds.push((k.clone(), *t, v.clone())),
+                    None => binds.push((start, 0x82, Vec::new())),
+                },
                 _ => return None,
             }
         }
@@ -679,6 +842,93 @@ mod tests {
             "{:?}",
             scan.links
         );
+    }
+
+    #[test]
+    fn port_state_vlans_and_cdp_neighbors_come_from_the_walk() {
+        let mut mib = switch(
+            A,
+            &[
+                Port {
+                    index: 1,
+                    name: "Gi1/0/1",
+                    peer: None,
+                },
+                Port {
+                    index: 2,
+                    name: "Gi1/0/2",
+                    peer: None,
+                },
+            ],
+            &[(2, PC)],
+        );
+        put(&mut mib, IF_OPER, &[1], 0x02, &int_value(1));
+        put(&mut mib, IF_OPER, &[2], 0x02, &int_value(2));
+        put(&mut mib, IF_SPEED, &[1], 0x42, &int_value(1000));
+        put(&mut mib, IF_ALIAS, &[1], 0x04, b"uplink do rdzenia");
+        put(&mut mib, PVID, &[2], 0x42, &int_value(20));
+        put(&mut mib, VLAN_NAME, &[20], 0x04, b"OT");
+        put(&mut mib, CDP_ID, &[1, 7], 0x04, b"core-sw");
+        put(&mut mib, CDP_ADDR, &[1, 7], 0x04, &[192, 0, 2, 9]);
+        put(&mut mib, CDP_PORT, &[1, 7], 0x04, b"Te1/1");
+        put(&mut mib, CDP_PLATFORM, &[1, 7], 0x04, b"cisco WS-C3850");
+        arp(&mut mib, [192, 0, 2, 50], PC);
+        let (t, _) = read(&mib);
+        let records = t.records(&t.device("", "192.0.2.2".parse().unwrap()), 1000);
+        let port = |i: &str| {
+            records
+                .iter()
+                .find(|r| r.section == "if_mib" && r.get("if_index") == i)
+                .unwrap()
+        };
+        assert_eq!(port("1").get("if_status"), "up");
+        assert_eq!(port("1").get("speed_mbps"), "1000");
+        assert_eq!(port("1").get("if_alias"), "uplink do rdzenia");
+        assert_eq!(port("2").get("if_status"), "down");
+        let cdp = records.iter().find(|r| r.section == "cdp").unwrap();
+        assert_eq!(cdp.get("to"), "core-sw");
+        assert_eq!(cdp.get("to_ip"), "192.0.2.9");
+        assert_eq!(cdp.get("port_a"), "Gi1/0/1");
+        assert_eq!(cdp.get("port_b"), "Te1/1");
+        let fdb = records.iter().find(|r| r.section == "fdb").unwrap();
+        assert_eq!(fdb.get("vlan_name"), "");
+        assert_eq!(
+            host_vlans(&records),
+            vec![("192.0.2.50".parse().unwrap(), "1".to_owned())]
+        );
+    }
+
+    #[test]
+    fn snmp_v1_walks_with_get_next_only() {
+        let mib = switch(
+            A,
+            &[Port {
+                index: 1,
+                name: "p1",
+                peer: None,
+            }],
+            &[(1, PC)],
+        );
+        let mut bulk = 0;
+        let mut ask = |req: &[u8]| {
+            let mut msg = ber::Reader::new(ber::Reader::new(req).expect(0x30)?);
+            assert_eq!(ber::uint(msg.expect(0x02)?), Some(0), "wersja v1");
+            msg.expect(0x04)?;
+            if msg.read()?.0 == 0xa5 {
+                bulk += 1;
+            }
+            answer(&mib, b"public", req)
+        };
+        let mut w = Walker::with(
+            Access::Community {
+                version: SnmpVersion::V1,
+                community: b"public",
+            },
+            &mut ask,
+        );
+        assert_eq!(w.column(IF_NAME).len(), 1);
+        assert!(w.get(LOC_CHASSIS).is_some());
+        assert_eq!(bulk, 0);
     }
 
     #[test]
