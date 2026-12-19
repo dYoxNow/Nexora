@@ -132,6 +132,8 @@ pub struct ScanPlan {
     pub legacy_tls: bool,
     /// Porty UDP z listy operatora (B5).
     pub udp_ports: Vec<u16>,
+    /// Sąsiedzi IPv6 karty LAN (B8): mDNS/LLMNR i tablica sąsiadów, jako cele /128.
+    pub ipv6_neighbors: bool,
 }
 
 #[derive(
@@ -167,7 +169,7 @@ impl Default for Snmp {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Ipv6Evidence {
     pub iface_guid: String,
     pub iface_luid: u64,

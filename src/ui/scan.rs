@@ -914,6 +914,7 @@ impl App {
         plan.dns_names = self.profiles.dns_names;
         plan.legacy_tls = self.profiles.legacy_tls;
         plan.udp_ports = super::profiles::parse_udp(&self.profiles.udp_ports)?;
+        plan.ipv6_neighbors = true;
         if let Some(ip) = self.full_tcp {
             plan.ranges = vec![ip.to_string()];
             plan.full_tcp = vec![ip];

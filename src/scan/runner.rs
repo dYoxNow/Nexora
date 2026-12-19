@@ -124,6 +124,21 @@ pub fn start(
     card: &Adapter,
     evidence: &Ipv6Evidence,
 ) -> Result<ScanHandle> {
+    let mut plan = plan.clone();
+    let mut evidence = evidence.clone();
+    if plan.ipv6_neighbors && plan.profile != Profile::PassiveOnly {
+        let flag = Arc::new(AtomicBool::new(false));
+        let limits = SafetyLimits::new(plan.profile, flag.clone());
+        for v6 in super::ipv6::discover(&*api, &limits, card, &|| false) {
+            evidence.neighbors.insert(v6);
+            let text = v6.to_string();
+            if !plan.ranges.contains(&text) {
+                plan.ranges.push(text);
+            }
+        }
+    }
+    let plan = &plan;
+    let evidence = &evidence;
     let summary = plan.validate(card, evidence)?;
     let targets = plan.targets(card, evidence)?;
     let mut ports = if plan.tcp_ports.is_empty() {

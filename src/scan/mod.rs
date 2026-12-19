@@ -8,6 +8,7 @@ pub mod fake;
 #[cfg(test)]
 pub(crate) mod fixture;
 pub mod icmp;
+pub mod ipv6;
 pub mod oui;
 pub mod plan;
 pub mod probes;
