@@ -18,3 +18,4 @@ pub mod store;
 pub mod topology;
 pub mod ui;
 pub mod visits;
+pub mod vulns;
