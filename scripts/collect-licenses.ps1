@@ -120,6 +120,8 @@ SarinManS: desktop-tower-monitor
 sergiocarlotto: router
 Simran: access-point, lan
 "@
+# Here-strings inherit the checkout's line endings. Keep the embedded credits reproducible.
+$mdiCredits=$mdiCredits.ReplaceLineEndings($lf)
 $mdiText=Add-Text 'Material Design Icons' ($mdiCredits+$lf+$lf+(Read-Plain 'assets/mdi-license.txt')+$lf+(Read-Plain 'LICENSE')) $mdiUrl
 Add-Entry 'Material Design Icons' '7.4.47' 'resource' 'Apache-2.0' $mdiUrl (Get-Sha256File 'assets/devices.alpha') 'devices.alpha' @($mdiText) '13 device icons rasterized from @mdi/svg'
 $fontBase='https://raw.githubusercontent.com/google/fonts/15e8fc68b03a0214ace8b52ca0153e1b597345ec/ofl/lato'
