@@ -30,6 +30,7 @@ impl App {
             "operator": self.operator,
             "wide": self.wide,
             "wizard_off": self.wizard.off,
+            "intro_seen": self.intro.seen,
             "adapter_widths":self.adapter_widths,
             "root": self.workspace.root,
             "verbose":self.term.verbose,"columns2": self.table_state.widths,
@@ -71,6 +72,7 @@ impl App {
             self.table_state.widths = widths.map(|w| w.clamp(super::hosts::MIN_COLUMN, 4096.));
         }
         self.wizard.off = v["wizard_off"].as_bool().unwrap_or(false);
+        self.intro.seen = v["intro_seen"].as_bool().unwrap_or(false);
         if let Some(o) = v["operator"].as_str() {
             self.operator = o.to_owned();
         }
@@ -94,6 +96,7 @@ impl App {
         if let Some(json) = path().and_then(|p| std::fs::read_to_string(p).ok()) {
             self.restore_prefs(&json);
         }
+        self.intro.open = !self.intro.seen;
     }
 
     /// Zapisuje ustawienia, gdy coś się zmieniło. Wywoływane co klatkę; zapis tylko po zmianie.

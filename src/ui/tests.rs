@@ -1198,3 +1198,19 @@ fn template_sets_profile_segments_and_planned_visit_and_is_remembered() -> Resul
     assert!(!again.wizard.active);
     Ok(())
 }
+
+#[test]
+fn intro_is_shown_until_closed_once_and_can_be_reopened() {
+    let mut app = App::default();
+    app.restore_prefs("{}");
+    assert!(!app.intro.seen);
+    app.intro.show();
+    assert!(app.intro.open);
+    app.intro.close();
+    assert!(!app.intro.open && app.intro.seen);
+    let mut again = App::default();
+    again.restore_prefs(&app.prefs_json());
+    assert!(again.intro.seen);
+    again.intro.show();
+    assert!(again.intro.open && again.intro.page == 0);
+}

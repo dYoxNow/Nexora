@@ -816,6 +816,9 @@ impl App {
             if item(ui, "Skróty i instrukcja", "F1", true) {
                 self.help = true;
             }
+            if item(ui, "O programie…", "", true) {
+                self.intro.show();
+            }
             if item(ui, "Zapisz licencje składników…", "", true) {
                 self.action(Self::save_licenses);
             }
