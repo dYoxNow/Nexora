@@ -87,7 +87,7 @@ impl App {
         Ok(())
     }
 
-    fn decide(&mut self, key: &str, state: DecisionState) -> Result<()> {
+    pub(super) fn decide(&mut self, key: &str, state: DecisionState) -> Result<()> {
         let d = Decision::new(
             state,
             &self.audit.note,
@@ -106,7 +106,7 @@ impl App {
         Ok(())
     }
 
-    fn undo_decision(&mut self, key: &str) -> Result<()> {
+    pub(super) fn undo_decision(&mut self, key: &str) -> Result<()> {
         if let Some(db) = self.project.db.as_mut() {
             db.delete_meta(&findings::decision_meta_key(key))?;
         }
