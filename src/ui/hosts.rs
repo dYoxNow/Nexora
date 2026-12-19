@@ -1841,7 +1841,7 @@ impl App {
     }
 }
 
-fn key_label(key: ObservationKey) -> &'static str {
+pub(super) fn key_label(key: ObservationKey) -> &'static str {
     match key {
         Ip => "IP",
         Mac => "MAC",
@@ -1858,6 +1858,12 @@ fn key_label(key: ObservationKey) -> &'static str {
         Segment => "Segment",
         Protocol => "Protokół",
         Egress => "Wyjście",
+        Rtt => "Czas odpowiedzi (ms)",
+        Attempts => "Próby ICMP",
+        ForeignIp => "Inna adresacja",
+        OsHint => "Podpowiedź systemu",
+        Tls => "TLS",
+        SnmpAccess => "Dostęp SNMP",
     }
 }
 

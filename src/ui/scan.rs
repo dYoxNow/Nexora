@@ -36,6 +36,8 @@ pub(super) struct Live {
     ot_tcp: Vec<&'static str>,
     ports: Vec<u16>,
     sample: (Instant, u64),
+    /// Faza wykrywania zakończona (hosty widoczne przed końcem skanu).
+    pub discovered: bool,
 }
 
 impl Live {
@@ -379,6 +381,9 @@ impl Terminal {
             }
             Stage::Switches(n) => self.begin(&format!("snmp-walk bridge --switches {n}")),
             Stage::Egress => self.begin("egress-test"),
+            Stage::TcpPing(n) => self.begin(&format!("tcp-ping --silent {n}")),
+            Stage::Dns(n) => self.begin(&format!("dns-ptr --hosts {n}")),
+            Stage::Late(n) => self.begin(&format!("icmp-retry --found {n} · tcp-connect")),
         }
     }
 
@@ -878,6 +883,10 @@ impl App {
             },
         };
         plan.egress = self.egress && self.profile != Profile::PassiveOnly;
+        plan.tcp_ping = self.profiles.tcp_ping;
+        plan.dns_names = self.profiles.dns_names;
+        plan.legacy_tls = self.profiles.legacy_tls;
+        plan.udp_ports = super::profiles::parse_udp(&self.profiles.udp_ports)?;
         if let Some(ip) = self.full_tcp {
             plan.ranges = vec![ip.to_string()];
             plan.full_tcp = vec![ip];
@@ -1026,6 +1035,9 @@ impl App {
                     via: Source::Windows,
                     ttl: None,
                     gateway: None,
+                    rtt_ms: None,
+                    attempts: None,
+                    late: false,
                     at,
                 });
                 self.term.push(
@@ -1062,6 +1074,7 @@ impl App {
                 .collect(),
             ports: vec![],
             sample: (Instant::now(), 0),
+            discovered: false,
         });
         self.last = None;
         self.message.clear();
@@ -1238,6 +1251,26 @@ impl App {
                             _ => {}
                         }
                     }
+                }
+                ScanEvent::Observed { ip, key, value, .. } => {
+                    let label = super::hosts::key_label(*key);
+                    term.push(Tone::Info, format!("info   {ip:<15}  {label}: {value}"));
+                }
+                ScanEvent::DiscoveryDone {
+                    direct,
+                    retried,
+                    tcp,
+                    silent,
+                    seconds,
+                    ..
+                } => {
+                    term.push(
+                        Tone::Info,
+                        format!(
+                            "└─ discover: {direct} ICMP/ARP, {retried} przy ponowieniu, {tcp} przez TCP, {silent} bez odpowiedzi, {seconds} s"
+                        ),
+                    );
+                    live.discovered = true;
                 }
                 ScanEvent::EgressCheck(check) => term.push(Tone::Info, format!("egress {check}")),
                 ScanEvent::Egress { report, .. } => {
@@ -2185,6 +2218,9 @@ mod tests {
                     via: Source::Table,
                     ttl: None,
                     gateway: None,
+                    rtt_ms: None,
+                    attempts: None,
+                    late: false,
                     at,
                 });
                 for s in services {
@@ -2257,6 +2293,7 @@ mod tests {
             ot_tcp: vec!["modbus"],
             ports: vec![],
             sample: (Instant::now(), 0),
+            discovered: false,
         });
         app.poll_scan(&egui::Context::default());
         assert!(app.egress);

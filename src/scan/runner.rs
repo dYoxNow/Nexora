@@ -35,6 +35,9 @@ use uuid::Uuid;
 mod tests;
 
 pub const TARPIT: usize = 200;
+/// Porty do wykrywania hostów przez TCP, gdy host nie odpowiada na ICMP. Używane tylko
+/// te, które są na liście portów profilu.
+pub const TCP_PING: [u16; 8] = [80, 443, 22, 502, 102, 44818, 3389, 445];
 pub const PROXY_ARP: usize = 5;
 const LINK_POLL: Duration = Duration::from_millis(200);
 
@@ -97,6 +100,9 @@ struct Ctx {
     assume_up: bool,
     identify: bool,
     egress: bool,
+    tcp_ping: bool,
+    dns_names: bool,
+    gateway_ok: AtomicBool,
     dns: Vec<IpAddr>,
     ot: OtOptions,
     snmp: Snmp,
@@ -149,6 +155,9 @@ pub fn start(
         assume_up: plan.assume_up,
         identify: plan.identify,
         egress: plan.egress,
+        tcp_ping: plan.tcp_ping,
+        dns_names: plan.dns_names,
+        gateway_ok: AtomicBool::new(false),
         dns: card
             .dns
             .iter()
@@ -418,6 +427,9 @@ impl Ctx {
                     }
                     live.sort_unstable();
                 }
+                if self.dns_names && !self.cancelled() {
+                    self.ptr_names(&limits, &live);
+                }
                 let hosts = if self.assume_up {
                     targets.clone()
                 } else {
@@ -429,6 +441,16 @@ impl Ctx {
                     }
                     pause(&limits);
                     self.ports(&limits, &hosts);
+                }
+                if self.tcp_ping && !self.assume_up && !self.cancelled() {
+                    let late = self.late_icmp(&limits, &targets, &live);
+                    if !late.is_empty() && !self.cancelled() {
+                        self.emit(ScanEvent::Stage(Stage::Late(late.len())));
+                        pause(&limits);
+                        self.ports(&limits, &late);
+                        live.extend(late);
+                        live.sort_unstable();
+                    }
                 }
                 if self.identify && !self.cancelled() {
                     let switches = self.udp(&limits, &live);
@@ -500,7 +522,9 @@ impl Ctx {
     }
 
     fn discover(&self, limits: &SafetyLimits, targets: &[IpAddr]) -> Vec<IpAddr> {
+        let begun = std::time::Instant::now();
         let live = Mutex::new(Vec::new());
+        let retried = AtomicUsize::new(0);
         let macs: Mutex<BTreeMap<Mac, Vec<IpAddr>>> = Mutex::default();
         let off_link = !self.point_to_point
             && targets
@@ -529,49 +553,121 @@ impl Ctx {
                 }
             }
         };
+        let up = |ip: IpAddr,
+                  mac: Option<Mac>,
+                  via,
+                  ttl,
+                  gw: Option<Ipv4Addr>,
+                  rtt_ms: Option<u32>,
+                  attempts: Option<u32>| {
+            live.lock().unwrap().push(ip);
+            if let Some(mac) = mac {
+                macs.lock().unwrap().entry(mac).or_default().push(ip);
+            }
+            if attempts.is_some_and(|n| n > 1) {
+                retried.fetch_add(1, Ordering::AcqRel);
+            }
+            self.emit(ScanEvent::HostUp {
+                ip,
+                mac,
+                via,
+                ttl,
+                gateway: gw.map(IpAddr::V4),
+                rtt_ms,
+                attempts,
+                late: false,
+                at: now(),
+            });
+        };
         self.pool(limits, targets, Phase::Discovery, |&ip| {
-            let up = |mac: Option<Mac>, via, ttl, gw: Option<Ipv4Addr>| {
-                live.lock().unwrap().push(ip);
-                if let Some(mac) = mac {
-                    macs.lock().unwrap().entry(mac).or_default().push(ip);
-                }
-                self.emit(ScanEvent::HostUp {
-                    ip,
-                    mac,
-                    via,
-                    ttl,
-                    gateway: gw.map(IpAddr::V4),
-                    at: now(),
-                });
-            };
             let v4 = match ip {
-                IpAddr::V6(_) => return up(None, Source::Windows, None, None),
+                IpAddr::V6(_) => return up(ip, None, Source::Windows, None, None, None, None),
                 IpAddr::V4(v4) => v4,
             };
             let Some(src) = self.source4 else { return };
             let Some(slot) = limits.try_acquire(host_key(ip)) else {
                 return;
             };
+            let icmp = |gw| match icmp::probe_counted(&*self.api, &slot, src, v4, icmp::ATTEMPTS) {
+                Some(Ok(Some((reply, n)))) => up(
+                    ip,
+                    None,
+                    Source::Icmp,
+                    Some(reply.ttl),
+                    gw,
+                    Some(reply.rtt_ms),
+                    Some(n),
+                ),
+                Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
+                _ => {}
+            };
             if self.point_to_point {
-                match icmp::probe(&*self.api, &slot, src, v4) {
-                    Some(Ok(Some(reply))) => up(None, Source::Icmp, Some(reply.ttl), None),
-                    Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
-                    _ => {}
-                }
+                icmp(None);
             } else if self.on_link(v4) {
                 match arp::probe(&*self.api, &slot, self.luid, src, v4) {
-                    Some(Ok(Some(mac))) => up(Some(mac), Source::Arp, None, None),
+                    Some(Ok(Some(mac))) => up(ip, Some(mac), Source::Arp, None, None, None, None),
                     Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
                     _ => {}
                 }
             } else if let Some(gw) = gateway {
-                match icmp::probe(&*self.api, &slot, src, v4) {
-                    Some(Ok(Some(reply))) => up(None, Source::Icmp, Some(reply.ttl), Some(gw)),
-                    Some(Err(e)) => self.warn(Some(ip), Warning::Io(e.to_string())),
-                    _ => {}
-                }
+                icmp(Some(gw));
             }
         });
+        let found = live.lock().unwrap().len();
+        // Wykrywanie przez TCP: adresy za bramą lub przez VPN, które nie odpowiedziały
+        // na ICMP. SYN-ACK albo RST oznacza żywy host. W podsieci karty rozstrzyga ARP.
+        let mut by_tcp = 0;
+        if self.tcp_ping && !self.cancelled() {
+            let ping_ports: Vec<u16> = TCP_PING
+                .iter()
+                .copied()
+                .filter(|p| self.ports.contains(p))
+                .collect();
+            let answered: BTreeSet<IpAddr> = live.lock().unwrap().iter().copied().collect();
+            let silent: Vec<IpAddr> = targets
+                .iter()
+                .copied()
+                .filter(|ip| !answered.contains(ip))
+                .filter(|ip| match ip {
+                    IpAddr::V4(v4) => {
+                        self.point_to_point || (!self.on_link(*v4) && gateway.is_some())
+                    }
+                    IpAddr::V6(_) => false,
+                })
+                .collect();
+            if !ping_ports.is_empty() && !silent.is_empty() {
+                self.emit(ScanEvent::Stage(Stage::TcpPing(silent.len())));
+                let count = AtomicUsize::new(0);
+                self.pool(limits, &silent, Phase::Discovery, |&ip| {
+                    let Some((src, mut target)) = self.source_for(ip) else {
+                        return;
+                    };
+                    let Some(slot) = limits.try_acquire(host_key(ip)) else {
+                        return;
+                    };
+                    let cancelled = || self.cancelled();
+                    for &port in &ping_ports {
+                        target.set_port(port);
+                        let sent = std::time::Instant::now();
+                        match tcp::probe(&*self.api, &slot, src, target, &cancelled) {
+                            None => return,
+                            Some(Ok(PortState::Open | PortState::Closed)) => {
+                                let rtt = sent.elapsed().as_millis().min(u128::from(u32::MAX));
+                                count.fetch_add(1, Ordering::AcqRel);
+                                up(ip, None, Source::Tcp, None, gateway, Some(rtt as u32), None);
+                                return;
+                            }
+                            Some(Ok(_)) => {}
+                            Some(Err(e)) => {
+                                self.warn(Some(ip), Warning::Io(e.to_string()));
+                                return;
+                            }
+                        }
+                    }
+                });
+                by_tcp = count.into_inner();
+            }
+        }
         for (mac, addresses) in macs.into_inner().unwrap() {
             if addresses.len() > PROXY_ARP {
                 self.warn(
@@ -585,7 +681,129 @@ impl Ctx {
         }
         let mut live = live.into_inner().unwrap();
         live.sort_unstable();
+        live.dedup();
+        let retried = retried.into_inner();
+        self.emit(ScanEvent::DiscoveryDone {
+            hosts: live.len(),
+            direct: found - retried.min(found),
+            retried,
+            tcp: by_tcp,
+            silent: targets.len().saturating_sub(live.len()),
+            seconds: begun.elapsed().as_secs(),
+            at: now(),
+        });
+        self.gateway_ok.store(gateway.is_some(), Ordering::Release);
         live
+    }
+
+    /// Nazwy hostów z DNS (PTR) przez pierwszy serwer DNS karty. Jedno zapytanie na host,
+    /// bez ponowień, 1 s na odpowiedź. Po trzech kolejnych brakach odpowiedzi serwer
+    /// uznaje się za niedostępny i reszta zapytań jest pomijana.
+    fn ptr_names(&self, limits: &SafetyLimits, live: &[IpAddr]) {
+        let Some(server) = self.dns.iter().find(|d| d.is_ipv4()).copied() else {
+            return;
+        };
+        let Some((src, _)) = self.source_for(server) else {
+            return;
+        };
+        let hosts: Vec<Ipv4Addr> = live
+            .iter()
+            .filter_map(|ip| match ip {
+                IpAddr::V4(v4) if IpAddr::V4(*v4) != server => Some(*v4),
+                _ => None,
+            })
+            .collect();
+        if hosts.is_empty() {
+            return;
+        }
+        let Some(slot) = limits.try_acquire(host_key(server)) else {
+            return;
+        };
+        self.emit(ScanEvent::Stage(Stage::Dns(hosts.len())));
+        let target = SocketAddr::new(server, 53);
+        let cancelled = || self.cancelled();
+        let mut silent = 0;
+        for (n, ip) in hosts.into_iter().enumerate() {
+            if self.cancelled() || silent >= 3 || !slot.wait(&[Duration::ZERO]) {
+                return;
+            }
+            let id = 0x4e00 | (n as u16 & 0xff);
+            let query = probes::dns::ptr_query(id, ip);
+            match self
+                .api
+                .udp_exchange(src, target, &query, DNS_WAIT, &cancelled)
+            {
+                Ok(UdpReply::Data(reply)) => {
+                    silent = 0;
+                    if let probes::dns::PtrAnswer::Name(name) =
+                        probes::dns::ptr_answer(&reply, id, ip)
+                    {
+                        self.emit(ScanEvent::Observed {
+                            ip: IpAddr::V4(ip),
+                            key: crate::model::ObservationKey::Name,
+                            value: name,
+                            source: Source::Dns,
+                            at: now(),
+                        });
+                    }
+                }
+                Ok(_) => silent += 1,
+                Err(e) => {
+                    self.warn(Some(server), Warning::Io(e.to_string()));
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Druga runda ICMP po skanie portów dla adresów wciąż milczących za bramą lub
+    /// przez VPN (pierwsze pingi często giną, gdy router dopiero uczy się ARP).
+    fn late_icmp(&self, limits: &SafetyLimits, targets: &[IpAddr], live: &[IpAddr]) -> Vec<IpAddr> {
+        let Some(src) = self.source4 else {
+            return Vec::new();
+        };
+        let gateway_ok = self.gateway_ok.load(Ordering::Acquire);
+        let known: BTreeSet<IpAddr> = live.iter().copied().collect();
+        let silent: Vec<IpAddr> = targets
+            .iter()
+            .copied()
+            .filter(|ip| !known.contains(ip))
+            .filter(|ip| match ip {
+                IpAddr::V4(v4) => self.point_to_point || (!self.on_link(*v4) && gateway_ok),
+                IpAddr::V6(_) => false,
+            })
+            .collect();
+        if silent.is_empty() || self.cancelled() {
+            return Vec::new();
+        }
+        let late = Mutex::new(Vec::new());
+        self.pool(limits, &silent, Phase::Discovery, |&ip| {
+            let IpAddr::V4(v4) = ip else { return };
+            let Some(slot) = limits.try_acquire(host_key(ip)) else {
+                return;
+            };
+            if let Some(Ok(Some((reply, n)))) = icmp::probe_counted(&*self.api, &slot, src, v4, 1) {
+                late.lock().unwrap().push(ip);
+                self.emit(ScanEvent::HostUp {
+                    ip,
+                    mac: None,
+                    via: Source::Icmp,
+                    ttl: Some(reply.ttl),
+                    gateway: if self.point_to_point {
+                        None
+                    } else {
+                        self.gateway.map(IpAddr::V4)
+                    },
+                    rtt_ms: Some(reply.rtt_ms),
+                    attempts: Some(icmp::ATTEMPTS + n),
+                    late: true,
+                    at: now(),
+                });
+            }
+        });
+        let mut late = late.into_inner().unwrap();
+        late.sort_unstable();
+        late
     }
 
     fn source_for(&self, ip: IpAddr) -> Option<(IpAddr, SocketAddr)> {
@@ -938,6 +1156,7 @@ impl Ctx {
 type Discovery = (([u8; 4], u16), Vec<u8>, fn(&[u8]) -> Option<Found>);
 
 const MULTICAST_WINDOW: Duration = Duration::from_secs(2);
+const DNS_WAIT: Duration = Duration::from_secs(1);
 
 fn source_of(probe: &str) -> Source {
     match probe {

@@ -124,6 +124,14 @@ pub struct ScanPlan {
     pub full_tcp: Vec<IpAddr>,
     pub snmp: Snmp,
     pub identify: bool,
+    /// Wykrywanie przez TCP i druga runda ICMP (B1).
+    pub tcp_ping: bool,
+    /// Nazwy PTR z DNS karty (B3).
+    pub dns_names: bool,
+    /// Dodatkowe sprawdzenie TLS 1.0 (B4).
+    pub legacy_tls: bool,
+    /// Porty UDP z listy operatora (B5).
+    pub udp_ports: Vec<u16>,
 }
 
 #[derive(

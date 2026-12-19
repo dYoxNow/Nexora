@@ -24,6 +24,8 @@ pub enum Source {
     LegacyAsset,
     Oui,
     OtCheck,
+    Dns,
+    Tls,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -123,6 +125,18 @@ pub enum ObservationKey {
     Gateway,
     Protocol,
     Egress,
+    /// Czas odpowiedzi w ms (ICMP albo TCP).
+    Rtt,
+    /// Liczba prób ICMP do pierwszej odpowiedzi.
+    Attempts,
+    /// Adres zauważony w odpowiedziach, spoza podsieci karty (B11).
+    ForeignIp,
+    /// Podpowiedź systemu operacyjnego (B10).
+    OsHint,
+    /// Zestaw szyfrów i wersja TLS (B4).
+    Tls,
+    /// Wersja i pozycja poświadczenia, które odpowiedziało na SNMP (B6).
+    SnmpAccess,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -1156,3 +1156,172 @@ fn manual_ot_check_rejects_empty_choice() {
     }
     assert!(net.packets().is_empty());
 }
+
+fn tunnel() -> Adapter {
+    Adapter {
+        if_type: 23,
+        kind: "VPN".into(),
+        ips: vec!["10.9.0.5/32".into()],
+        gateways: Vec::new(),
+        no_arp: true,
+        routes: vec!["10.20.30.0/24".into()],
+        ..card()
+    }
+}
+
+#[test]
+fn hosts_without_icmp_are_found_by_tcp_reset_and_late_pings() {
+    let p = ScanPlan {
+        profile: Profile::OtSafe,
+        ranges: vec!["10.20.30.1-10.20.30.3".into()],
+        tcp_ports: vec![80, 502],
+        identify: false,
+        tcp_ping: true,
+        ..ScanPlan::from_adapter(&tunnel())
+    };
+    let net = FakeNet::default()
+        // Brak ICMP, port 80 zamknięty (RST) → żywy host.
+        .with(
+            [10, 20, 30, 1],
+            FakeHost {
+                ports: [(80, PortState::Closed), (502, PortState::Open)].into(),
+                ..FakeHost::default()
+            },
+        )
+        // Gubi trzy pierwsze pingi: znaleziony w drugiej rundzie ICMP.
+        .with(
+            [10, 20, 30, 2],
+            FakeHost {
+                icmp_ttl: Some(64),
+                icmp_drop: 3,
+                ports: [(80, PortState::Filtered), (502, PortState::Filtered)].into(),
+                ..FakeHost::default()
+            },
+        );
+    let r = run_with(net, &p, &tunnel(), None);
+    assert_eq!(r.status, ScanStatus::Complete);
+    assert_eq!(
+        up(&r.events),
+        [
+            (ip([10, 20, 30, 1]), Source::Tcp),
+            (ip([10, 20, 30, 2]), Source::Icmp),
+        ]
+    );
+    assert!(open_ports(&r.events).contains(&SocketAddr::new(ip([10, 20, 30, 1]), 502)));
+    let late = r.events.iter().any(
+        |e| matches!(e, ScanEvent::HostUp { ip: a, late: true, .. } if *a == ip([10, 20, 30, 2])),
+    );
+    assert!(late);
+    let done = r
+        .events
+        .iter()
+        .find_map(|e| match e {
+            ScanEvent::DiscoveryDone { tcp, silent, .. } => Some((*tcp, *silent)),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(done, (1, 2));
+    // The late host gets its own short port phase.
+    assert!(
+        r.net
+            .packets()
+            .iter()
+            .any(|p| p.kind == Kind::Syn && p.target == ip([10, 20, 30, 2]))
+    );
+    assert!(peak(&r.net.packets()) <= 20);
+    let scan = record(&r.events);
+    assert!(
+        scan.observations
+            .iter()
+            .any(|o| o.key == ObservationKey::Rtt)
+    );
+}
+
+#[test]
+fn rtt_is_recorded_for_icmp_but_not_for_arp() {
+    let mut p = plan(
+        Profile::ItStandard,
+        &["192.0.2.1-192.0.2.2", "198.51.100.20"],
+        &[80],
+    );
+    p.tcp_ping = true;
+    let r = run(FakeNet::lab(), &p);
+    let scan = record(&r.events);
+    let rtt: Vec<_> = scan
+        .observations
+        .iter()
+        .filter(|o| o.key == ObservationKey::Rtt)
+        .collect();
+    assert_eq!(rtt.len(), 1);
+    assert_eq!(rtt[0].value, "1");
+    assert!(
+        scan.observations
+            .iter()
+            .any(|o| o.key == ObservationKey::Attempts && o.value == "1")
+    );
+    // Bez tcp_ping zachowanie jak w 3.0: brak sond TCP dla milczących adresów.
+    let mut q = plan(Profile::OtSafe, &["198.51.100.21"], &[80]);
+    q.tcp_ping = false;
+    let r = run(FakeNet::lab(), &q);
+    assert!(!r.net.packets().iter().any(|p| p.kind == Kind::Syn));
+}
+
+#[test]
+fn ptr_names_come_from_the_card_dns_and_nxdomain_is_ignored() {
+    use crate::scan::fake::Responder;
+    use crate::scan::probes::dns;
+    let mut c = card();
+    c.dns = vec!["192.0.2.53".into()];
+    let answer = Responder::new(|q: &[u8]| {
+        let id = u16::from_be_bytes([q[0], q[1]]);
+        let name = dns::name(q, 12)?.0;
+        let octets: Vec<u8> = name
+            .split('.')
+            .take(4)
+            .filter_map(|p| p.parse().ok())
+            .collect();
+        let ip = std::net::Ipv4Addr::new(octets[3], octets[2], octets[1], octets[0]);
+        Some(if octets[0] == 1 {
+            dns::tests::ptr_reply(id, ip, "plc-01.zaklad.local", 0)
+        } else {
+            dns::tests::ptr_reply(id, ip, "", 3)
+        })
+    });
+    let net = FakeNet::lab().with(
+        [192, 0, 2, 53],
+        FakeHost {
+            mac: Some([0, 0x1b, 0x1b, 0, 0, 0x53]),
+            udp: [(53, answer)].into(),
+            ..FakeHost::default()
+        },
+    );
+    let mut p = plan(Profile::OtSafe, &["192.0.2.1-192.0.2.2"], &[80]);
+    p.dns_names = true;
+    let r = run_with(net, &p, &c, None);
+    let names: Vec<_> = r
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            ScanEvent::Observed {
+                ip, value, source, ..
+            } if *source == Source::Dns => Some((*ip, value.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [(ip([192, 0, 2, 1]), "plc-01.zaklad.local".to_owned())]
+    );
+    let queries = r
+        .net
+        .packets()
+        .iter()
+        .filter(|p| p.kind == Kind::Udp && p.port == 53)
+        .count();
+    assert_eq!(queries, 2, "one query per host, no retries");
+    assert!(peak(&r.net.packets()) <= 20);
+    let mut off = p.clone();
+    off.dns_names = false;
+    let r = run_with(FakeNet::lab(), &off, &c, None);
+    assert!(!r.net.packets().iter().any(|p| p.port == 53));
+}
