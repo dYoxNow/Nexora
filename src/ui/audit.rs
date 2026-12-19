@@ -32,7 +32,7 @@ impl ReviewTab {
 
 #[derive(Default)]
 pub(super) struct AuditState {
-    cache: Option<((Uuid, usize, usize), Vec<Finding>)>,
+    pub(super) cache: Option<((Uuid, usize, usize), Vec<Finding>)>,
     pub only: Option<Severity>,
     pub resolved: bool,
     pub open: Option<String>,
@@ -87,8 +87,13 @@ impl App {
             reachable,
             bridges: crate::bridges::detect(&parts),
             now: crate::domain::now(),
+            overrides: self
+                .project
+                .template
+                .as_ref()
+                .map(|t| t.overrides())
+                .unwrap_or_default(),
             vulns: crate::vulns::scan(&r.scan, &r.hosts),
-            ..Context::default()
         };
         let list = findings::evaluate(&r.scan, &r.hosts, &ctx);
         self.audit.cache = Some((key, list.clone()));

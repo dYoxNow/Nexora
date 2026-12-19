@@ -29,6 +29,7 @@ impl App {
             "recent":self.workspace.recent,
             "operator": self.operator,
             "wide": self.wide,
+            "wizard_off": self.wizard.off,
             "adapter_widths":self.adapter_widths,
             "root": self.workspace.root,
             "verbose":self.term.verbose,"columns2": self.table_state.widths,
@@ -69,6 +70,7 @@ impl App {
         if let Ok(widths) = widths {
             self.table_state.widths = widths.map(|w| w.clamp(super::hosts::MIN_COLUMN, 4096.));
         }
+        self.wizard.off = v["wizard_off"].as_bool().unwrap_or(false);
         if let Some(o) = v["operator"].as_str() {
             self.operator = o.to_owned();
         }

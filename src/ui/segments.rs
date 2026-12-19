@@ -15,6 +15,9 @@ pub(super) struct SegmentState {
     pub consent_given: bool,
     pub consent_at: Option<i64>,
     pub order_no: String,
+    /// Segmenty planowane przez wybrany szablon dla nowej wizyty.
+    pub planned: Vec<Uuid>,
+    pub template_id: Option<String>,
     /// Segment wybrany ręcznie; `None` oznacza propozycję.
     pub pick: Option<Uuid>,
     pub proposal: Option<Proposal>,
@@ -118,6 +121,8 @@ impl App {
                     self.segment.visit_name.trim().to_owned()
                 };
                 let mut v = Visit::new(name, self.segment.purpose, started);
+                v.planned_segments = std::mem::take(&mut self.segment.planned);
+                v.template_id = self.segment.template_id.take();
                 v.meta.operator.clone_from(&self.operator);
                 visits.push(v);
                 visits.len() - 1
@@ -220,6 +225,7 @@ impl App {
     /// Po skanie: odśwież karty i zaproponuj segment dla nowego podłączenia.
     pub(super) fn next_segment(&mut self) -> Result<()> {
         self.load_cards()?;
+        self.wizard.start(1);
         self.segment.pick = None;
         self.segment.proposed_for = None;
         self.segment.attachment.clear();
