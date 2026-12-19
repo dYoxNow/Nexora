@@ -137,6 +137,8 @@ pub enum ObservationKey {
     Tls,
     /// Wersja i pozycja poświadczenia, które odpowiedziało na SNMP (B6).
     SnmpAccess,
+    /// TTL odpowiedzi ICMP (B10).
+    Ttl,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

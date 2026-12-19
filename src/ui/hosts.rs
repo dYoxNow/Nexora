@@ -1645,6 +1645,20 @@ impl App {
                     if tab==0 {
                         edited |= field(ui,"Nazwa",&mut h.label,detected);
                         edited |= Self::category_picker(ui,p,h);
+                        if let Some(sg) = crate::classify::suggest(ev, ev.first(Ttl).parse().ok()) {
+                            let taken = h.details.get(&Os).is_some_and(|v| *v == sg.os)
+                                && sg.kind.is_none_or(|k| k == h.category);
+                            if !taken {
+                                ui.horizontal(|ui| {
+                                    ui.label(Text::new(format!("Podpowiedź: {} ({})", sg.os, sg.reasons.join(", "))).size(12.5).color(p.muted));
+                                    if ui.add(ghost(&p, "Przyjmij")).on_hover_text("Ustawia system i kategorię ręcznie. Program nie przypisuje ich sam.").clicked() {
+                                        h.details.insert(Os, sg.os.clone());
+                                        if let Some(k) = sg.kind { h.category = k; }
+                                        edited = true;
+                                    }
+                                });
+                            }
+                        }
                         edited |= field(ui,"Rola",&mut h.role,String::new());
                         ui.separator();
                         edited |= observation(ui,h,Ip);
@@ -1864,6 +1878,7 @@ pub(super) fn key_label(key: ObservationKey) -> &'static str {
         OsHint => "Podpowiedź systemu",
         Tls => "TLS",
         SnmpAccess => "Dostęp SNMP",
+        Ttl => "TTL",
     }
 }
 

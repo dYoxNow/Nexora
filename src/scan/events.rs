@@ -281,6 +281,7 @@ impl Recorder {
                 at,
                 rtt_ms,
                 attempts,
+                ttl,
                 ..
             } => {
                 let host_id = self.host(*ip, *at);
@@ -302,6 +303,9 @@ impl Recorder {
                 }
                 if let Some(n) = attempts {
                     observe(ObservationKey::Attempts, n.to_string());
+                }
+                if let Some(t) = ttl {
+                    observe(ObservationKey::Ttl, t.to_string());
                 }
             }
             ScanEvent::Port { target, state, at } => {
