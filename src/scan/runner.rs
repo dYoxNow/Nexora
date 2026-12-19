@@ -102,6 +102,7 @@ struct Ctx {
     egress: bool,
     tcp_ping: bool,
     dns_names: bool,
+    legacy_tls: bool,
     gateway_ok: AtomicBool,
     dns: Vec<IpAddr>,
     ot: OtOptions,
@@ -158,6 +159,7 @@ pub fn start(
         egress: plan.egress,
         tcp_ping: plan.tcp_ping,
         dns_names: plan.dns_names,
+        legacy_tls: plan.legacy_tls && plan.profile != Profile::OtSafe,
         gateway_ok: AtomicBool::new(false),
         dns: card
             .dns
@@ -931,8 +933,15 @@ impl Ctx {
             if self.cancelled() {
                 return;
             }
-            let Some(id) = service::identify(&*self.api, &slot, src, target, &self.ot, &cancelled)
-            else {
+            let Some(id) = service::identify(
+                &*self.api,
+                &slot,
+                src,
+                target,
+                &self.ot,
+                self.legacy_tls,
+                &cancelled,
+            ) else {
                 return;
             };
             self.emit(ScanEvent::Service {
