@@ -20,10 +20,18 @@ pub enum Phase {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Warning {
-    ProxyArp { mac: Mac, addresses: usize },
+    ProxyArp {
+        mac: Mac,
+        addresses: usize,
+    },
     Tarpit,
     NoRoute,
     GatewayUnreachable(IpAddr),
+    /// Zakres za bramą bez żadnej odpowiedzi: brama może nie znać tej sieci.
+    SilentBehindGateway {
+        range: String,
+        gateway: IpAddr,
+    },
     Io(String),
 }
 
@@ -49,6 +57,25 @@ pub enum ScanEvent {
         via: Source,
         ttl: Option<u8>,
         gateway: Option<IpAddr>,
+        /// Czas odpowiedzi ICMP albo do SYN-ACK/RST; brak dla ARP.
+        rtt_ms: Option<u32>,
+        /// Liczba prób ICMP do pierwszej odpowiedzi.
+        attempts: Option<u32>,
+        /// Wykryty w drugiej rundzie ICMP, po skanie portów.
+        late: bool,
+        at: i64,
+    },
+    /// Koniec fazy wykrywania (faza 1 skanu dwufazowego).
+    DiscoveryDone {
+        hosts: usize,
+        /// Odpowiedzi ICMP lub ARP w pierwszej próbie.
+        direct: usize,
+        /// Odpowiedzi dopiero przy ponowieniu ICMP.
+        retried: usize,
+        /// Wykryte przez TCP (SYN-ACK lub RST).
+        tcp: usize,
+        silent: usize,
+        seconds: u64,
         at: i64,
     },
     Port {
@@ -68,6 +95,19 @@ pub enum ScanEvent {
         at: i64,
     },
     EgressCheck(String),
+    /// Adres spoza podsieci karty widoczny w odpowiedziach (inna adresacja w segmencie L2).
+    Foreign {
+        ip: IpAddr,
+        via: &'static str,
+    },
+    /// Pojedyncza obserwacja hosta spoza sond usług (PTR, DHCP, podpowiedzi).
+    Observed {
+        ip: IpAddr,
+        key: ObservationKey,
+        value: String,
+        source: Source,
+        at: i64,
+    },
     /// Wynik ręcznego sprawdzenia jednej pary port/protokół OT.
     OtChecked {
         target: SocketAddr,
@@ -125,6 +165,12 @@ impl CheckResult {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Stage {
+    /// Wykrywanie przez TCP dla tylu milczących adresów.
+    TcpPing(usize),
+    /// Zapytania PTR do DNS karty dla tylu hostów.
+    Dns(usize),
+    /// Druga runda ICMP znalazła tyle hostów; krótki skan ich portów.
+    Late(usize),
     Multicast,
     Tcp(usize),
     Udp {
@@ -140,6 +186,8 @@ pub struct Recorder {
     hosts: BTreeMap<IpAddr, Host>,
     switches: crate::domain::Register,
     pub warnings: Vec<(Option<IpAddr>, Warning)>,
+    /// Inne adresacje widoczne w segmencie: adres i źródło (mDNS, ARP przełącznika…).
+    pub foreign: BTreeMap<IpAddr, &'static str>,
 }
 
 impl Recorder {
@@ -149,6 +197,7 @@ impl Recorder {
             hosts: BTreeMap::new(),
             switches: crate::domain::Register::default(),
             warnings: Vec::new(),
+            foreign: BTreeMap::new(),
         }
     }
 
@@ -226,7 +275,14 @@ impl Recorder {
         match event {
             ScanEvent::Started { at, .. } => self.scan.started = *at,
             ScanEvent::HostUp {
-                ip, mac, via, at, ..
+                ip,
+                mac,
+                via,
+                at,
+                rtt_ms,
+                attempts,
+                ttl,
+                ..
             } => {
                 let host_id = self.host(*ip, *at);
                 let mut observe = |key, value: String| {
@@ -241,6 +297,15 @@ impl Recorder {
                 observe(ObservationKey::Ip, ip.to_string());
                 if let Some(mac) = mac {
                     observe(ObservationKey::Mac, arp::format(mac));
+                }
+                if let Some(rtt) = rtt_ms {
+                    observe(ObservationKey::Rtt, rtt.to_string());
+                }
+                if let Some(n) = attempts {
+                    observe(ObservationKey::Attempts, n.to_string());
+                }
+                if let Some(t) = ttl {
+                    observe(ObservationKey::Ttl, t.to_string());
                 }
             }
             ScanEvent::Port { target, state, at } => {
@@ -321,7 +386,36 @@ impl Recorder {
                     }),
                 }
             }
+            ScanEvent::Observed {
+                ip,
+                key,
+                value,
+                source,
+                at,
+            } => {
+                let known = self.hosts.contains_key(ip);
+                let host_id = self.host(*ip, *at);
+                if !known {
+                    self.scan.observations.push(Observation {
+                        host_id,
+                        source: *source,
+                        key: ObservationKey::Ip,
+                        value: ip.to_string(),
+                        at: *at,
+                    });
+                }
+                self.scan.observations.push(Observation {
+                    host_id,
+                    source: *source,
+                    key: *key,
+                    value: value.clone(),
+                    at: *at,
+                });
+            }
             ScanEvent::Warning { ip, warning } => self.warnings.push((*ip, warning.clone())),
+            ScanEvent::Foreign { ip, via } => {
+                self.foreign.entry(*ip).or_insert(via);
+            }
             ScanEvent::Egress {
                 station,
                 report,
@@ -361,6 +455,7 @@ impl Recorder {
                 }
             }
             ScanEvent::Progress { .. }
+            | ScanEvent::DiscoveryDone { .. }
             | ScanEvent::Stage(_)
             | ScanEvent::EgressCheck(_)
             | ScanEvent::OtChecked { .. } => {}

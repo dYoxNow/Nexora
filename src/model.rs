@@ -24,6 +24,8 @@ pub enum Source {
     LegacyAsset,
     Oui,
     OtCheck,
+    Dns,
+    Tls,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -123,6 +125,20 @@ pub enum ObservationKey {
     Gateway,
     Protocol,
     Egress,
+    /// Czas odpowiedzi w ms (ICMP albo TCP).
+    Rtt,
+    /// Liczba prób ICMP do pierwszej odpowiedzi.
+    Attempts,
+    /// Adres zauważony w odpowiedziach, spoza podsieci karty (B11).
+    ForeignIp,
+    /// Podpowiedź systemu operacyjnego (B10).
+    OsHint,
+    /// Zestaw szyfrów i wersja TLS (B4).
+    Tls,
+    /// Wersja i pozycja poświadczenia, które odpowiedziało na SNMP (B6).
+    SnmpAccess,
+    /// TTL odpowiedzi ICMP (B10).
+    Ttl,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -150,6 +166,10 @@ pub struct Scan {
     pub services: Vec<Service>,
     pub links: Vec<Link>,
     pub imports: Vec<Import>,
+    /// Zakresy zbadane w przeglądzie według segmentu (klucz pusty: sieć główna). Wypełniane
+    /// tylko dla przeglądów złożonych z wizyt; nie jest zapisywane w pliku projektu.
+    #[serde(skip)]
+    pub coverage: BTreeMap<String, Vec<String>>,
 }
 
 impl Scan {
@@ -169,6 +189,7 @@ impl Scan {
             services: Vec::new(),
             links: Vec::new(),
             imports: Vec::new(),
+            coverage: BTreeMap::new(),
         }
     }
 }
