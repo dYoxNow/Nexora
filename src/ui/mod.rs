@@ -2,6 +2,7 @@ mod audit;
 mod chrome;
 mod devices;
 mod hosts;
+mod intro;
 mod map;
 mod password;
 mod prefs;
@@ -153,6 +154,7 @@ struct App {
     segment: segments::SegmentState,
     audit: audit::AuditState,
     wizard: wizard::WizardState,
+    intro: intro::IntroState,
     profiles: profiles::ProfileState,
 }
 
@@ -221,6 +223,7 @@ impl Default for App {
             segment: Default::default(),
             audit: Default::default(),
             wizard: Default::default(),
+            intro: Default::default(),
             profiles: profiles::ProfileState::new(),
         }
     }
@@ -842,6 +845,7 @@ impl App {
         self.settings = settings;
         self.segments_window(ctx);
         self.consent_window(ctx);
+        self.intro_window(ctx);
         self.profile_dialog(ctx);
         if let Some(m) = mode {
             self.set_mode(ctx, m);

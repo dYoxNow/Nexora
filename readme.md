@@ -22,6 +22,14 @@ Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w ob
 - **Podatności offline.** Baza w `assets/vulns.tsv` jest wbudowana, a program nie łączy się z Internetem po aktualizacje. Obecna zawartość to wpisy testowe do czasu zbudowania bazy skryptem `scripts/build-vulns.ps1`.
 - **Zgoda i raport.** Przed pierwszym skanem wizyty program prosi o potwierdzenie zgody właściciela sieci i numer zlecenia. **Raport przeglądu** (ZIP z CSV i JSON) ma obok plik `.sha256`, a suma jest zapisana w projekcie.
 
+## Nowe w gałęzi 3.3 i 3.4
+
+- **Szablony i kreator.** Przy nowym projekcie kreator „3 kroki” pyta, co badasz (Zakład przemysłowy, Farma PV, Farma wiatrowa, Energetyka i podstacja, Biuro, Serwerownia i DC, Sieć domowa albo Bez szablonu), gdzie jesteś podłączony i pokazuje podsumowanie z szacowanym czasem. Szablon ustawia profil, segmenty wizyty, zmiany ważności reguł i wymagane pola rejestru zasobów. Pełne opcje są pod przyciskiem **Opcje zaawansowane**.
+- **Podsumowanie.** Po skanie otwiera się karta **Podsumowanie** z liczbami, listą rzeczy wymagających uwagi i tym, czego nie zbadano. Gdy okno nie ma fokusu, ikona na pasku zadań miga, a komunikat o końcu skanu jest w dolnym pasku.
+- **Microsoft Store.** W `packaging` jest szablon manifestu MSIX, a `scripts/package-msix.ps1` buduje pakiet z parametrami z Partner Center. Pakiet instaluje się bez uprawnień administratora. Polityka prywatności: `docs/prywatnosc.md` i `docs/privacy.md`, materiał do sklepu: `docs/store-listing.md`.
+- **Pierwsze uruchomienie.** Trzy karty o przeznaczeniu programu, zgodzie właściciela sieci i miejscu zapisu danych. Wrócisz do nich z **Pomoc → O programie**.
+- **Bez administratora.** Test statyczny pilnuje, że kod nie używa mechanizmów wymagających podniesienia uprawnień, a zadanie CI `standard-user` uruchamia program na koncie bez grupy Administratorzy.
+
 Wszystkie funkcje działają bez uprawnień administratora.
 
 ## Co zmieniło się w 3.0
