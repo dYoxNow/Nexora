@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 pub mod diff;
 pub mod domain;
+pub mod findings;
 pub mod sources;
 #[allow(unsafe_code)]
 pub mod system;
