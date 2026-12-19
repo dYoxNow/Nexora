@@ -1513,9 +1513,9 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(10., 5.);
                 self.connection_fields(ui);
                 ui.add_space(4.);
-                self.segment_field(ui);
-                ui.add_space(4.);
                 self.range_section(ui);
+                ui.add_space(4.);
+                self.segment_field(ui);
                 Self::follow_scan_focus(ui);
             });
         let footer = egui::Rect::from_min_max(area.left_bottom() - vec2(0., 46.), area.max);

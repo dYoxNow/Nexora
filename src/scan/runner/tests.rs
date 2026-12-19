@@ -1241,7 +1241,7 @@ fn hosts_without_icmp_are_found_by_tcp_reset_and_late_pings() {
 fn rtt_is_recorded_for_icmp_but_not_for_arp() {
     let mut p = plan(
         Profile::ItStandard,
-        &["192.0.2.1-192.0.2.2", "198.51.100.20"],
+        &["192.0.2.1-192.0.2.2", "198.51.100.20-198.51.100.21"],
         &[80],
     );
     p.tcp_ping = true;
@@ -1336,7 +1336,7 @@ fn silent_range_behind_the_gateway_is_explained() {
         gateway: ip([192, 0, 2, 1]),
     }));
     // A range with an answer gives no such warning.
-    let p = plan(Profile::OtSafe, &["198.51.100.20"], &[80]);
+    let p = plan(Profile::OtSafe, &["198.51.100.20-198.51.100.21"], &[80]);
     let r = run(FakeNet::lab(), &p);
     assert!(
         !warnings(&r.events)
