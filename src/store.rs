@@ -262,6 +262,7 @@ impl Store {
                 services: Vec::new(),
                 links: Vec::new(),
                 imports: Vec::new(),
+                coverage: Default::default(),
             }
         };
         scan.observations = rows(

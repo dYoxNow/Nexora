@@ -974,3 +974,93 @@ fn archive_names_are_checked_before_writing() {
     assert!(state::check_name(&"ą".repeat(81)).is_err());
     assert!(state::check_length(&PathBuf::from("a".repeat(241))).is_err());
 }
+
+fn host_scan(ip: &str, mac: &str, started: i64) -> Scan {
+    let mut s = Scan::new(started, crate::model::ScanStatus::Complete);
+    s.ranges = vec!["192.168.1.0/24".into()];
+    s.finished = Some(started + 5);
+    let id = Uuid::new_v4();
+    for (key, value) in [
+        (crate::model::ObservationKey::Ip, ip),
+        (crate::model::ObservationKey::Mac, mac),
+    ] {
+        s.observations.push(crate::model::Observation {
+            host_id: id,
+            source: crate::model::Source::Arp,
+            key,
+            value: value.into(),
+            at: started,
+        });
+    }
+    s
+}
+
+#[test]
+fn scan_keeps_profile_snapshot_and_segments_build_one_review() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("wizyta.nexora");
+    drop(Store::create(&path, "Wizyta")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    let mut profile = crate::scan::profiles::builtin("ot")
+        .unwrap()
+        .duplicate("Farma PV");
+    app.profiles.running = Some(profile.clone());
+    let a = crate::segments::Segment::new("Hala A", crate::segments::SegmentKind::Lan);
+    let b = crate::segments::Segment::new("Hala B", crate::segments::SegmentKind::Vlan);
+    app.project.segments.extend([a.clone(), b.clone()]);
+    app.segment.pick = Some(a.id);
+    let first = host_scan("192.168.1.10", "00:11:22:00:00:01", 100);
+    let first_id = first.id;
+    app.finish_review(first);
+    app.segment.pick = Some(b.id);
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:02", 200));
+    assert_eq!(app.project.reviews.len(), 1, "two segments, one review");
+    assert_eq!(app.project.reviews[0].hosts.len(), 2);
+    assert_eq!(app.project.scans.len(), 2);
+    // Second scan of the same segment starts a new review.
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:02", 300));
+    assert_eq!(app.project.reviews.len(), 2);
+    profile.limits.per_second = 5;
+    let key = format!("scan.{first_id}.profile");
+    let mut again = App::default();
+    again.open(path)?;
+    assert_eq!(again.project.reviews.len(), 2);
+    assert_eq!(again.project.segments.len(), 2);
+    assert_eq!(again.project.segment_of(first_id), a.id);
+    let saved = again.project.db.as_ref().unwrap().meta(&key)?.unwrap();
+    let snapshot: crate::scan::profiles::ScanProfile = serde_json::from_str(&saved)?;
+    assert_eq!(snapshot.name, "Farma PV");
+    assert_eq!(snapshot.limits.per_second, 20);
+    assert!(!saved.contains("community"));
+    Ok(())
+}
+
+#[test]
+fn legacy_project_opens_in_main_segment_with_same_comparison() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("stary.nexora");
+    let mut db = Store::create(&path, "Stary")?;
+    let samples = state::sample(&std::sync::atomic::AtomicBool::new(false))?;
+    for r in &samples {
+        db.save_scan(&r.scan, &r.hosts)?;
+    }
+    drop(db);
+    let mut app = App::default();
+    app.open(path)?;
+    assert_eq!(app.project.reviews.len(), samples.len());
+    assert!(
+        app.project
+            .segments
+            .iter()
+            .any(|s| s.id == crate::segments::MAIN)
+    );
+    assert!(app.project.visits.iter().all(|v| !v.is_open()));
+    let expected = crate::diff::diff(&samples[0], &samples[1]);
+    let now = crate::diff::diff(&app.project.reviews[0], &app.project.reviews[1]);
+    assert_eq!(now.added, expected.added);
+    assert_eq!(now.missing, expected.missing);
+    assert_eq!(now.unchecked, expected.unchecked);
+    assert_eq!(now.changed, expected.changed);
+    Ok(())
+}

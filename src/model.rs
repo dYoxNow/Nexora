@@ -150,6 +150,10 @@ pub struct Scan {
     pub services: Vec<Service>,
     pub links: Vec<Link>,
     pub imports: Vec<Import>,
+    /// Zakresy zbadane w przeglądzie według segmentu (klucz pusty: sieć główna). Wypełniane
+    /// tylko dla przeglądów złożonych z wizyt; nie jest zapisywane w pliku projektu.
+    #[serde(skip)]
+    pub coverage: BTreeMap<String, Vec<String>>,
 }
 
 impl Scan {
@@ -169,6 +173,7 @@ impl Scan {
             services: Vec::new(),
             links: Vec::new(),
             imports: Vec::new(),
+            coverage: BTreeMap::new(),
         }
     }
 }

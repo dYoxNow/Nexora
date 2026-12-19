@@ -544,7 +544,7 @@ fn ot_char(c: char) -> bool {
     c.is_ascii_digit() || matches!(c, ',' | ' ')
 }
 
-fn parse_ot_ports(text: &str) -> Result<Vec<u16>> {
+pub(super) fn parse_ot_ports(text: &str) -> Result<Vec<u16>> {
     ensure!(
         text.chars().all(ot_char),
         "Dozwolone są cyfry, przecinki i spacje."
@@ -609,7 +609,7 @@ fn ot_flags(o: &mut OtOptions) -> [&mut bool; 13] {
     ]
 }
 
-const OT_KEYS: [&str; 13] = [
+pub(super) const OT_KEYS: [&str; 13] = [
     "modbus", "sunspec", "s7", "mms", "opc_ua", "iec104", "dnp3", "enip", "bacnet", "fins", "fox",
     "knx", "coap",
 ];
@@ -653,7 +653,7 @@ impl App {
         Ok(())
     }
 
-    fn reset_range(&mut self) {
+    pub(super) fn reset_range(&mut self) {
         self.range = self
             .cards
             .get(self.card)
@@ -695,7 +695,7 @@ impl App {
         Ok(vec![format!("{from}-{to}")])
     }
 
-    fn set_preset(&mut self, preset: Preset) {
+    pub(super) fn set_preset(&mut self, preset: Preset) {
         self.preset = preset;
         match preset {
             Preset::Ot => self.profile = Profile::OtSafe,
@@ -724,6 +724,12 @@ impl App {
             "assume_up": self.assume_up,
             "snmp": self.snmp,
             "egress": self.egress,
+            "profile_id": self.profiles.id,
+            "udp": self.profiles.udp_ports,
+            "tcp_ping": self.profiles.tcp_ping,
+            "dns_names": self.profiles.dns_names,
+            "legacy_tls": self.profiles.legacy_tls,
+            "separation": self.profiles.separation,
         })
         .to_string()
     }
@@ -789,6 +795,26 @@ impl App {
         if let Some(value) = v["egress"].as_bool() {
             self.egress = value;
         }
+        let pr = &mut self.profiles;
+        pr.udp_ports = v["udp"].as_str().unwrap_or_default().to_owned();
+        pr.tcp_ping = v["tcp_ping"].as_bool().unwrap_or(true);
+        pr.dns_names = v["dns_names"].as_bool().unwrap_or(true);
+        pr.legacy_tls = v["legacy_tls"]
+            .as_bool()
+            .unwrap_or(self.preset == Preset::It);
+        pr.separation = v["separation"]
+            .as_bool()
+            .unwrap_or(self.preset == Preset::It);
+        let id = v["profile_id"].as_str().unwrap_or_default();
+        pr.id = if pr.list.iter().any(|p| p.id == id) {
+            id.to_owned()
+        } else {
+            match self.preset {
+                Preset::Ot => crate::scan::profiles::OT.into(),
+                Preset::It => crate::scan::profiles::IT.into(),
+                Preset::Custom => crate::scan::profiles::UNSAVED.into(),
+            }
+        };
     }
 
     fn evidence(&self, card: &Adapter, ipv6: bool) -> Ipv6Evidence {
@@ -955,7 +981,11 @@ impl App {
             .map(|p| p.addr().to_string())
             .unwrap_or_default();
         scan.ranges.clone_from(&plan.ranges);
-        scan.profile = profile_label(plan.profile).into();
+        self.profiles.running = self.current_profile().ok();
+        scan.profile = match &self.profiles.running {
+            Some(p) if !p.builtin && p.id != crate::scan::profiles::UNSAVED => p.name.clone(),
+            _ => profile_label(plan.profile).into(),
+        };
         for (k, v) in [
             ("assume_up", plan.assume_up),
             ("modbus", plan.ot.modbus),
@@ -1293,7 +1323,10 @@ impl App {
             );
         }
         known.extend(self.host_edits.values().cloned());
-        let r = correlate(scan, &self.project.reviews, &known);
+        let segment = self.take_segment();
+        let mut scan = scan;
+        crate::segments::tag(&mut scan, segment);
+        let r = correlate(scan, &self.project.scans, &known);
         let count = r.hosts.len();
         if let Some(db) = self.project.db.as_mut()
             && let Err(e) = db.save_scan(&r.scan, &r.hosts)
@@ -1306,7 +1339,20 @@ impl App {
             self.pending = Some(r);
             return count;
         }
-        self.project.reviews.push(r);
+        if let Some(snapshot) = self.profiles.running.take()
+            && let Some(db) = self.project.db.as_mut()
+            && let Ok(json) = serde_json::to_string(&snapshot)
+            && let Err(e) = db.set_meta(&format!("scan.{}.profile", r.scan.id), &json)
+        {
+            self.message = format!("{e:#}");
+        }
+        self.attach_to_visit(r.scan.id, r.scan.started, segment);
+        self.project.scans.push(r);
+        self.project.rebuild();
+        self.history.clear();
+        if let Err(e) = self.project.save_structure() {
+            self.message = format!("{e:#}");
+        }
         self.current = self.project.reviews.len() - 1;
         self.previous = self.current.checked_sub(1);
         self.reversed = false;
@@ -1362,6 +1408,8 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(10., 5.);
                 self.connection_fields(ui);
                 ui.add_space(4.);
+                self.segment_field(ui);
+                ui.add_space(4.);
                 self.range_section(ui);
                 Self::follow_scan_focus(ui);
             });
@@ -1380,6 +1428,18 @@ impl App {
                     }
                 } else {
                     ui.label(Text::new(summary).size(13.).color(p.muted));
+                    if self.live.is_none()
+                        && self.last.is_some()
+                        && self.open_visit().is_some()
+                        && ui
+                            .add(ghost(&p, "Następny segment"))
+                            .on_hover_text(
+                                "Odśwież karty i dopisz kolejny skan do bieżącego przeglądu",
+                            )
+                            .clicked()
+                    {
+                        self.action(Self::next_segment);
+                    }
                 }
                 ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
                     if self.scan_button(ui).clicked() {
@@ -1822,10 +1882,14 @@ impl App {
         let inner = ui.available_width();
         ui.horizontal(|ui| self.section_title(ui, chrome::Icon::Scan, "Profil skanu"));
         ui.add_enabled_ui(!self.busy(),|ui|{
-                let mut preset = (self.profile != Profile::PassiveOnly).then_some(self.preset);
-                if theme::segmented(&p,ui,&mut preset,&[
-                    (Some(Preset::Ot),"OT"),(Some(Preset::It),"IT"),(Some(Preset::Custom),"Własny")
-                ],inner) && let Some(value)=preset{self.set_preset(value);}
+                if self.profile != Profile::PassiveOnly {
+                    self.profile_picker(ui, inner);
+                } else {
+                    let mut preset: Option<Preset> = None;
+                    if theme::segmented(&p,ui,&mut preset,&[
+                        (Some(Preset::Ot),"OT"),(Some(Preset::It),"IT"),(Some(Preset::Custom),"Własny")
+                    ],inner) && let Some(value)=preset{self.set_preset(value);}
+                }
                 if self.profile == Profile::PassiveOnly {
                     ui.colored_label(p.warn,"Poprzedni tryb nie jest już obsługiwany. Skanowanie pozostaje wyłączone do czasu wyboru profilu.");
                     return;

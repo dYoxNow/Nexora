@@ -12,6 +12,8 @@ pub mod model;
 pub mod notices;
 pub mod reports;
 pub mod scan;
+pub mod segments;
 pub mod store;
 pub mod topology;
 pub mod ui;
+pub mod visits;

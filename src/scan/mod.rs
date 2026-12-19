@@ -11,6 +11,7 @@ pub mod icmp;
 pub mod oui;
 pub mod plan;
 pub mod probes;
+pub mod profiles;
 pub mod rate;
 pub mod runner;
 pub mod service;

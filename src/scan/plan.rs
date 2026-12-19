@@ -126,6 +126,16 @@ pub struct ScanPlan {
     pub identify: bool,
 }
 
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SnmpVersion {
+    V1,
+    V2c,
+    V3,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snmp {
     pub enabled: bool,

@@ -4,9 +4,11 @@ mod hosts;
 mod map;
 mod password;
 mod prefs;
+mod profiles;
 mod reviews;
 mod scan;
 mod search;
+mod segments;
 mod state;
 mod theme;
 mod workspace;
@@ -51,8 +53,16 @@ struct Project {
     db: Option<Store>,
     site: String,
     path: PathBuf,
+    /// Przeglądy (wizyty) złożone ze skanów; jeden wpis na wizytę.
     reviews: Vec<Review>,
     versions: Vec<Baseline>,
+    /// Pojedyncze skany zapisane w projekcie, w kolejności rozpoczęcia.
+    scans: Vec<Review>,
+    segments: Vec<crate::segments::Segment>,
+    visits: Vec<crate::visits::Visit>,
+    /// Identyfikator wizyty dla każdego wpisu `reviews`.
+    review_visits: Vec<Uuid>,
+    scan_segments: BTreeMap<Uuid, Uuid>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -132,6 +142,8 @@ struct App {
     preferred_card: Option<String>,
     saved_prefs: String,
     host_edits: BTreeMap<Uuid, Host>,
+    segment: segments::SegmentState,
+    profiles: profiles::ProfileState,
 }
 
 impl Default for App {
@@ -196,6 +208,8 @@ impl Default for App {
             preferred_card: None,
             saved_prefs: String::new(),
             host_edits: BTreeMap::new(),
+            segment: Default::default(),
+            profiles: profiles::ProfileState::new(),
         }
     }
 }
@@ -507,6 +521,18 @@ impl App {
             };
             item(ui, Some(dot), &text, p.text)
                 .on_hover_text(self.project.path.display().to_string());
+            if let Some(v) = self.open_visit() {
+                let segment = self
+                    .segment
+                    .pick
+                    .map(|id| crate::segments::name_of(&self.project.segments, id));
+                sep(ui);
+                let text = match segment {
+                    Some(name) => format!("Przegląd: {}  ·  segment {name}", v.name),
+                    None => format!("Przegląd: {}", v.name),
+                };
+                item(ui, None, &text, p.muted);
+            }
             if width > 1150.
                 && let Some(r) = self.project.reviews.get(self.current)
             {
@@ -793,6 +819,8 @@ impl App {
                 }
             });
         self.settings = settings;
+        self.segments_window(ctx);
+        self.profile_dialog(ctx);
         if let Some(m) = mode {
             self.set_mode(ctx, m);
         }
@@ -903,6 +931,7 @@ pub fn run(opening: Option<PathBuf>) -> Result<()> {
         options,
         Box::new(move |cc| {
             let mut app = App::default();
+            app.load_profiles();
             app.load_prefs();
             app.workspace.init();
             // Zapisany zakres nie jest pusty, więc karty trzeba wczytać od razu.
