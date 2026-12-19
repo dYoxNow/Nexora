@@ -1,6 +1,18 @@
-# Nexora Scan 3.0.0
+# Nexora Scan 3.1.0
 
 Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w obiektach przemysłowych i biurowych. Skanuje wybraną sieć z bezpiecznymi limitami, rozpoznaje urządzenia i usługi po ich odpowiedziach, rysuje mapę podsieci i połączeń między przełącznikami i porównuje kolejne przeglądy ze sobą. Wyniki zapisuje w jednym pliku projektu `.nexora` i eksportuje do PDF, CSV oraz JSON.
+
+## Co zmieniło się w 3.1
+
+- **Segmenty i wizyty.** Każdy skan należy do segmentu sieci (LAN, VLAN, routowany, VPN albo offline). Kilka skanów w różnych segmentach składa się w jeden przegląd. Ta sama adresacja w dwóch odseparowanych sieciach nie tworzy konfliktów, a segment, którego nie zbadano, jest oznaczony jako „Nie sprawdzono”. Projekty 3.0 otwierają się w segmencie „Sieć główna”.
+- **Profile.** OT i IT są stałe. Własny profil możesz zapisać pod inną nazwą, zmienić nazwę, zduplikować, wyeksportować i zaimportować. Profil nie zawiera community ani haseł SNMP.
+- **Wykrywanie.** Hosty bez ICMP znajdziesz przez TCP, druga runda ICMP łapie wolno odpowiadające, zapisywany jest czas odpowiedzi, a nazwy pochodzą z PTR w DNS karty. Zakres spoza podsieci karty jest sprawdzany pod kątem trasy, z podpowiedzią właściwej karty.
+- **Usługi.** TLS 1.3, zestaw szyfrów, szczegóły certyfikatu, sprawdzenie TLS 1.0, porty UDP z listy operatora.
+- **SNMP.** Wersje v1, v2c i v3 (uwierzytelnianie SHA-1 i SHA-256, prywatność AES-128), do pięciu community próbowanych po kolei. Dane dostępu są tylko w pamięci. Z przełączników czytane są stan i prędkość portów, VLAN oraz sąsiedzi CDP.
+- **IPv6 i DHCP.** Sąsiedzi IPv6 karty LAN są znajdowani przez mDNS i LLMNR. Serwer DHCP karty jest odczytywany z konfiguracji systemu bez wysyłania pakietów DHCP.
+- **Podpowiedź systemu.** Karta hosta proponuje system lub rodzaj urządzenia i czeka na **Przyjmij**.
+
+Wszystkie funkcje działają bez uprawnień administratora.
 
 ## Co zmieniło się w 3.0
 
@@ -33,7 +45,7 @@ Pełny opis pracy z programem znajduje się w [instrukcji](docs/instrukcja.md).
 | Wykrywanie hostów | ARP w sieci lokalnej karty, ICMP echo do adresów za bramą. |
 | Porty TCP | Połączenie TCP do portów z listy profilu lub z listy operatora, tylko na hostach, które odpowiedziały. Po zakończeniu jeden RST. |
 | Rozpoznawanie usług | Odczyt powitania usługi, a potem do czterech krótkich zapytań na port (np. TLS, HTTP, RDP, SMB, RTSP). Zapytania do sterowników OT (Modbus, S7, OPC UA, IEC 104, DNP3, EtherNet/IP i inne) są tylko do odczytu i domyślnie wyłączone. |
-| UDP | SNMP v2c (GET), NetBIOS, w profilu IT także DNS i NTP. WS-Discovery, SSDP i mDNS raz na skan, tylko w podsieci karty. |
+| UDP | SNMP v1, v2c i v3 (GET), NetBIOS, porty UDP z listy operatora, w profilu IT także DNS i NTP. WS-Discovery, SSDP i mDNS raz na skan, tylko w podsieci karty. |
 | Mapa L2 | Odczyt tablic IF-MIB, BRIDGE-MIB, Q-BRIDGE i LLDP-MIB z przełączników, które odpowiedziały na SNMP. |
 | Test wyjścia | Po włączeniu aplikacja zapamiętuje wybór. Sprawdza DNS karty, DNS i TCP 443 do 1.1.1.1 i 9.9.9.9, TCP po rozwiązaniu nazw oraz trasę ICMP do 8 skoków. |
 

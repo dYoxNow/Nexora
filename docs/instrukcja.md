@@ -1,4 +1,4 @@
-# Nexora Scan 3.0.0 · instrukcja
+# Nexora Scan 3.1.0 · instrukcja
 
 ## 1. Projekt
 
@@ -53,6 +53,20 @@ Jeśli wcześniej wybrano wycofany tryb pasywny, skanowanie pozostanie zablokowa
    - **Zapytania do sterowników OT** są widoczne od razu, ale każde jest domyślnie wyłączone. Każde jest tylko do odczytu, ale starsze sterowniki mogą źle reagować na nietypowy ruch. Włączaj je po uzgodnieniu z właścicielem instalacji. Puste pole przy usłudze oznacza wyłącznie domyślny port. Pola przyjmują liczby oddzielone przecinkami. Ograniczają zapytania do portów już objętych skanem. Dla UDP dostępne są tylko porty domyślne. Program zapamiętuje listy portów, ale wyłącza przełączniki OT po otwarciu projektu.
    - **Test wyjścia do Internetu** pozostaje włączony po skanie i ponownym uruchomieniu, jeśli go włączysz. Przed zmianą sieci sprawdź to ustawienie. Test sprawdza bramę, DNS karty, DNS i TCP 443 do 1.1.1.1 oraz 9.9.9.9, a także ścieżkę ICMP do 8 skoków. Karta rozwiązuje nazwy one.one.one.one i dns.quad9.net, po czym program sprawdza TCP 443 pod uzyskanymi publicznymi adresami IPv4. Bez bramy program ogranicza się do DNS karty. Szczegóły i czasy odpowiedzi znajdziesz w dzienniku, w przeglądach i w raporcie. Systemy IDS mogą zgłosić ten ruch.
 5. Przycisk **Skanuj** (F5) znajduje się na stałym pasku w prawym dolnym rogu widoku **Skan**. Dolny pasek pokazuje postęp. **Edytuj → Kopiuj dziennik** kopiuje dziennik bieżącego projektu do schowka. Włącz **Pełny dziennik**, aby uwzględnić także filtrowane porty i zamknięte usługi. Projekt przechowuje do 6000 ostatnich wpisów. **Esc** zatrzymuje skan w ciągu sekundy i zachowuje wyniki częściowe. Odłączenie kabla przerywa skan.
+
+### Segmenty i wizyty
+
+Pod zakresem znajdziesz pole **Segment**. Program proponuje segment po bramie i adresacji karty, a nową sieć zapisze jako nowy segment. **Segmenty…** pozwala nadać nazwę, rodzaj (LAN, VLAN, routowany, VPN, offline), numer VLAN, notatkę i oczekiwany serwer DHCP. **Punkt podłączenia** opisuje miejsce w szafie lub numer portu. Po skanie przycisk **Następny segment** odświeża karty i dopisuje kolejny skan do tego samego przeglądu (wizyty). Ponowny skan tego samego segmentu zaczyna nowy przegląd. Przegląd nieaktywny dłużej niż 24 godziny zamyka się sam. Segment pominięty w wizycie jest w porównaniu oznaczony jako „Nie sprawdzono”, a nie jako zniknięcie hostów.
+
+Pod zakresem program pokazuje, którędy system wyśle ruch: w podsieci karty, przez bramę karty, inną kartą (przycisk **Wybierz tę kartę**) albo wcale. Zakres bez trasy jest pomijany z ostrzeżeniem. Adresy innej adresacji zauważone w odpowiedziach multicast lub w tablicy ARP przełącznika program wypisuje z podpowiedzią **Dodaj zakres**. Dodanie adresu lub trasy w Windows wymaga uprawnień administratora, więc program tego nie robi.
+
+### Profile
+
+W panelu opcji wybierz profil z listy. **OT** i **IT** są stałe. **Duplikuj jako własny** tworzy kopię, którą możesz zmienić i zapisać (**Zapisz**, **Zapisz jako…**). Menu **…** zmienia nazwę, duplikuje, eksportuje, importuje i usuwa profile. Profile leżą w `%APPDATA%\nexora-scan\profile`. Profil nie zawiera community ani haseł. Przegląd zapamiętuje kopię użytego profilu.
+
+### SNMP v1, v2c i v3
+
+W **Odczyt SNMP** wpisz do pięciu community oddzielonych przecinkami. Program próbuje je po kolei, a w przeglądzie zapisuje tylko wersję i numer pozycji (np. „v2c · community #2”). **Spróbuj też SNMP v1** dodaje wersję 1. **SNMP v3** wymaga nazwy użytkownika oraz haseł co najmniej 8-znakowych: uwierzytelnianie SHA-1 lub SHA-256 i opcjonalnie prywatność AES-128. Community i hasła v3 zostają tylko w pamięci programu i nie trafiają do projektu, profilu ani dziennika.
 
 ### Skan przez VPN
 
