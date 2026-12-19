@@ -45,6 +45,7 @@ pub(super) struct Workspace {
     forward: Vec<Visit>,
     traveling: bool,
     pub reports: bool,
+    pub review_tab: super::audit::ReviewTab,
 }
 
 impl Workspace {

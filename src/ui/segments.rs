@@ -10,6 +10,11 @@ const VISIT_IDLE: i64 = 24 * 3600;
 
 #[derive(Default)]
 pub(super) struct SegmentState {
+    /// Potwierdzenie zgody właściciela sieci (D3): okno, stan w sesji i numer zlecenia.
+    pub consent_dialog: bool,
+    pub consent_given: bool,
+    pub consent_at: Option<i64>,
+    pub order_no: String,
     /// Segment wybrany ręcznie; `None` oznacza propozycję.
     pub pick: Option<Uuid>,
     pub proposal: Option<Proposal>,
@@ -119,6 +124,19 @@ impl App {
             }
         };
         let v = &mut visits[i];
+        if self.segment.consent_given && !v.meta.consent {
+            v.meta.consent = true;
+            v.meta.consent_at = self.segment.consent_at;
+        }
+        if v.meta.order_no.is_empty() {
+            v.meta.order_no = self.segment.order_no.trim().to_owned();
+        }
+        if v.meta.app_version.is_empty() {
+            v.meta.app_version = env!("CARGO_PKG_VERSION").to_owned();
+        }
+        if v.meta.client.is_empty() {
+            v.meta.client.clone_from(&self.project.site);
+        }
         v.scans.push(scan);
         if !v.planned_segments.is_empty() && !v.planned_segments.contains(&segment) {
             v.planned_segments.push(segment);
@@ -129,6 +147,70 @@ impl App {
         }
         self.project.scan_segments.insert(scan, segment);
         self.segment.resume = false;
+    }
+
+    /// Czy przed skanem trzeba zapytać o zgodę właściciela sieci (raz na wizytę).
+    pub(super) fn consent_needed(&self) -> bool {
+        !self.segment.consent_given && !self.open_visit().is_some_and(|v| v.meta.consent)
+    }
+
+    /// Okno potwierdzenia zgody. Po zatwierdzeniu skan rusza bez dalszych pytań.
+    pub(super) fn consent_window(&mut self, ctx: &egui::Context) {
+        if !self.segment.consent_dialog {
+            return;
+        }
+        let p = self.p;
+        let mut accept = false;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::unique("consent-dialog")).show(ctx, |ui| {
+            ui.set_width(420.);
+            ui.label(Text::new("Zgoda na badanie sieci").font(bold(17.)));
+            ui.add_space(6.);
+            ui.label(
+                Text::new(
+                    "Skan wysyła pakiety do urządzeń w badanej sieci. Wykonuj go tylko za zgodą właściciela sieci.",
+                )
+                .size(13.)
+                .color(p.muted),
+            );
+            ui.add_space(8.);
+            ui.checkbox(
+                &mut self.segment.consent_given,
+                "Mam zgodę właściciela sieci na to badanie",
+            );
+            ui.horizontal(|ui| {
+                ui.label(Text::new("Numer zlecenia").size(13.).color(p.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.segment.order_no)
+                        .min_size(vec2(0., theme::FIELD_H))
+                        .margin(Margin::ZERO)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(ui.available_width())
+                        .hint_text("opcjonalnie"),
+                );
+            });
+            ui.add_space(8.);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(self.segment.consent_given, primary(&p, "Skanuj"))
+                    .clicked()
+                {
+                    accept = true;
+                }
+                if ui.add(ghost(&p, "Anuluj")).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if cancel {
+            self.segment.consent_dialog = false;
+            self.segment.consent_given = false;
+        }
+        if accept {
+            self.segment.consent_dialog = false;
+            self.segment.consent_at = Some(crate::domain::now());
+            self.action(Self::start_scan);
+        }
     }
 
     pub(super) fn open_visit(&self) -> Option<&Visit> {

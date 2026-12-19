@@ -1,3 +1,4 @@
+mod audit;
 mod chrome;
 mod devices;
 mod hosts;
@@ -63,6 +64,9 @@ struct Project {
     /// Identyfikator wizyty dla każdego wpisu `reviews`.
     review_visits: Vec<Uuid>,
     scan_segments: BTreeMap<Uuid, Uuid>,
+    /// Decyzje operatora o ustaleniach (klucz ustalenia → decyzja).
+    decisions: BTreeMap<String, crate::findings::Decision>,
+    actions: crate::actions::Actions,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -143,6 +147,7 @@ struct App {
     saved_prefs: String,
     host_edits: BTreeMap<Uuid, Host>,
     segment: segments::SegmentState,
+    audit: audit::AuditState,
     profiles: profiles::ProfileState,
 }
 
@@ -209,6 +214,7 @@ impl Default for App {
             saved_prefs: String::new(),
             host_edits: BTreeMap::new(),
             segment: Default::default(),
+            audit: Default::default(),
             profiles: profiles::ProfileState::new(),
         }
     }
@@ -820,6 +826,7 @@ impl App {
             });
         self.settings = settings;
         self.segments_window(ctx);
+        self.consent_window(ctx);
         self.profile_dialog(ctx);
         if let Some(m) = mode {
             self.set_mode(ctx, m);

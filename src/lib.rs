@@ -6,6 +6,7 @@ pub mod sources;
 #[allow(unsafe_code)]
 pub mod system;
 
+pub mod actions;
 pub mod baseline;
 pub mod classify;
 pub mod correlate;

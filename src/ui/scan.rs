@@ -961,6 +961,10 @@ impl App {
         );
         ensure!(!self.busy(), "Skan już trwa.");
         self.scan_project().map_err(anyhow::Error::msg)?;
+        if self.consent_needed() {
+            self.segment.consent_dialog = true;
+            return Ok(());
+        }
         let planned = self.plan();
         self.full_tcp = None;
         let (mut plan, card, evidence) = planned?;
@@ -1455,6 +1459,7 @@ impl App {
         self.attach_to_visit(r.scan.id, r.scan.started, segment);
         self.project.scans.push(r);
         self.project.rebuild();
+        self.reconcile_actions();
         self.history.clear();
         if let Err(e) = self.project.save_structure() {
             self.message = format!("{e:#}");

@@ -244,9 +244,22 @@ impl Project {
         let versions = db.baselines()?;
         let segments = crate::segments::parse(db.meta(crate::segments::META)?.as_deref());
         let visits = crate::visits::parse(db.meta(crate::visits::META)?.as_deref());
+        let decisions = db
+            .meta_prefix("finding.")?
+            .into_iter()
+            .filter_map(|(k, v)| {
+                Some((
+                    k.strip_prefix("finding.")?.to_owned(),
+                    serde_json::from_str(&v).ok()?,
+                ))
+            })
+            .collect();
+        let actions = crate::actions::Actions::parse(db.meta(crate::actions::META)?.as_deref());
         let mut project = Self {
             site,
             path,
+            decisions,
+            actions,
             db: Some(db),
             scans,
             versions,

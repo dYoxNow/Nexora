@@ -227,7 +227,7 @@ const REMOTE_PORTS: [(u16, u16, &str); 6] = [
     (5650, 5650, "Supremo"),
 ];
 
-fn days_until(date: &str, now: i64) -> Option<i64> {
+pub(crate) fn days_until(date: &str, now: i64) -> Option<i64> {
     let mut p = date.trim().split('-');
     let (y, m, d): (i64, i64, i64) = (
         p.next()?.parse().ok()?,

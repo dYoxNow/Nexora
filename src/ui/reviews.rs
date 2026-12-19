@@ -291,23 +291,32 @@ impl App {
 
     pub(super) fn reviews(&mut self, ui: &mut Ui) {
         let p = self.p;
-        theme::segmented(
-            &p,
-            ui,
-            &mut self.workspace.reports,
-            &[(false, "Porównanie"), (true, "Raporty")],
-            238.,
-        );
+        let mut tab = if self.workspace.reports {
+            audit::ReviewTab::Reports
+        } else {
+            self.workspace.review_tab
+        };
+        if theme::segmented(&p, ui, &mut tab, &audit::ReviewTab::ALL, 520.) {
+            self.workspace.reports = tab == audit::ReviewTab::Reports;
+            if !self.workspace.reports {
+                self.workspace.review_tab = tab;
+            }
+        }
         ui.add_space(6.);
         ui.horizontal_top(|ui| {
             let rest = ui.available_width();
             ui.vertical(|ui| {
                 ui.set_width(rest);
                 ScrollArea::vertical()
-                    .id_salt(("comparison", self.workspace.reports))
+                    .id_salt(("comparison", tab as u8))
                     .show(ui, |ui| {
                         ui.set_width(rest - 2.);
                         self.comparison_fields(ui);
+                        match tab {
+                            audit::ReviewTab::Findings => return self.findings_tab(ui),
+                            audit::ReviewTab::Actions => return self.actions_tab(ui),
+                            _ => {}
+                        }
                         if self.workspace.reports {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.operator)
