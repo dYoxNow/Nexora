@@ -164,54 +164,56 @@ impl App {
         let (current, label, warning) = self.chosen_segment();
         let proposal_new =
             matches!(&self.segment.proposal, Some(Proposal::New(s)) if s.id == current);
-        let inner = ui.available_width();
         ui.add_enabled_ui(!self.busy() && self.project.db.is_some(), |ui| {
             ui.horizontal(|ui| {
                 ui.label(Text::new("Segment").size(13.).color(p.muted));
-                let mut pick = self.segment.pick;
-                egui::ComboBox::from_id_salt("scan-segment")
-                    .width((inner - 290.).max(160.))
-                    .selected_text(&label)
-                    .show_ui(ui, |ui| {
-                        let proposed = match &self.segment.proposal {
-                            Some(Proposal::New(s)) => Some(format!("{} (nowy)", s.name)),
-                            Some(Proposal::Existing { id, .. }) => Some(format!(
-                                "{} (propozycja)",
-                                seg::name_of(&self.project.segments, *id)
-                            )),
-                            None => None,
-                        };
-                        if let Some(text) = proposed {
-                            ui.selectable_value(&mut pick, None, text);
-                        }
-                        for s in &self.project.segments {
-                            ui.selectable_value(
-                                &mut pick,
-                                Some(s.id),
-                                format!("{} · {}", s.name, s.kind.label_pl()),
-                            );
-                        }
-                    });
-                if pick != self.segment.pick {
-                    self.segment.pick = pick;
-                }
-                if ui
-                    .add(ghost(&p, "Nowy segment…").min_size(vec2(120., theme::BUTTON_H)))
-                    .clicked()
-                {
-                    let n = self.project.segments.len() + 1;
-                    let s = Segment::new(format!("Segment {n}"), SegmentKind::Lan);
-                    self.segment.pick = Some(s.id);
-                    self.project.segments.push(s);
-                    self.segment.editor = true;
-                }
-                if ui
-                    .add(ghost(&p, "Segmenty…").min_size(vec2(100., theme::BUTTON_H)))
-                    .on_hover_text("Nazwa, rodzaj, VLAN i notatka segmentów projektu")
-                    .clicked()
-                {
-                    self.segment.editor = true;
-                }
+                // Przyciski od prawej, lista wypełnia resztę wiersza (bez wychodzenia poza panel).
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(ghost(&p, "Segmenty…").min_size(vec2(0., theme::BUTTON_H)))
+                        .on_hover_text("Nazwa, rodzaj, VLAN i notatka segmentów projektu")
+                        .clicked()
+                    {
+                        self.segment.editor = true;
+                    }
+                    if ui
+                        .add(ghost(&p, "Nowy segment…").min_size(vec2(0., theme::BUTTON_H)))
+                        .clicked()
+                    {
+                        let n = self.project.segments.len() + 1;
+                        let s = Segment::new(format!("Segment {n}"), SegmentKind::Lan);
+                        self.segment.pick = Some(s.id);
+                        self.project.segments.push(s);
+                        self.segment.editor = true;
+                    }
+                    let mut pick = self.segment.pick;
+                    egui::ComboBox::from_id_salt("scan-segment")
+                        .width(ui.available_width().max(80.))
+                        .selected_text(&label)
+                        .show_ui(ui, |ui| {
+                            let proposed = match &self.segment.proposal {
+                                Some(Proposal::New(s)) => Some(format!("{} (nowy)", s.name)),
+                                Some(Proposal::Existing { id, .. }) => Some(format!(
+                                    "{} (propozycja)",
+                                    seg::name_of(&self.project.segments, *id)
+                                )),
+                                None => None,
+                            };
+                            if let Some(text) = proposed {
+                                ui.selectable_value(&mut pick, None, text);
+                            }
+                            for s in &self.project.segments {
+                                ui.selectable_value(
+                                    &mut pick,
+                                    Some(s.id),
+                                    format!("{} · {}", s.name, s.kind.label_pl()),
+                                );
+                            }
+                        });
+                    if pick != self.segment.pick {
+                        self.segment.pick = pick;
+                    }
+                });
             });
             ui.horizontal(|ui| {
                 ui.label(Text::new("Punkt podłączenia").size(13.).color(p.muted));
@@ -220,7 +222,7 @@ impl App {
                         .min_size(vec2(0., theme::FIELD_H))
                         .margin(Margin::ZERO)
                         .align(egui::Align2::LEFT_CENTER)
-                        .desired_width((inner - 140.).max(120.))
+                        .desired_width(ui.available_width().max(80.))
                         .hint_text("np. szafa R2, port 14 (opcjonalnie)"),
                 );
             });
