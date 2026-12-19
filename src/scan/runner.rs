@@ -101,6 +101,7 @@ struct Ctx {
     identify: bool,
     egress: bool,
     tcp_ping: bool,
+    udp_ports: Vec<u16>,
     dns_names: bool,
     legacy_tls: bool,
     gateway_ok: AtomicBool,
@@ -158,6 +159,7 @@ pub fn start(
         identify: plan.identify,
         egress: plan.egress,
         tcp_ping: plan.tcp_ping,
+        udp_ports: plan.udp_ports.clone(),
         dns_names: plan.dns_names,
         legacy_tls: plan.legacy_tls && plan.profile != Profile::OtSafe,
         gateway_ok: AtomicBool::new(false),
@@ -966,7 +968,7 @@ impl Ctx {
     }
 
     fn udp(&self, limits: &SafetyLimits, hosts: &[IpAddr]) -> Vec<(IpAddr, String)> {
-        let probes: Vec<UdpProbe> = UNICAST
+        let mut probes: Vec<UdpProbe> = UNICAST
             .iter()
             .flat_map(|p| match p.id {
                 "snmp" if self.snmp.enabled => vec![*p],
@@ -983,6 +985,27 @@ impl Ctx {
                 _ => vec![],
             })
             .collect();
+        // Porty UDP z listy operatora: właściwa sonda z katalogu albo pusty datagram.
+        // Porty OT po UDP tylko przy włączonym zapytaniu OT (jak dla TCP).
+        for &port in &self.udp_ports {
+            if probes.iter().any(|p| p.port == port) {
+                continue;
+            }
+            if let Some(p) = UNICAST.iter().find(|p| p.port == port) {
+                let ot = OtOptions::default_port(p.id).is_some();
+                if (ot && !self.ot.enabled(p.id)) || (p.id == "snmp" && !self.snmp.enabled) {
+                    continue;
+                }
+                probes.push(*p);
+            } else if !service::ot_port(port) {
+                probes.push(UdpProbe {
+                    id: "udp",
+                    port,
+                    request: |_| Vec::new(),
+                    parse: |_| None,
+                });
+            }
+        }
         if probes.is_empty() {
             return Vec::new();
         }

@@ -1368,3 +1368,40 @@ fn foreign_addresses_from_multicast_replies_are_listed() {
     r.events.iter().for_each(|e| recorder.push(e));
     assert_eq!(recorder.foreign.len(), 1);
 }
+
+#[test]
+fn operator_udp_ports_report_open_and_closed_but_skip_ot_without_query() {
+    use crate::scan::fake::Responder;
+    let mut net = site();
+    let plc = net.hosts.get_mut(&ip([192, 0, 2, 10])).unwrap();
+    plc.udp.insert(9999, Responder::fixed(b"hello"));
+    plc.udp.insert(9997, Responder::new(|_| None));
+    plc.udp.insert(47808, Responder::fixed(b"bacnet"));
+    let mut p = identifying(OtOptions::default());
+    p.udp_ports = vec![9999, 9998, 9997, 47808, 2222];
+    let r = run(net, &p);
+    let udp: Vec<(u16, PortState)> = r
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            ScanEvent::Service {
+                target,
+                proto: "udp",
+                state,
+                ..
+            } if target.ip() == ip([192, 0, 2, 10]) => Some((target.port(), *state)),
+            _ => None,
+        })
+        .collect();
+    assert!(udp.contains(&(9999, PortState::Open)), "{udp:?}");
+    assert!(udp.contains(&(9998, PortState::Closed)), "{udp:?}");
+    assert!(!udp.iter().any(|(port, _)| *port == 9997), "{udp:?}");
+    let packets = r.net.packets();
+    assert!(
+        !packets
+            .iter()
+            .any(|p| p.kind == Kind::Udp && [47808, 2222].contains(&p.port)),
+        "porty OT po UDP bez włączonego zapytania"
+    );
+    assert!(peak(&packets) <= 20);
+}
