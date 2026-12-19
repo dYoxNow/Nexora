@@ -652,6 +652,7 @@ impl App {
     fn shell(&mut self, root: &mut Ui) {
         let ctx = root.ctx().clone();
         self.poll_scan(&ctx);
+        self.poll_separation(&ctx);
         if self.workspace.deletion.is_none()
             && self.workspace.rename.is_none()
             && self.password.is_none()

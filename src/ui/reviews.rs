@@ -277,6 +277,19 @@ impl App {
                 });
                 ui.add_space(4.);
             }
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [150., 36.],
+                    egui::Label::new(Text::new("Raport przeglądu").color(p.text)),
+                );
+                if ui
+                    .add_enabled(saved, theme::primary(&p, "ZIP + SHA-256"))
+                    .on_hover_text("Ustalenia, plan działań i rejestr zasobów. Raport zawiera dowody, nie stwierdza zgodności.")
+                    .clicked()
+                {
+                    self.action(Self::make_review_report);
+                }
+            });
             if !saved {
                 theme::caption(
                     &p,
@@ -296,7 +309,7 @@ impl App {
         } else {
             self.workspace.review_tab
         };
-        if theme::segmented(&p, ui, &mut tab, &audit::ReviewTab::ALL, 520.) {
+        if theme::segmented(&p, ui, &mut tab, &audit::ReviewTab::ALL, 610.) {
             self.workspace.reports = tab == audit::ReviewTab::Reports;
             if !self.workspace.reports {
                 self.workspace.review_tab = tab;
@@ -315,6 +328,7 @@ impl App {
                         match tab {
                             audit::ReviewTab::Findings => return self.findings_tab(ui),
                             audit::ReviewTab::Actions => return self.actions_tab(ui),
+                            audit::ReviewTab::Separation => return self.separation_tab(ui),
                             _ => {}
                         }
                         if self.workspace.reports {

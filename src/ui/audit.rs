@@ -5,6 +5,7 @@ use crate::{
     actions::{Actions, Status},
     findings::{self, Context, Decision, DecisionState, Finding, Severity},
     reports::offline::identities,
+    scan::separation::{self, Cell, Matrix, Verdict},
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -13,14 +14,16 @@ pub enum ReviewTab {
     Compare,
     Findings,
     Actions,
+    Separation,
     Reports,
 }
 
 impl ReviewTab {
-    pub const ALL: [(Self, &'static str); 4] = [
+    pub const ALL: [(Self, &'static str); 5] = [
         (Self::Compare, "Porównanie"),
         (Self::Findings, "Ustalenia"),
         (Self::Actions, "Plan działań"),
+        (Self::Separation, "Separacja"),
         (Self::Reports, "Raporty"),
     ];
 }
@@ -34,6 +37,10 @@ pub(super) struct AuditState {
     pub deciding: Option<DecisionState>,
     pub note: String,
     pub new_action: String,
+    /// Macierz separacji wizyty: (wizyta, wynik).
+    matrix: Option<(Uuid, Matrix)>,
+    pub cell: Option<(Uuid, Uuid)>,
+    separation: Option<std::sync::mpsc::Receiver<Vec<Cell>>>,
 }
 
 fn color(p: &Palette, s: Severity) -> egui::Color32 {
@@ -48,6 +55,7 @@ fn color(p: &Palette, s: Severity) -> egui::Color32 {
 impl App {
     /// Ustalenia bieżącego przeglądu; liczone z danych, zapamiętane do zmiany przeglądu.
     pub(super) fn findings_of(&mut self, index: usize) -> Vec<Finding> {
+        let reachable = self.matrix_of(index).reachable();
         let Some(r) = self.project.reviews.get(index) else {
             return Vec::new();
         };
@@ -57,8 +65,23 @@ impl App {
         {
             return list.clone();
         }
+        let parts: Vec<(&crate::classify::Review, Uuid)> = self
+            .project
+            .visit_at(index)
+            .map(|v| {
+                self.project
+                    .scans
+                    .iter()
+                    .filter(|s| v.scans.contains(&s.scan.id))
+                    .filter_map(|s| Some((s, *self.project.scan_segments.get(&s.scan.id)?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let r = &self.project.reviews[index];
         let ctx = Context {
             segments: &self.project.segments,
+            reachable,
+            bridges: crate::bridges::detect(&parts),
             now: crate::domain::now(),
             vulns: crate::vulns::scan(&r.scan, &r.hosts),
             ..Context::default()
@@ -112,6 +135,232 @@ impl App {
         }
         self.project.decisions.remove(key);
         Ok(())
+    }
+
+    /// Raport przeglądu (D4): ZIP z ustaleniami, planem i aktywami oraz plik `.sha256`.
+    pub(super) fn make_review_report(&mut self) -> Result<()> {
+        use crate::reports::review;
+        let findings = self.findings_of(self.current);
+        let r = self
+            .project
+            .reviews
+            .get(self.current)
+            .context("Brak przeglądu do raportu.")?;
+        let names = identities(r);
+        let input = review::Input {
+            site: &self.project.site,
+            operator: &self.operator,
+            visit: self.project.visit_at(self.current),
+            review: r,
+            findings: &findings,
+            decisions: &self.project.decisions,
+            actions: &self.project.actions,
+            names: &names,
+            now: crate::domain::now(),
+        };
+        let data = review::bundle(&input)?;
+        let name = self.export_name("Audit");
+        let Some((path, replace)) = self.ask_save(&name, "zip") else {
+            self.message = "Anulowano zapis.".into();
+            return Ok(());
+        };
+        state::write_file(&path, &data, replace)?;
+        let file = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let line = review::sha256_line(&data, &file)?;
+        let sum = path.with_file_name(format!("{file}.sha256"));
+        state::write_file(&sum, line.as_bytes(), true)?;
+        let entry = serde_json::json!({
+            "file": file,
+            "sha256": review::sha256_hex(&data)?,
+            "at": crate::domain::now(),
+        });
+        if let Some(db) = self.project.db.as_mut() {
+            let mut list: Vec<serde_json::Value> = db
+                .meta("reports")?
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
+            list.push(entry);
+            db.set_meta("reports", &serde_json::to_string(&list)?)?;
+        }
+        self.message = format!("Zapisano {} i sumę SHA-256.", path.display());
+        Ok(())
+    }
+
+    /// Macierz separacji wizyty bieżącego przeglądu (z projektu, zapamiętana w sesji).
+    pub(super) fn matrix_of(&mut self, review: usize) -> Matrix {
+        let Some(visit) = self.project.visit_at(review).map(|v| v.id) else {
+            return Matrix::default();
+        };
+        if let Some((id, m)) = &self.audit.matrix
+            && *id == visit
+        {
+            return m.clone();
+        }
+        let m = self
+            .project
+            .db
+            .as_ref()
+            .and_then(|db| db.meta(&separation::meta_key(visit)).ok().flatten())
+            .map(|t| Matrix::parse(Some(&t)))
+            .unwrap_or_default();
+        self.audit.matrix = Some((visit, m.clone()));
+        m
+    }
+
+    /// Uruchamia test separacji z bieżącej karty w osobnym wątku (C4). Tylko ICMP i
+    /// połączenia TCP na znane otwarte porty, w limitach wybranego profilu.
+    pub(super) fn start_separation(&mut self) -> Result<()> {
+        ensure!(self.audit.separation.is_none(), "Test separacji już trwa.");
+        ensure!(
+            self.profile != crate::scan::plan::Profile::PassiveOnly,
+            "Wybierz profil przed testem separacji."
+        );
+        let (_, card, _) = self.plan()?;
+        let source = crate::scan::plan::source_prefix(&card)
+            .context("Karta nie ma adresu IPv4, z którego można testować.")?;
+        let (from, _, _) = self.chosen_segment();
+        let mut latest: BTreeMap<Uuid, &crate::classify::Review> = BTreeMap::new();
+        for r in &self.project.scans {
+            if let Some(seg) = self.project.scan_segments.get(&r.scan.id)
+                && *seg != from
+            {
+                latest.insert(*seg, r);
+            }
+        }
+        let targets: Vec<separation::Target> = latest
+            .into_iter()
+            .flat_map(|(seg, r)| separation::targets_of(seg, r))
+            .collect();
+        ensure!(
+            !targets.is_empty(),
+            "Brak znanych hostów w innych segmentach. Przeskanuj najpierw pozostałe segmenty."
+        );
+        let profile = self.profile;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.audit.separation = Some(rx);
+        std::thread::spawn(move || {
+            let api = crate::system::WindowsNet;
+            let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let limits = crate::scan::rate::SafetyLimits::new(profile, flag.clone());
+            let cells = separation::run(
+                &api,
+                &limits,
+                source,
+                from,
+                &targets,
+                crate::domain::now(),
+                &|| flag.load(std::sync::atomic::Ordering::Acquire),
+            );
+            let _ = tx.send(cells);
+        });
+        self.message = "Test separacji trwa…".into();
+        Ok(())
+    }
+
+    pub(super) fn poll_separation(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.audit.separation else {
+            return;
+        };
+        ctx.request_repaint_after(std::time::Duration::from_millis(300));
+        use std::sync::mpsc::TryRecvError;
+        let cells = match rx.try_recv() {
+            Ok(cells) => cells,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Vec::new(),
+        };
+        self.audit.separation = None;
+        self.action(|a| a.store_separation(cells));
+    }
+
+    fn store_separation(&mut self, cells: Vec<Cell>) -> Result<()> {
+        let visit = self
+            .project
+            .visit_at(self.current)
+            .map(|v| v.id)
+            .context("Brak wizyty, do której można zapisać test separacji.")?;
+        let mut m = self.matrix_of(self.current);
+        m.v = 1;
+        m.cells
+            .retain(|old| !cells.iter().any(|c| c.from == old.from && c.to == old.to));
+        let count = cells.len();
+        m.cells.extend(cells);
+        if let Some(db) = self.project.db.as_mut() {
+            db.set_meta(&separation::meta_key(visit), &m.to_json())?;
+        }
+        self.audit.matrix = Some((visit, m));
+        self.audit.cache = None;
+        self.message = format!("Test separacji zakończony: {count} par segmentów.");
+        Ok(())
+    }
+
+    pub(super) fn separation_tab(&mut self, ui: &mut Ui) {
+        let p = self.p;
+        let m = self.matrix_of(self.current);
+        ui.label(Text::new("Separacja segmentów").font(bold(16.)));
+        ui.add_space(4.);
+        theme::caption(
+            &p,
+            ui,
+            "Z tego miejsca: jedno ICMP i połączenie TCP na znane otwarte porty. Bez zapytań OT.",
+        );
+        ui.add_space(8.);
+        let running = self.audit.separation.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(!running && !self.busy(), primary(&p, "Zbadaj separację"))
+                .clicked()
+            {
+                self.action(Self::start_separation);
+            }
+            if running {
+                ui.spinner();
+            }
+        });
+        ui.add_space(8.);
+        if m.cells.is_empty() {
+            theme::caption(&p, ui, "Brak wyniku dla tej wizyty.");
+            return;
+        }
+        let name = |id: Uuid| crate::segments::name_of(&self.project.segments, id);
+        let mut open = self.audit.cell;
+        for c in &m.cells {
+            let (text, fg) = match c.verdict() {
+                Verdict::Isolated => (c.verdict().label(), p.good),
+                Verdict::Partial => (c.verdict().label(), p.warn),
+                Verdict::Open => (c.verdict().label(), p.bad),
+                Verdict::Unknown => (c.verdict().label(), p.muted),
+            };
+            theme::card(&p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let head = ui.horizontal(|ui| {
+                    ui.label(
+                        Text::new(format!("{} → {}", name(c.from), name(c.to))).font(bold(13.)),
+                    );
+                    theme::pill(ui, text, p.bg, fg);
+                    theme::caption(&p, ui, &format!("sprawdzono {} hostów", c.tested));
+                });
+                if head.response.interact(egui::Sense::click()).clicked() {
+                    open = if open == Some((c.from, c.to)) {
+                        None
+                    } else {
+                        Some((c.from, c.to))
+                    };
+                }
+                if open == Some((c.from, c.to)) {
+                    let reached = c.reached();
+                    if reached.is_empty() {
+                        ui.colored_label(p.muted, "Nic nie odpowiedziało.");
+                    }
+                    for line in reached {
+                        ui.label(line);
+                    }
+                }
+            });
+            ui.add_space(6.);
+        }
+        self.audit.cell = open;
     }
 
     pub(super) fn findings_tab(&mut self, ui: &mut Ui) {
