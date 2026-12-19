@@ -3,7 +3,10 @@
 
 use super::scan::{OT_KEYS, Preset, parse_ot_ports, parse_ports, port_list};
 use super::*;
+use crate::scan::plan::SnmpVersion;
+use crate::scan::probes::snmpv3::{AuthProto, Credentials, PrivProto};
 use crate::scan::profiles::{self, IT, Library, OT, ScanProfile, UNSAVED};
+use zeroize::Zeroizing;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Dialog {
@@ -23,6 +26,14 @@ pub(super) struct ProfileState {
     pub dns_names: bool,
     pub legacy_tls: bool,
     pub separation: bool,
+    /// SNMP: dodatkowe wersje i dane v3. Hasła tylko w pamięci, nigdy w pliku.
+    pub snmp_v1: bool,
+    pub snmp_v3: bool,
+    pub v3_user: String,
+    pub v3_auth: AuthProto,
+    pub v3_auth_pass: String,
+    pub v3_priv: PrivProto,
+    pub v3_priv_pass: String,
     /// Kopia profilu uruchomionego skanu (zapisywana w meta przy zapisie skanu).
     pub running: Option<ScanProfile>,
 }
@@ -33,8 +44,35 @@ impl ProfileState {
             id: OT.into(),
             tcp_ping: true,
             dns_names: true,
+            v3_auth: AuthProto::Sha1,
+            v3_priv: PrivProto::Aes128,
             ..Default::default()
         }
+    }
+
+    pub fn versions(&self) -> Vec<SnmpVersion> {
+        let mut v = vec![SnmpVersion::V2c];
+        if self.snmp_v1 {
+            v.push(SnmpVersion::V1);
+        }
+        if self.snmp_v3 {
+            v.push(SnmpVersion::V3);
+        }
+        v
+    }
+
+    pub fn credentials(&self) -> Option<Credentials> {
+        self.snmp_v3.then(|| Credentials {
+            user: self.v3_user.trim().to_owned(),
+            auth: self.v3_auth,
+            auth_pass: Zeroizing::new(self.v3_auth_pass.clone()),
+            privacy: if self.v3_auth == AuthProto::None {
+                PrivProto::None
+            } else {
+                self.v3_priv
+            },
+            priv_pass: Zeroizing::new(self.v3_priv_pass.clone()),
+        })
     }
 }
 
@@ -91,6 +129,7 @@ impl App {
             let mut p = p;
             p.assume_up = self.assume_up;
             p.snmp = self.snmp;
+            p.snmp_versions = self.profiles.versions();
             p.egress = self.egress;
             p.tcp_ping = self.profiles.tcp_ping;
             p.dns_names = self.profiles.dns_names;
@@ -127,7 +166,7 @@ impl App {
             dns_names: self.profiles.dns_names,
             legacy_tls: self.profiles.legacy_tls,
             snmp: self.snmp,
-            snmp_versions: base.map(|p| p.snmp_versions).unwrap_or_default(),
+            snmp_versions: self.profiles.versions(),
             ot_ports,
             egress: self.egress,
             separation: self.profiles.separation,
@@ -154,6 +193,8 @@ impl App {
         self.profiles.udp_ports = join(&p.udp_ports);
         self.assume_up = p.assume_up;
         self.snmp = p.snmp;
+        self.profiles.snmp_v1 = p.snmp_versions.contains(&SnmpVersion::V1);
+        self.profiles.snmp_v3 = p.snmp_versions.contains(&SnmpVersion::V3);
         self.egress = p.egress;
         self.profiles.tcp_ping = p.tcp_ping;
         self.profiles.dns_names = p.dns_names;

@@ -1405,3 +1405,64 @@ fn operator_udp_ports_report_open_and_closed_but_skip_ot_without_query() {
     );
     assert!(peak(&packets) <= 20);
 }
+
+fn snmp_site(community: &'static str) -> FakeNet {
+    use crate::scan::fake::Responder;
+    use crate::scan::snmp_walk::agent::{Mib, answer, put};
+    let mut mib = Mib::new();
+    put(
+        &mut mib,
+        &[1, 3, 6, 1, 2, 1, 1, 1, 0],
+        &[],
+        0x04,
+        b"Router OS",
+    );
+    put(&mut mib, &[1, 3, 6, 1, 2, 1, 1, 5, 0], &[], 0x04, b"gw-1");
+    let mut net = site();
+    let gw = net.hosts.get_mut(&ip([192, 0, 2, 1])).unwrap();
+    gw.udp.insert(
+        161,
+        Responder::new(move |req| answer(&mib, community.as_bytes(), req)),
+    );
+    net
+}
+
+fn snmp_access_of(scan: &Scan) -> Vec<String> {
+    scan.observations
+        .iter()
+        .filter(|o| o.key == crate::model::ObservationKey::SnmpAccess)
+        .map(|o| o.value.clone())
+        .collect()
+}
+
+#[test]
+fn snmp_tries_communities_in_order_and_records_only_the_position() {
+    let mut p = identifying(OtOptions::default());
+    p.snmp.communities = vec!["zla".into(), "tajna-nazwa".into(), "public".into()];
+    let r = run(snmp_site("tajna-nazwa"), &p);
+    let scan = record(&r.events);
+    assert_eq!(snmp_access_of(&scan), vec!["v2c · community #2".to_owned()]);
+    let all = format!("{:?}", scan.observations);
+    assert!(!all.contains("tajna-nazwa"), "community w danych skanu");
+    let packets = r.net.packets();
+    assert!(peak(&packets) <= 20);
+}
+
+#[test]
+fn snmp_v1_is_used_only_when_listed_and_labelled() {
+    use crate::scan::plan::SnmpVersion;
+    let mut p = identifying(OtOptions::default());
+    p.snmp.versions = vec![SnmpVersion::V1];
+    let r = run(snmp_site("public"), &p);
+    assert_eq!(
+        snmp_access_of(&record(&r.events)),
+        vec!["v1 · community #1".to_owned()]
+    );
+}
+
+#[test]
+fn snmp_wrong_community_reports_nothing_and_does_not_break_the_scan() {
+    let r = run(snmp_site("inna"), &identifying(OtOptions::default()));
+    assert_eq!(r.status, ScanStatus::Complete);
+    assert!(snmp_access_of(&record(&r.events)).is_empty());
+}

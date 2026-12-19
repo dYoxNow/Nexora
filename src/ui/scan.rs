@@ -738,6 +738,8 @@ impl App {
             "dns_names": self.profiles.dns_names,
             "legacy_tls": self.profiles.legacy_tls,
             "separation": self.profiles.separation,
+            "snmp_v1": self.profiles.snmp_v1,
+            "snmp_v3": self.profiles.snmp_v3,
         })
         .to_string()
     }
@@ -810,6 +812,8 @@ impl App {
         pr.legacy_tls = v["legacy_tls"]
             .as_bool()
             .unwrap_or(self.preset == Preset::It);
+        pr.snmp_v1 = v["snmp_v1"].as_bool().unwrap_or(false);
+        pr.snmp_v3 = v["snmp_v3"].as_bool().unwrap_or(false);
         pr.separation = v["separation"]
             .as_bool()
             .unwrap_or(self.preset == Preset::It);
@@ -841,7 +845,7 @@ impl App {
         evidence
     }
 
-    fn plan(&self) -> Result<(ScanPlan, Adapter, Ipv6Evidence)> {
+    pub(super) fn plan(&self) -> Result<(ScanPlan, Adapter, Ipv6Evidence)> {
         let card = self
             .cards
             .get(self.card)
@@ -877,13 +881,33 @@ impl App {
         } else {
             vec![]
         };
+        let communities: Vec<String> = self
+            .community
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+            .collect();
+        ensure!(
+            communities.len() <= crate::scan::plan::MAX_COMMUNITIES,
+            "Najwyżej {} community SNMP.",
+            crate::scan::plan::MAX_COMMUNITIES
+        );
+        let v3 = self.profiles.credentials();
+        if self.snmp
+            && let Some(c) = &v3
+        {
+            c.validate().map_err(|e| anyhow::anyhow!(e))?;
+        }
         plan.snmp = crate::scan::plan::Snmp {
             enabled: self.snmp,
-            community: if self.community.trim().is_empty() {
-                "public".into()
+            communities: if communities.is_empty() {
+                vec!["public".into()]
             } else {
-                self.community.trim().into()
+                communities
             },
+            versions: self.profiles.versions(),
+            v3,
         };
         plan.egress = self.egress && self.profile != Profile::PassiveOnly;
         plan.tcp_ping = self.profiles.tcp_ping;
@@ -1540,6 +1564,81 @@ impl App {
         });
     }
 
+    /// Dane dostępu SNMP. Community i hasła v3 nie są zapisywane w projekcie ani w profilu.
+    fn snmp_fields(&mut self, ui: &mut Ui, inner: f32) {
+        use crate::scan::probes::snmpv3::{AuthProto, PrivProto};
+        let p = self.p;
+        ui.horizontal(|ui| {
+            ui.label(Text::new("Community").size(13.).color(p.muted));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.community)
+                    .min_size(vec2(0., theme::FIELD_H))
+                    .margin(Margin::ZERO)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .desired_width((inner - 110.).max(100.))
+                    .hint_text("public, private (do 5, po przecinku)"),
+            )
+            .on_hover_text("Próbowane po kolei. Nie są zapisywane w projekcie ani w profilu.");
+        });
+        theme::switch_row(&p, ui, &mut self.profiles.snmp_v1, "Spróbuj też SNMP v1");
+        theme::switch_row(
+            &p,
+            ui,
+            &mut self.profiles.snmp_v3,
+            "SNMP v3 (użytkownik i hasła)",
+        );
+        if !self.profiles.snmp_v3 {
+            return;
+        }
+        let pr = &mut self.profiles;
+        let width = (inner - 150.).max(100.);
+        let field = |ui: &mut Ui, label: &str, text: &mut String, secret: bool| {
+            ui.horizontal(|ui| {
+                ui.label(Text::new(label).size(13.).color(p.muted));
+                ui.add(
+                    egui::TextEdit::singleline(text)
+                        .min_size(vec2(0., theme::FIELD_H))
+                        .margin(Margin::ZERO)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .password(secret)
+                        .desired_width(width),
+                );
+            });
+        };
+        field(ui, "Użytkownik", &mut pr.v3_user, false);
+        ui.horizontal(|ui| {
+            ui.label(Text::new("Uwierzytelnianie").size(13.).color(p.muted));
+            egui::ComboBox::from_id_salt("snmp-auth")
+                .selected_text(pr.v3_auth.label())
+                .show_ui(ui, |ui| {
+                    for a in [AuthProto::None, AuthProto::Sha1, AuthProto::Sha256] {
+                        ui.selectable_value(&mut pr.v3_auth, a, a.label());
+                    }
+                });
+        });
+        if pr.v3_auth != AuthProto::None {
+            field(ui, "Hasło", &mut pr.v3_auth_pass, true);
+            ui.horizontal(|ui| {
+                ui.label(Text::new("Prywatność").size(13.).color(p.muted));
+                egui::ComboBox::from_id_salt("snmp-priv")
+                    .selected_text(pr.v3_priv.label())
+                    .show_ui(ui, |ui| {
+                        for a in [PrivProto::None, PrivProto::Aes128] {
+                            ui.selectable_value(&mut pr.v3_priv, a, a.label());
+                        }
+                    });
+            });
+            if pr.v3_priv != PrivProto::None {
+                field(ui, "Hasło prywatności", &mut pr.v3_priv_pass, true);
+            }
+        }
+        ui.label(
+            Text::new("Dane v3 zostają tylko w pamięci programu.")
+                .size(12.5)
+                .color(p.muted),
+        );
+    }
+
     fn controller_options(&mut self, ui: &mut Ui) {
         let p = self.p;
         ui.horizontal(|ui| {
@@ -1994,20 +2093,10 @@ impl App {
                         &mut self.assume_up,
                         "Porty także na adresach bez odpowiedzi ARP/ICMP",
                     );
-                    ui.horizontal(|ui| {
-                        theme::switch_row(&p, ui, &mut self.snmp, "Odczyt SNMP (tylko GET)");
-                        if self.snmp {
-                            ui.with_layout(Flow::right_to_left(Align::Center), |ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.community)
-    .min_size(egui::vec2(0., theme::FIELD_H))
-                                        .desired_width(110.)
-                                        .hint_text("public"),
-                                )
-                                .on_hover_text("Community SNMP. Nie jest zapisywane w projekcie.");
-                            });
-                        }
-                    });
+                    theme::switch_row(&p, ui, &mut self.snmp, "Odczyt SNMP (tylko GET)");
+                    if self.snmp {
+                        self.snmp_fields(ui, inner);
+                    }
                     theme::switch_row(
                         &p,
                         ui,

@@ -4,9 +4,11 @@ use std::net::IpAddr;
 use uuid::Uuid;
 
 use super::oui;
+use super::plan::SnmpVersion;
 use super::probes::ber;
+use super::probes::snmpv3::{Reply, Session};
 use super::probes::text;
-use super::probes::udp::{Bind, snmp_bulk, snmp_get, snmp_response};
+use super::probes::udp::{Bind, snmp_bulk, snmp_get, snmp_get_v1, snmp_next_v1, snmp_response};
 use crate::domain::{Fields, Record, Time};
 
 pub const IF_NAME: &[u32] = &[1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 1];
@@ -36,37 +38,87 @@ const LLDP_TTL: &str = "120";
 
 type Column = BTreeMap<Vec<u32>, Bind>;
 
+/// Sposób dostępu do agenta: community (v1/v2c) albo sesja v3.
+pub enum Access<'a> {
+    Community {
+        version: SnmpVersion,
+        community: &'a [u8],
+    },
+    V3(&'a Session),
+}
+
 pub struct Walker<'a> {
     ask: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
-    community: &'a [u8],
+    access: Access<'a>,
     id: i64,
     left: usize,
 }
 
 impl<'a> Walker<'a> {
     pub fn new(community: &'a [u8], ask: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>) -> Self {
+        Self::with(
+            Access::Community {
+                version: SnmpVersion::V2c,
+                community,
+            },
+            ask,
+        )
+    }
+
+    pub fn with(access: Access<'a>, ask: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>) -> Self {
         Self {
             ask,
-            community,
+            access,
             id: 0x4e59,
             left: REQUESTS,
         }
     }
 
-    fn send(&mut self, request: impl FnOnce(i64) -> Vec<u8>) -> Option<Vec<Bind>> {
+    fn send(&mut self, bulk: bool, oid: &[u32]) -> Option<Vec<Bind>> {
         if self.left == 0 {
             return None;
         }
         self.left -= 1;
         self.id = self.id.wrapping_add(1) & 0x7fff_ffff;
         let id = self.id;
-        let reply = (self.ask)(&request(id))?;
-        snmp_response(&reply, id)
+        let request = match &self.access {
+            Access::Community {
+                version: SnmpVersion::V1,
+                community,
+            } => {
+                if bulk {
+                    snmp_next_v1(community, id, oid)
+                } else {
+                    snmp_get_v1(community, id, &[oid])
+                }
+            }
+            Access::Community { community, .. } => {
+                if bulk {
+                    snmp_bulk(community, id, oid)
+                } else {
+                    snmp_get(community, id, &[oid])
+                }
+            }
+            Access::V3(s) => {
+                if bulk {
+                    s.bulk(id, oid)?
+                } else {
+                    s.get(id, &[oid])?
+                }
+            }
+        };
+        let reply = (self.ask)(&request)?;
+        match &self.access {
+            Access::V3(s) => match s.parse(&reply, id)? {
+                Reply::Binds(b) => Some(b),
+                Reply::Report { .. } => None,
+            },
+            _ => snmp_response(&reply, id),
+        }
     }
 
     pub fn get(&mut self, oid: &[u32]) -> Option<Bind> {
-        let community = self.community;
-        self.send(|id| snmp_get(community, id, &[oid]))?
+        self.send(false, oid)?
             .into_iter()
             .find(|b| b.oid == oid && !matches!(b.tag, 0x80..=0x82))
     }
@@ -74,9 +126,8 @@ impl<'a> Walker<'a> {
     pub fn column(&mut self, root: &[u32]) -> Column {
         let mut out = Column::new();
         let mut from = root.to_vec();
-        let community = self.community;
         while out.len() < ROWS {
-            let Some(binds) = self.send(|id| snmp_bulk(community, id, &from)) else {
+            let Some(binds) = self.send(true, &from) else {
                 break;
             };
             let mut last = None;

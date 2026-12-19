@@ -147,14 +147,22 @@ pub enum SnmpVersion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snmp {
     pub enabled: bool,
-    pub community: String,
+    /// Do 5 community, próbowane po kolei. Tylko w pamięci.
+    pub communities: Vec<String>,
+    /// Kolejność prób: v2c i v1 (community) oraz v3 (jeśli podano użytkownika).
+    pub versions: Vec<SnmpVersion>,
+    pub v3: Option<crate::scan::probes::snmpv3::Credentials>,
 }
+
+pub const MAX_COMMUNITIES: usize = 5;
 
 impl Default for Snmp {
     fn default() -> Self {
         Self {
             enabled: true,
-            community: "public".into(),
+            communities: vec!["public".into()],
+            versions: vec![SnmpVersion::V2c],
+            v3: None,
         }
     }
 }

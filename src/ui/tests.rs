@@ -1064,3 +1064,32 @@ fn legacy_project_opens_in_main_segment_with_same_comparison() -> Result<()> {
     assert_eq!(now.changed, expected.changed);
     Ok(())
 }
+
+#[test]
+fn snmp_secrets_stay_out_of_settings_and_profile() {
+    let mut a = App {
+        cards: vec![lab_card()],
+        ..Default::default()
+    };
+    a.community = "tajna-community".into();
+    a.profiles.snmp_v3 = true;
+    a.profiles.v3_user = "audytor".into();
+    a.profiles.v3_auth_pass = "haslo-uwierzytelniania".into();
+    a.profiles.v3_priv_pass = "haslo-prywatnosci".into();
+    let saved = a.settings_json();
+    let profile = serde_json::to_string(&a.current_profile().unwrap()).unwrap();
+    for text in [&saved, &profile] {
+        for secret in ["tajna-community", "audytor", "haslo-"] {
+            assert!(!text.contains(secret), "{secret} w {text}");
+        }
+    }
+    assert!(saved.contains("snmp_v3"));
+    let plan = a.plan().unwrap().0;
+    assert_eq!(plan.snmp.communities, vec!["tajna-community".to_owned()]);
+    assert!(
+        plan.snmp
+            .versions
+            .contains(&crate::scan::plan::SnmpVersion::V3)
+    );
+    assert!(!format!("{:?}", plan.snmp).contains("haslo-"));
+}

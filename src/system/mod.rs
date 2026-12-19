@@ -3,6 +3,7 @@ use windows_sys::Win32::Storage::FileSystem::*;
 mod net;
 pub(crate) mod project_crypto;
 mod scan_net;
+pub(crate) mod snmp_crypto;
 pub use net::{best_route, cards, neighbors};
 pub use scan_net::WindowsNet;
 

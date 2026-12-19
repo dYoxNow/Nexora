@@ -6,13 +6,14 @@ use super::events::{CHANNEL, CheckResult, Phase, ScanEvent, Stage, Warning};
 use super::plan::{Ipv6Evidence, Profile, ScanPlan, card_prefixes, source_prefix};
 use super::plan::{OtOptions, Snmp};
 use super::probes::udp::{
-    MDNS_GROUP, SNMP_SYSTEM, SSDP_GROUP, UNICAST, UdpProbe, WSD_GROUP, mdns_parse, mdns_query,
-    snmp_get, snmp_response, snmp_system, ssdp_parse, ssdp_search, wsd_parse, wsd_probe,
+    MDNS_GROUP, SSDP_GROUP, UNICAST, UdpProbe, WSD_GROUP, mdns_parse, mdns_query, ssdp_parse,
+    ssdp_search, wsd_parse, wsd_probe,
 };
 use super::probes::{self, Found, Target};
 use super::rate::{STEP, SafetyLimits};
 use super::service::{self, Identified};
-use super::snmp_walk::{Tables, Walker};
+use super::snmp_access;
+use super::snmp_walk::{Access, Tables, Walker};
 use super::{arp, icmp, tcp};
 use crate::domain::{Adapter, now};
 use crate::model::{PortState, ScanStatus, Source};
@@ -108,6 +109,7 @@ struct Ctx {
     dns: Vec<IpAddr>,
     ot: OtOptions,
     snmp: Snmp,
+    snmp_working: Mutex<BTreeMap<IpAddr, snmp_access::Working>>,
     targets: BTreeSet<IpAddr>,
     ranges: Vec<String>,
     cancel: Arc<AtomicBool>,
@@ -170,6 +172,7 @@ pub fn start(
             .collect(),
         ot: plan.ot.clone(),
         snmp: plan.snmp.clone(),
+        snmp_working: Mutex::new(BTreeMap::new()),
         targets: targets.iter().copied().collect(),
         ranges: plan.ranges.clone(),
         cancel: cancel.clone(),
@@ -1034,33 +1037,71 @@ impl Ctx {
                     port: probe.port,
                     source: src,
                 };
-                let request = if probe.id == "snmp" {
-                    snmp_get(self.snmp.community.as_bytes(), 0x4e58, &SNMP_SYSTEM)
-                } else {
-                    (probe.request)(&t)
-                };
+                if probe.id == "snmp" {
+                    let Some(out) =
+                        snmp_access::probe(&*self.api, &slot, src, ip, &self.snmp, &cancelled)
+                    else {
+                        return;
+                    };
+                    let target = SocketAddr::new(ip, probe.port);
+                    let (state, name, detail, fields) = match (out.reply, out.found) {
+                        (UdpReply::Unreachable, _) => {
+                            (PortState::Closed, String::new(), String::new(), vec![])
+                        }
+                        (UdpReply::Silent, _) => continue,
+                        (_, None) => (
+                            PortState::Open,
+                            String::new(),
+                            "SNMP odpowiada, ale odrzuca podane dane dostępu".to_owned(),
+                            vec![],
+                        ),
+                        (_, Some((found, bridge))) => {
+                            if bridge {
+                                let name = found
+                                    .fields
+                                    .iter()
+                                    .find(|(k, _)| *k == crate::model::ObservationKey::Name)
+                                    .map(|(_, v)| v.clone())
+                                    .unwrap_or_default();
+                                switches
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push((ip, name));
+                            }
+                            (
+                                PortState::Open,
+                                "SNMP".to_owned(),
+                                found.detail,
+                                found.fields,
+                            )
+                        }
+                    };
+                    if let Some(w) = out.working {
+                        self.snmp_working
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(ip, w);
+                    }
+                    self.emit(ScanEvent::Service {
+                        target,
+                        proto: "udp",
+                        probe: "snmp",
+                        state,
+                        source: Source::Snmp,
+                        name,
+                        detail,
+                        fields,
+                        at: now(),
+                    });
+                    continue;
+                }
+                let request = (probe.request)(&t);
                 let Some((reply, id)) =
                     service::udp(&*self.api, &slot, src, ip, probe, &request, &cancelled)
                 else {
                     return;
                 };
                 let target = SocketAddr::new(ip, probe.port);
-                if probe.id == "snmp"
-                    && let UdpReply::Data(data) = &reply
-                    && let Some((found, true)) =
-                        snmp_response(data, 0x4e58).and_then(|b| snmp_system(&b))
-                {
-                    let name = found
-                        .fields
-                        .iter()
-                        .find(|(k, _)| *k == crate::model::ObservationKey::Name)
-                        .map(|(_, v)| v.clone())
-                        .unwrap_or_default();
-                    switches
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push((ip, name));
-                }
                 let (state, id) = match (reply, id) {
                     (_, Some(id)) => (PortState::Open, id),
                     (UdpReply::Unreachable, None) => (PortState::Closed, Identified::default()),
@@ -1092,7 +1133,6 @@ impl Ctx {
     }
 
     fn switches(&self, limits: &SafetyLimits, switches: &[(IpAddr, String)]) {
-        let community = self.snmp.community.as_bytes();
         for (ip, name) in switches {
             if self.cancelled() {
                 return;
@@ -1117,7 +1157,30 @@ impl Ctx {
                     _ => None,
                 }
             };
-            let tables = Tables::read(&mut Walker::new(community, &mut ask));
+            let working = self
+                .snmp_working
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(ip)
+                .cloned();
+            let Some(working) = working else {
+                continue;
+            };
+            let session = snmp_access::session(&self.snmp, &working);
+            let access = match (&working, &session) {
+                (snmp_access::Working::Community { version, index }, _) => {
+                    let Some(c) = self.snmp.communities.get(*index) else {
+                        continue;
+                    };
+                    Access::Community {
+                        version: *version,
+                        community: c.as_bytes(),
+                    }
+                }
+                (_, Some(s)) => Access::V3(s),
+                _ => continue,
+            };
+            let tables = Tables::read(&mut Walker::with(access, &mut ask));
             drop(slot);
             if tables.is_empty() {
                 continue;
