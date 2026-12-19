@@ -1144,3 +1144,57 @@ fn decisions_and_actions_persist_and_reconcile_with_new_reviews() -> Result<()> 
     assert!(again.project.decisions.is_empty());
     Ok(())
 }
+
+#[test]
+fn finished_scan_opens_the_summary_with_numbers_matching_the_review() -> Result<()> {
+    let mut app = App::default();
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:01", 100));
+    assert_eq!(app.workspace.review_tab, super::audit::ReviewTab::Summary);
+    assert!(!app.workspace.reports);
+    let s = app.build_summary();
+    assert_eq!(s.hosts, app.project.reviews[app.current].hosts.len());
+    assert_eq!(s.per_segment.iter().map(|(_, n)| n).sum::<usize>(), s.hosts);
+    assert_eq!(s.findings(), app.findings_of(app.current).len());
+    let notice = app.audit.notice.take().context("brak powiadomienia")?;
+    assert!(notice.starts_with("Skan zakończony: "));
+    assert!(notice.contains(&format!("{} ", s.hosts)));
+    Ok(())
+}
+
+#[test]
+fn template_sets_profile_segments_and_planned_visit_and_is_remembered() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("szablon.nexora");
+    drop(Store::create(&path, "Zakład")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    app.wizard.start(0);
+    assert!(app.wizard_visible());
+    let t = crate::templates::find("zaklad-przemyslowy", &[]).context("brak szablonu")?;
+    app.apply_template(&t);
+    assert_eq!(app.preset, super::scan::Preset::Ot);
+    assert_eq!(app.project.segments.len(), t.segments.len());
+    // Drugie zastosowanie nie dubluje segmentów.
+    app.apply_template(&t);
+    assert_eq!(app.project.segments.len(), t.segments.len());
+    app.wizard.next();
+    app.wizard.next();
+    app.wizard.next();
+    assert_eq!(app.wizard.step, 2);
+    app.wizard.back();
+    assert_eq!(app.wizard.step, 1);
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:01", 100));
+    let visit = &app.project.visits[0];
+    assert_eq!(visit.planned_segments.len(), t.segments.len() + 1);
+    assert_eq!(visit.template_id.as_deref(), Some("zaklad-przemyslowy"));
+    let mut again = App::default();
+    again.open(path)?;
+    assert_eq!(
+        again.project.template.as_ref().map(|t| t.id.as_str()),
+        Some("zaklad-przemyslowy")
+    );
+    again.wizard.off = true;
+    again.wizard.start(0);
+    assert!(!again.wizard.active);
+    Ok(())
+}

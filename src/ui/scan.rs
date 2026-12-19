@@ -925,7 +925,7 @@ impl App {
         Ok((plan, card, evidence))
     }
 
-    fn scope(&self) -> Result<ScopeSummary> {
+    pub(super) fn scope(&self) -> Result<ScopeSummary> {
         let (plan, card, evidence) = self.plan()?;
         plan.validate(&card, &evidence)
     }
@@ -1472,6 +1472,16 @@ impl App {
         self.table_state.collapse();
         self.refresh();
         self.jump(1);
+        self.workspace.review_tab = super::audit::ReviewTab::Summary;
+        self.workspace.reports = false;
+        let sum = self.build_summary();
+        let name = crate::segments::name_of(&self.project.segments, segment);
+        self.audit.notice = Some(crate::summary::notification(
+            &name,
+            sum.hosts,
+            sum.findings(),
+            sum.high(),
+        ));
         count
     }
 
@@ -1517,11 +1527,15 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing = vec2(10., 5.);
-                self.connection_fields(ui);
-                ui.add_space(4.);
-                self.range_section(ui);
-                ui.add_space(4.);
-                self.segment_field(ui);
+                if self.wizard_visible() {
+                    self.wizard_card(ui);
+                } else {
+                    self.connection_fields(ui);
+                    ui.add_space(4.);
+                    self.range_section(ui);
+                    ui.add_space(4.);
+                    self.segment_field(ui);
+                }
                 Self::follow_scan_focus(ui);
             });
         let footer = egui::Rect::from_min_max(area.left_bottom() - vec2(0., 46.), area.max);
@@ -1889,7 +1903,7 @@ impl App {
         pick
     }
 
-    fn connection_fields(&mut self, ui: &mut Ui) {
+    pub(super) fn connection_fields(&mut self, ui: &mut Ui) {
         let p = self.p;
         let inner = ui.available_width();
         let locked = self.busy();
@@ -1977,7 +1991,7 @@ impl App {
         });
     }
 
-    fn range_section(&mut self, ui: &mut Ui) {
+    pub(super) fn range_section(&mut self, ui: &mut Ui) {
         let p = self.p;
         let inner = ui.available_width();
         ui.horizontal(|ui| {
@@ -2280,7 +2294,7 @@ impl App {
         ot_flags(&mut o).iter().filter(|b| ***b).count()
     }
 
-    fn estimate_minutes(&self, addresses: u64) -> u64 {
+    pub(super) fn estimate_minutes(&self, addresses: u64) -> u64 {
         let limits = self.profile.limits();
         if limits.per_second == 0 {
             return 0;

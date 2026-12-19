@@ -11,6 +11,7 @@ use crate::{
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum ReviewTab {
     #[default]
+    Summary,
     Compare,
     Findings,
     Actions,
@@ -19,7 +20,8 @@ pub enum ReviewTab {
 }
 
 impl ReviewTab {
-    pub const ALL: [(Self, &'static str); 5] = [
+    pub const ALL: [(Self, &'static str); 6] = [
+        (Self::Summary, "Podsumowanie"),
         (Self::Compare, "Porównanie"),
         (Self::Findings, "Ustalenia"),
         (Self::Actions, "Plan działań"),
@@ -30,20 +32,22 @@ impl ReviewTab {
 
 #[derive(Default)]
 pub(super) struct AuditState {
-    cache: Option<((Uuid, usize, usize), Vec<Finding>)>,
+    pub(super) cache: Option<((Uuid, usize, usize), Vec<Finding>)>,
     pub only: Option<Severity>,
     pub resolved: bool,
     pub open: Option<String>,
     pub deciding: Option<DecisionState>,
     pub note: String,
     pub new_action: String,
+    /// Tekst powiadomienia o końcu skanu, do pokazania przy następnej klatce.
+    pub notice: Option<String>,
     /// Macierz separacji wizyty: (wizyta, wynik).
     matrix: Option<(Uuid, Matrix)>,
     pub cell: Option<(Uuid, Uuid)>,
     separation: Option<std::sync::mpsc::Receiver<Vec<Cell>>>,
 }
 
-fn color(p: &Palette, s: Severity) -> egui::Color32 {
+pub(super) fn color(p: &Palette, s: Severity) -> egui::Color32 {
     match s {
         Severity::Critical | Severity::High => p.bad,
         Severity::Medium => p.warn,
@@ -83,8 +87,13 @@ impl App {
             reachable,
             bridges: crate::bridges::detect(&parts),
             now: crate::domain::now(),
+            overrides: self
+                .project
+                .template
+                .as_ref()
+                .map(|t| t.overrides())
+                .unwrap_or_default(),
             vulns: crate::vulns::scan(&r.scan, &r.hosts),
-            ..Context::default()
         };
         let list = findings::evaluate(&r.scan, &r.hosts, &ctx);
         self.audit.cache = Some((key, list.clone()));

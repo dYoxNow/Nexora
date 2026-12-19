@@ -11,7 +11,9 @@ mod scan;
 mod search;
 mod segments;
 mod state;
+mod summary;
 mod theme;
+mod wizard;
 mod workspace;
 use crate::{
     baseline::Baseline,
@@ -67,6 +69,8 @@ struct Project {
     /// Decyzje operatora o ustaleniach (klucz ustalenia → decyzja).
     decisions: BTreeMap<String, crate::findings::Decision>,
     actions: crate::actions::Actions,
+    /// Szablon, z którego wystartował projekt (kopia wartości).
+    template: Option<crate::templates::Template>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -148,6 +152,7 @@ struct App {
     host_edits: BTreeMap<Uuid, Host>,
     segment: segments::SegmentState,
     audit: audit::AuditState,
+    wizard: wizard::WizardState,
     profiles: profiles::ProfileState,
 }
 
@@ -215,6 +220,7 @@ impl Default for App {
             host_edits: BTreeMap::new(),
             segment: Default::default(),
             audit: Default::default(),
+            wizard: Default::default(),
             profiles: profiles::ProfileState::new(),
         }
     }
@@ -653,6 +659,14 @@ impl App {
         let ctx = root.ctx().clone();
         self.poll_scan(&ctx);
         self.poll_separation(&ctx);
+        if let Some(text) = self.audit.notice.take() {
+            self.message = text;
+            if !ctx.input(|i| i.focused) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                    egui::UserAttentionType::Informational,
+                ));
+            }
+        }
         if self.workspace.deletion.is_none()
             && self.workspace.rename.is_none()
             && self.password.is_none()
