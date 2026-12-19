@@ -309,7 +309,7 @@ impl App {
         } else {
             self.workspace.review_tab
         };
-        if theme::segmented(&p, ui, &mut tab, &audit::ReviewTab::ALL, 610.) {
+        if theme::segmented(&p, ui, &mut tab, &audit::ReviewTab::ALL, 760.) {
             self.workspace.reports = tab == audit::ReviewTab::Reports;
             if !self.workspace.reports {
                 self.workspace.review_tab = tab;
@@ -326,6 +326,7 @@ impl App {
                         ui.set_width(rest - 2.);
                         self.comparison_fields(ui);
                         match tab {
+                            audit::ReviewTab::Summary => return self.summary_tab(ui),
                             audit::ReviewTab::Findings => return self.findings_tab(ui),
                             audit::ReviewTab::Actions => return self.actions_tab(ui),
                             audit::ReviewTab::Separation => return self.separation_tab(ui),

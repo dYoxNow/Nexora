@@ -1144,3 +1144,19 @@ fn decisions_and_actions_persist_and_reconcile_with_new_reviews() -> Result<()> 
     assert!(again.project.decisions.is_empty());
     Ok(())
 }
+
+#[test]
+fn finished_scan_opens_the_summary_with_numbers_matching_the_review() -> Result<()> {
+    let mut app = App::default();
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:01", 100));
+    assert_eq!(app.workspace.review_tab, super::audit::ReviewTab::Summary);
+    assert!(!app.workspace.reports);
+    let s = app.build_summary();
+    assert_eq!(s.hosts, app.project.reviews[app.current].hosts.len());
+    assert_eq!(s.per_segment.iter().map(|(_, n)| n).sum::<usize>(), s.hosts);
+    assert_eq!(s.findings(), app.findings_of(app.current).len());
+    let notice = app.audit.notice.take().context("brak powiadomienia")?;
+    assert!(notice.starts_with("Skan zakończony: "));
+    assert!(notice.contains(&format!("{} ", s.hosts)));
+    Ok(())
+}

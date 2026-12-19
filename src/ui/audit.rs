@@ -11,6 +11,7 @@ use crate::{
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum ReviewTab {
     #[default]
+    Summary,
     Compare,
     Findings,
     Actions,
@@ -19,7 +20,8 @@ pub enum ReviewTab {
 }
 
 impl ReviewTab {
-    pub const ALL: [(Self, &'static str); 5] = [
+    pub const ALL: [(Self, &'static str); 6] = [
+        (Self::Summary, "Podsumowanie"),
         (Self::Compare, "Porównanie"),
         (Self::Findings, "Ustalenia"),
         (Self::Actions, "Plan działań"),
@@ -37,13 +39,15 @@ pub(super) struct AuditState {
     pub deciding: Option<DecisionState>,
     pub note: String,
     pub new_action: String,
+    /// Tekst powiadomienia o końcu skanu, do pokazania przy następnej klatce.
+    pub notice: Option<String>,
     /// Macierz separacji wizyty: (wizyta, wynik).
     matrix: Option<(Uuid, Matrix)>,
     pub cell: Option<(Uuid, Uuid)>,
     separation: Option<std::sync::mpsc::Receiver<Vec<Cell>>>,
 }
 
-fn color(p: &Palette, s: Severity) -> egui::Color32 {
+pub(super) fn color(p: &Palette, s: Severity) -> egui::Color32 {
     match s {
         Severity::Critical | Severity::High => p.bad,
         Severity::Medium => p.warn,

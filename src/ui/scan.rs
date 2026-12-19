@@ -1472,6 +1472,16 @@ impl App {
         self.table_state.collapse();
         self.refresh();
         self.jump(1);
+        self.workspace.review_tab = super::audit::ReviewTab::Summary;
+        self.workspace.reports = false;
+        let sum = self.build_summary();
+        let name = crate::segments::name_of(&self.project.segments, segment);
+        self.audit.notice = Some(crate::summary::notification(
+            &name,
+            sum.hosts,
+            sum.findings(),
+            sum.high(),
+        ));
         count
     }
 
