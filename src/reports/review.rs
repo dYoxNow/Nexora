@@ -332,7 +332,7 @@ mod tests {
         let json: serde_json::Value = serde_json::from_str(&read("przeglad.json")?)?;
         assert_eq!(json["v"], 1);
         assert_eq!(json["zastrzezenie"], DISCLAIMER);
-        assert_eq!(json["ustalenia"][0]["nis2"], "H");
+        assert_eq!(json["ustalenia"][0]["nis2"], "h");
         // Zaakceptowane ryzyko nie liczy się do podsumowania otwartych ustaleń.
         assert!(
             json["podsumowanie"]
