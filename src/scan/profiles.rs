@@ -343,7 +343,7 @@ mod tests {
             "haslo",
             "\"modbus\": true",
         ] {
-            assert!(!text.contains(secret), "{secret} w {text}");
+            assert!(!text.contains(secret), "{secret} w pliku profilu");
         }
         // Pole community w pliku jest ignorowane i nie wraca przy zapisie.
         let injected = text.replacen('{', "{\"community\":\"tajne\",\"modbus\":true,", 1);

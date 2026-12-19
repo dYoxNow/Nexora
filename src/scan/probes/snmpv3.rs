@@ -143,14 +143,23 @@ fn header(id: i64, flags: u8) -> Vec<u8> {
     ])
 }
 
-fn usm(engine: &[u8], boots: u32, time: u32, user: &[u8], auth: &[u8], salt: &[u8]) -> Vec<u8> {
+/// `None` oznacza puste pole (wiadomość odkrywająca bez uwierzytelniania i prywatności).
+fn usm(
+    engine: Option<&[u8]>,
+    boots: u32,
+    time: u32,
+    user: Option<&[u8]>,
+    auth: Option<&[u8]>,
+    salt: Option<&[u8]>,
+) -> Vec<u8> {
+    let field = |v: Option<&[u8]>| ber::octets(v.unwrap_or_default());
     ber::seq(&[
-        ber::octets(engine),
+        field(engine),
         ber::int(i64::from(boots)),
         ber::int(i64::from(time)),
-        ber::octets(user),
-        ber::octets(auth),
-        ber::octets(salt),
+        field(user),
+        field(auth),
+        field(salt),
     ])
 }
 
@@ -178,7 +187,7 @@ pub fn discovery(id: i64) -> Vec<u8> {
     message(
         id,
         FLAG_REPORTABLE,
-        usm(b"", 0, 0, b"", b"", b""),
+        usm(None, 0, 0, None, None, None),
         scoped(b"", pdu(0xa0, id, 0, 0, &[])),
     )
 }
@@ -458,12 +467,12 @@ impl Session {
         };
         let placeholder = vec![0u8; self.auth.mac_len()];
         let security = usm(
-            &self.engine,
+            Some(&self.engine),
             boots,
             time,
-            self.user.as_bytes(),
-            &placeholder,
-            &salt,
+            Some(self.user.as_bytes()),
+            Some(&placeholder),
+            Some(&salt),
         );
         let mut msg = message(id, self.flags(), security, data);
         if let Some(h) = self.auth.hash() {

@@ -1080,7 +1080,7 @@ fn snmp_secrets_stay_out_of_settings_and_profile() {
     let profile = serde_json::to_string(&a.current_profile().unwrap()).unwrap();
     for text in [&saved, &profile] {
         for secret in ["tajna-community", "audytor", "haslo-"] {
-            assert!(!text.contains(secret), "{secret} w {text}");
+            assert!(!text.contains(secret), "{secret} w zapisanych danych");
         }
     }
     assert!(saved.contains("snmp_v3"));
