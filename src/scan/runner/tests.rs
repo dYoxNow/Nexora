@@ -1325,3 +1325,46 @@ fn ptr_names_come_from_the_card_dns_and_nxdomain_is_ignored() {
     let r = run_with(FakeNet::lab(), &off, &c, None);
     assert!(!r.net.packets().iter().any(|p| p.port == 53));
 }
+
+#[test]
+fn silent_range_behind_the_gateway_is_explained() {
+    // 192.0.2.1 is the gateway in the lab; nothing answers in 203.0.113.0/29.
+    let p = plan(Profile::OtSafe, &["203.0.113.1-203.0.113.6"], &[80]);
+    let r = run(FakeNet::lab(), &p);
+    assert!(warnings(&r.events).contains(&Warning::SilentBehindGateway {
+        range: "203.0.113.1-203.0.113.6".into(),
+        gateway: ip([192, 0, 2, 1]),
+    }));
+    // A range with an answer gives no such warning.
+    let p = plan(Profile::OtSafe, &["198.51.100.20"], &[80]);
+    let r = run(FakeNet::lab(), &p);
+    assert!(
+        !warnings(&r.events)
+            .iter()
+            .any(|w| matches!(w, Warning::SilentBehindGateway { .. }))
+    );
+}
+
+#[test]
+fn foreign_addresses_from_multicast_replies_are_listed() {
+    let mut net = FakeNet::lab();
+    net.discovery.insert(
+        5353,
+        vec![(SocketAddr::new(ip([192, 168, 1, 10]), 5353), b"x".to_vec())],
+    );
+    let mut p = plan(Profile::OtSafe, &["192.0.2.1-192.0.2.2"], &[80]);
+    p.identify = true;
+    let r = run(net, &p);
+    let foreign: Vec<_> = r
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            ScanEvent::Foreign { ip, via } => Some((*ip, *via)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(foreign, [(ip([192, 168, 1, 10]), "mDNS")]);
+    let mut recorder = Recorder::new(Scan::new(0, ScanStatus::Interrupted));
+    r.events.iter().for_each(|e| recorder.push(e));
+    assert_eq!(recorder.foreign.len(), 1);
+}

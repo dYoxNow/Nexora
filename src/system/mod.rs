@@ -3,7 +3,7 @@ use windows_sys::Win32::Storage::FileSystem::*;
 mod net;
 pub(crate) mod project_crypto;
 mod scan_net;
-pub use net::{cards, neighbors};
+pub use net::{best_route, cards, neighbors};
 pub use scan_net::WindowsNet;
 
 /// Move within one volume without replacing any destination, even in a race.

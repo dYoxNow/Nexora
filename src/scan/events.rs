@@ -20,10 +20,18 @@ pub enum Phase {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Warning {
-    ProxyArp { mac: Mac, addresses: usize },
+    ProxyArp {
+        mac: Mac,
+        addresses: usize,
+    },
     Tarpit,
     NoRoute,
     GatewayUnreachable(IpAddr),
+    /// Zakres za bramą bez żadnej odpowiedzi: brama może nie znać tej sieci.
+    SilentBehindGateway {
+        range: String,
+        gateway: IpAddr,
+    },
     Io(String),
 }
 
@@ -87,6 +95,11 @@ pub enum ScanEvent {
         at: i64,
     },
     EgressCheck(String),
+    /// Adres spoza podsieci karty widoczny w odpowiedziach (inna adresacja w segmencie L2).
+    Foreign {
+        ip: IpAddr,
+        via: &'static str,
+    },
     /// Pojedyncza obserwacja hosta spoza sond usług (PTR, DHCP, podpowiedzi).
     Observed {
         ip: IpAddr,
@@ -173,6 +186,8 @@ pub struct Recorder {
     hosts: BTreeMap<IpAddr, Host>,
     switches: crate::domain::Register,
     pub warnings: Vec<(Option<IpAddr>, Warning)>,
+    /// Inne adresacje widoczne w segmencie: adres i źródło (mDNS, ARP przełącznika…).
+    pub foreign: BTreeMap<IpAddr, &'static str>,
 }
 
 impl Recorder {
@@ -182,6 +197,7 @@ impl Recorder {
             hosts: BTreeMap::new(),
             switches: crate::domain::Register::default(),
             warnings: Vec::new(),
+            foreign: BTreeMap::new(),
         }
     }
 
@@ -393,6 +409,9 @@ impl Recorder {
                 });
             }
             ScanEvent::Warning { ip, warning } => self.warnings.push((*ip, warning.clone())),
+            ScanEvent::Foreign { ip, via } => {
+                self.foreign.entry(*ip).or_insert(via);
+            }
             ScanEvent::Egress {
                 station,
                 report,

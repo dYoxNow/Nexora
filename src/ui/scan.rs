@@ -488,6 +488,9 @@ fn warning_text(w: &Warning, ip: Option<IpAddr>) -> String {
         Warning::GatewayUnreachable(gw) => {
             format!("Brama {gw} nie odpowiada na ARP. Adresy za bramą pominięto.")
         }
+        Warning::SilentBehindGateway { range, gateway } => format!(
+            "{range}: brak odpowiedzi przez bramę {gateway}. Brama może nie znać tej sieci."
+        ),
         Warning::Io(e) => format!("{at}{e}"),
     }
 }
@@ -935,7 +938,21 @@ impl App {
         self.scan_project().map_err(anyhow::Error::msg)?;
         let planned = self.plan();
         self.full_tcp = None;
-        let (plan, card, evidence) = planned?;
+        let (mut plan, card, evidence) = planned?;
+        let routes = self.route_status(&card, &plan.ranges);
+        let (reachable, skipped) = crate::scan::route::split(&routes, &plan.ranges);
+        ensure!(
+            !reachable.is_empty(),
+            "Żaden zakres nie jest osiągalny z tej karty. Wybierz inną kartę albo zakres."
+        );
+        for r in &skipped {
+            self.term.push(
+                Tone::Warn,
+                format!("uwaga  {r}: brak trasy z tej karty, zakres pominięty"),
+            );
+        }
+        plan.ranges = reachable;
+        self.segment.skipped = skipped;
         let api: Arc<dyn crate::scan::api::NetApi> = Arc::new(crate::system::WindowsNet);
         let handle = match crate::scan::start(api, &plan, &card, &evidence) {
             Ok(h) => h,
@@ -1252,6 +1269,9 @@ impl App {
                         }
                     }
                 }
+                ScanEvent::Foreign { ip, via } => {
+                    term.push_detail(Tone::Info, format!("inna adresacja {ip} ({via})"));
+                }
                 ScanEvent::Observed { ip, key, value, .. } => {
                     let label = super::hosts::key_label(*key);
                     term.push(Tone::Info, format!("info   {ip:<15}  {label}: {value}"));
@@ -1314,6 +1334,12 @@ impl App {
         let live = self.live.take().expect("live scan");
         let seconds = live.started.elapsed().as_secs();
         let open = live.found.iter().map(|f| f.open.len()).sum();
+        self.segment.foreign = live
+            .recorder
+            .foreign
+            .iter()
+            .map(|(ip, via)| (*ip, (*via).to_owned()))
+            .collect();
         let (mut scan, _) = live.recorder.finish();
         scan.status = status;
         if scan.finished.is_none() {
@@ -1378,6 +1404,28 @@ impl App {
             && let Err(e) = db.set_meta(&format!("scan.{}.profile", r.scan.id), &json)
         {
             self.message = format!("{e:#}");
+        }
+        if let Some(db) = self.project.db.as_mut() {
+            let skipped = std::mem::take(&mut self.segment.skipped);
+            let foreign: Vec<serde_json::Value> = self
+                .segment
+                .foreign
+                .iter()
+                .map(|(ip, via)| serde_json::json!({"ip": ip, "via": via}))
+                .collect();
+            for (key, value) in [
+                ("unreachable", serde_json::json!({"v":1,"ranges":skipped})),
+                ("foreign", serde_json::json!({"v":1,"items":foreign})),
+            ] {
+                let empty = value["ranges"].as_array().is_some_and(Vec::is_empty)
+                    || value["items"].as_array().is_some_and(Vec::is_empty);
+                if !empty
+                    && let Err(e) =
+                        db.set_meta(&format!("scan.{}.{key}", r.scan.id), &value.to_string())
+                {
+                    self.message = format!("{e:#}");
+                }
+            }
         }
         self.attach_to_visit(r.scan.id, r.scan.started, segment);
         self.project.scans.push(r);
@@ -1881,6 +1929,7 @@ impl App {
                     }
                 });
                 ui.add_space(4.);
+                self.route_lines(ui);
                 match self.scope() {
                     Ok(s) => {
                         let mut text = format!(

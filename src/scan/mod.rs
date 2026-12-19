@@ -13,6 +13,7 @@ pub mod plan;
 pub mod probes;
 pub mod profiles;
 pub mod rate;
+pub mod route;
 pub mod runner;
 pub mod service;
 pub mod snmp_walk;

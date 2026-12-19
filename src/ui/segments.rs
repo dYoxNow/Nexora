@@ -21,6 +21,10 @@ pub(super) struct SegmentState {
     pub visit_name: String,
     /// Wznowienie przerwanego skanu: dopisz do bieżącego przeglądu w tym samym segmencie.
     pub resume: bool,
+    /// Zakresy pominięte w bieżącym skanie (brak trasy z karty).
+    pub skipped: Vec<String>,
+    /// Inne adresacje zauważone w ostatnim skanie.
+    pub foreign: Vec<(std::net::IpAddr, String)>,
 }
 
 impl App {
@@ -395,6 +399,86 @@ impl App {
     /// Nazwa segmentu skanu do pokazania w historii.
     pub(super) fn segment_name(&self, scan: Uuid) -> String {
         seg::name_of(&self.project.segments, self.project.segment_of(scan))
+    }
+}
+
+impl App {
+    /// Stan trasy do każdego zakresu z wybranej karty (odczyt tablicy tras systemu).
+    pub(super) fn route_status(
+        &self,
+        card: &Adapter,
+        ranges: &[String],
+    ) -> Vec<(String, crate::scan::route::RouteInfo)> {
+        crate::scan::route::ranges(card, ranges, crate::system::best_route, &self.cards)
+    }
+
+    /// Jedna linia stanu trasy pod polem zakresu, z przyciskiem zmiany karty.
+    pub(super) fn route_lines(&mut self, ui: &mut Ui) {
+        use crate::scan::route::RouteInfo;
+        let p = self.p;
+        let (Some(card), Ok(ranges)) = (self.cards.get(self.card).cloned(), self.ranges()) else {
+            return;
+        };
+        let mut pick = None;
+        for (range, info) in self.route_status(&card, &ranges) {
+            let color = match info {
+                RouteInfo::OnLink => p.muted,
+                RouteInfo::ViaCardGateway(_) => p.muted,
+                _ => p.warn,
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label(Text::new(info.text(&range)).size(12.5).color(color));
+                if let RouteInfo::ViaOtherInterface { luid, .. } = info
+                    && let Some(i) = self.cards.iter().position(|c| c.luid == luid)
+                    && ui.add(ghost(&p, "Wybierz tę kartę")).clicked()
+                {
+                    pick = Some(i);
+                }
+            });
+        }
+        if let Some(i) = pick {
+            self.card = i;
+        }
+        let hints: Vec<(std::net::IpAddr, String)> = self.segment.foreign.clone();
+        if !hints.is_empty() {
+            let list = hints
+                .iter()
+                .take(6)
+                .map(|(ip, via)| format!("{ip} ({via})"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            ui.label(
+                Text::new(format!("Inne adresacje w tym segmencie: {list}"))
+                    .size(12.5)
+                    .color(p.warn),
+            );
+            let mut prefixes: Vec<String> = hints
+                .iter()
+                .filter_map(|(ip, _)| match ip {
+                    std::net::IpAddr::V4(v4) => Some(crate::scan::route::suggested_range(*v4)),
+                    _ => None,
+                })
+                .collect();
+            prefixes.sort();
+            prefixes.dedup();
+            ui.horizontal_wrapped(|ui| {
+                for prefix in prefixes.into_iter().take(3) {
+                    if ui
+                        .add(ghost(&p, &format!("Dodaj zakres {prefix}")))
+                        .on_hover_text("Wymaga adresu z tej sieci na karcie (ustawienia Windows) albo routera, który ją widzi.")
+                        .clicked()
+                    {
+                        if !self.range.contains(&prefix) {
+                            if !self.range.trim().is_empty() {
+                                self.range.push_str(", ");
+                            }
+                            self.range.push_str(&prefix);
+                        }
+                        self.span = false;
+                    }
+                }
+            });
+        }
     }
 }
 

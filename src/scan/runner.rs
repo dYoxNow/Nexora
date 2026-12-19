@@ -107,6 +107,7 @@ struct Ctx {
     ot: OtOptions,
     snmp: Snmp,
     targets: BTreeSet<IpAddr>,
+    ranges: Vec<String>,
     cancel: Arc<AtomicBool>,
     lost: AtomicBool,
     tx: Sender<ScanEvent>,
@@ -166,6 +167,7 @@ pub fn start(
         ot: plan.ot.clone(),
         snmp: plan.snmp.clone(),
         targets: targets.iter().copied().collect(),
+        ranges: plan.ranges.clone(),
         cancel: cancel.clone(),
         lost: AtomicBool::new(false),
         tx,
@@ -426,6 +428,9 @@ impl Ctx {
                         }
                     }
                     live.sort_unstable();
+                }
+                if !self.cancelled() {
+                    self.silent_ranges(&live);
                 }
                 if self.dns_names && !self.cancelled() {
                     self.ptr_names(&limits, &live);
@@ -694,6 +699,46 @@ impl Ctx {
         });
         self.gateway_ok.store(gateway.is_some(), Ordering::Release);
         live
+    }
+
+    /// Zakres za bramą karty bez żadnej odpowiedzi: ostrzeżenie zamiast pustego wyniku.
+    fn silent_ranges(&self, live: &[IpAddr]) {
+        if self.point_to_point || !self.gateway_ok.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(gateway) = self.gateway else { return };
+        for range in &self.ranges {
+            let Some((first, last)) = super::route::bounds(range) else {
+                continue;
+            };
+            if self.on_link(first) && self.on_link(last) {
+                continue;
+            }
+            let answered = live
+                .iter()
+                .any(|ip| matches!(ip, IpAddr::V4(v4) if (first..=last).contains(v4)));
+            if !answered {
+                self.warn(
+                    None,
+                    Warning::SilentBehindGateway {
+                        range: range.trim().to_owned(),
+                        gateway: IpAddr::V4(gateway),
+                    },
+                );
+            }
+        }
+    }
+
+    fn foreign(&self, ip: IpAddr, via: &'static str) {
+        if let IpAddr::V4(v4) = ip
+            && !self.on_link(v4)
+            && !v4.is_loopback()
+            && !v4.is_unspecified()
+            && !v4.is_multicast()
+            && !v4.is_link_local()
+        {
+            self.emit(ScanEvent::Foreign { ip, via });
+        }
     }
 
     /// Nazwy hostów z DNS (PTR) przez pierwszy serwer DNS karty. Jedno zapytanie na host,
@@ -1047,6 +1092,11 @@ impl Ctx {
             }
             let at = now();
             let records = tables.records(&tables.device(name, *ip), at);
+            for r in records.iter().filter(|r| r.section == "arp") {
+                if let Ok(addr) = r.get("ip").parse::<IpAddr>() {
+                    self.foreign(addr, "ARP przełącznika");
+                }
+            }
             self.emit(ScanEvent::Switch {
                 ip: *ip,
                 records,
@@ -1123,7 +1173,18 @@ impl Ctx {
             let mut answered = BTreeSet::new();
             for (from, data) in replies {
                 let ip = from.ip();
-                if !self.targets.contains(&ip) || !answered.insert(ip) {
+                if !self.targets.contains(&ip) {
+                    self.foreign(
+                        ip,
+                        match port {
+                            5353 => "mDNS",
+                            1900 => "SSDP",
+                            _ => "WS-Discovery",
+                        },
+                    );
+                    continue;
+                }
+                if !answered.insert(ip) {
                     continue;
                 }
                 let Some(found) = parse(&data) else { continue };
