@@ -1093,3 +1093,54 @@ fn snmp_secrets_stay_out_of_settings_and_profile() {
     );
     assert!(!format!("{:?}", plan.snmp).contains("haslo-"));
 }
+
+#[test]
+fn consent_is_asked_once_per_visit_and_saved_in_the_visit() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("zgoda.nexora");
+    drop(Store::create(&path, "Zakład")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    assert!(app.consent_needed());
+    app.segment.consent_given = true;
+    app.segment.consent_at = Some(1234);
+    app.segment.order_no = " ZL/7 ".into();
+    assert!(!app.consent_needed());
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:01", 100));
+    let visit = &app.project.visits[0];
+    assert!(visit.meta.consent);
+    assert_eq!(visit.meta.consent_at, Some(1234));
+    assert_eq!(visit.meta.order_no, "ZL/7");
+    assert_eq!(visit.meta.client, "Zakład");
+    assert!(!visit.meta.app_version.is_empty());
+    // Otwarta wizyta ze zgodą: bez ponownego pytania, nawet w nowej sesji.
+    app.segment.consent_given = false;
+    assert!(!app.consent_needed());
+    let mut again = App::default();
+    again.open(path)?;
+    assert!(again.project.visits[0].meta.consent);
+    Ok(())
+}
+
+#[test]
+fn decisions_and_actions_persist_and_reconcile_with_new_reviews() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let path = d.path().join("audyt.nexora");
+    drop(Store::create(&path, "Zakład")?);
+    let mut app = App::default();
+    app.open(path.clone())?;
+    app.finish_review(host_scan("192.168.1.10", "00:11:22:00:00:01", 100));
+    app.project.actions.add_manual("Wymienić przełącznik", 5);
+    app.save_actions()?;
+    let key = "telnet.00000000-0000-0000-0000-000000000001.23".to_owned();
+    app.audit.note = "  zaakceptowano w zleceniu  ".into();
+    app.decide(&key, crate::findings::DecisionState::Accepted)?;
+    assert_eq!(app.project.decisions[&key].note, "zaakceptowano w zleceniu");
+    let mut again = App::default();
+    again.open(path)?;
+    assert_eq!(again.project.actions.items.len(), 1);
+    assert!(again.project.decisions.contains_key(&key));
+    again.undo_decision(&key)?;
+    assert!(again.project.decisions.is_empty());
+    Ok(())
+}

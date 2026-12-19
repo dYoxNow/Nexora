@@ -12,6 +12,16 @@ Nexora Scan to przenośna aplikacja dla Windows x64 do inwentaryzacji sieci w ob
 - **IPv6 i DHCP.** Sąsiedzi IPv6 karty LAN są znajdowani przez mDNS i LLMNR. Serwer DHCP karty jest odczytywany z konfiguracji systemu bez wysyłania pakietów DHCP.
 - **Podpowiedź systemu.** Karta hosta proponuje system lub rodzaj urządzenia i czeka na **Przyjmij**.
 
+## Nowe w gałęzi 3.2
+
+- **Ustalenia.** Przeglądy → **Ustalenia** zbiera problemy z katalogu reguł (Telnet, TLS, certyfikaty, SNMP, usługi zdalnego dostępu, usługi OT osiągalne z IT i inne) z dowodem, zaleceniem i literami art. 21 ust. 2 dyrektywy NIS2. Ryzyko możesz zaakceptować albo oznaczyć jako fałszywy alarm z uzasadnieniem. Program podaje dowody i niczego nie potwierdza.
+- **Plan działań.** Ustalenie jednym kliknięciem trafia do planu z odpowiedzialnym i terminem. Po kolejnym przeglądzie zamknięte działanie z powracającym ustaleniem wraca jako otwarte, a działanie, którego ustalenia już nie ma, dostaje znacznik „można zamknąć”.
+- **Rejestr zasobów.** Karta hosta ma właściciela, krytyczność, funkcję, koniec wsparcia i numer inwentarzowy.
+- **Separacja.** Zakładka **Separacja** sprawdza z bieżącego miejsca, czy hosty z innych segmentów odpowiadają na ICMP i znane otwarte porty TCP. Test jest uruchamiany ręcznie, korzysta z limitów profilu i nie wysyła zapytań OT.
+- **Hosty łączące segmenty.** Urządzenie widziane w dwóch segmentach z tym samym numerem seryjnym albo tym samym globalnym adresem MAC jest zgłaszane jako most. Sama zgodność nazwy nie wystarcza.
+- **Podatności offline.** Baza w `assets/vulns.tsv` jest wbudowana, a program nie łączy się z Internetem po aktualizacje. Obecna zawartość to wpisy testowe do czasu zbudowania bazy skryptem `scripts/build-vulns.ps1`.
+- **Zgoda i raport.** Przed pierwszym skanem wizyty program prosi o potwierdzenie zgody właściciela sieci i numer zlecenia. **Raport przeglądu** (ZIP z CSV i JSON) ma obok plik `.sha256`, a suma jest zapisana w projekcie.
+
 Wszystkie funkcje działają bez uprawnień administratora.
 
 ## Co zmieniło się w 3.0
