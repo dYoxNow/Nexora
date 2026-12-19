@@ -1260,7 +1260,7 @@ fn rtt_is_recorded_for_icmp_but_not_for_arp() {
             .any(|o| o.key == ObservationKey::Attempts && o.value == "1")
     );
     // Bez tcp_ping zachowanie jak w 3.0: brak sond TCP dla milczących adresów.
-    let mut q = plan(Profile::OtSafe, &["198.51.100.21"], &[80]);
+    let mut q = plan(Profile::OtSafe, &["198.51.100.21-198.51.100.22"], &[80]);
     q.tcp_ping = false;
     let r = run(FakeNet::lab(), &q);
     assert!(!r.net.packets().iter().any(|p| p.kind == Kind::Syn));
