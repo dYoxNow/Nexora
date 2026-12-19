@@ -1466,3 +1466,23 @@ fn snmp_wrong_community_reports_nothing_and_does_not_break_the_scan() {
     assert_eq!(r.status, ScanStatus::Complete);
     assert!(snmp_access_of(&record(&r.events)).is_empty());
 }
+
+#[test]
+fn dhcp_server_of_the_card_is_recorded_without_any_dhcp_packet() {
+    let mut c = card();
+    c.dhcp = "192.0.2.1".into();
+    let p = plan(Profile::OtSafe, &["192.0.2.1-192.0.2.2"], &[80]);
+    let r = run_with(FakeNet::lab(), &p, &c, None);
+    let scan = record(&r.events);
+    assert!(
+        scan.observations
+            .iter()
+            .any(|o| o.key == crate::model::ObservationKey::Protocol
+                && o.value == "DHCP serwer"
+                && o.source == Source::Dhcp)
+    );
+    assert!(
+        r.net.packets().iter().all(|p| ![67, 68].contains(&p.port)),
+        "program nie wysyła DHCP"
+    );
+}

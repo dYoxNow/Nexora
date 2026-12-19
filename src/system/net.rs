@@ -189,6 +189,9 @@ pub fn cards() -> Result<Vec<Adapter>> {
                 }
                 p = a.Next;
             }
+            if let Some(server) = socket_ip(&row.Dhcpv4Server) {
+                card.dhcp = server.to_string();
+            }
             card.ips.dedup();
             card.gateways.dedup();
             out.push(card);

@@ -110,6 +110,7 @@ struct Ctx {
     ot: OtOptions,
     snmp: Snmp,
     snmp_working: Mutex<BTreeMap<IpAddr, snmp_access::Working>>,
+    dhcp: Option<IpAddr>,
     targets: BTreeSet<IpAddr>,
     ranges: Vec<String>,
     cancel: Arc<AtomicBool>,
@@ -188,6 +189,7 @@ pub fn start(
         ot: plan.ot.clone(),
         snmp: plan.snmp.clone(),
         snmp_working: Mutex::new(BTreeMap::new()),
+        dhcp: card.dhcp.parse().ok(),
         targets: targets.iter().copied().collect(),
         ranges: plan.ranges.clone(),
         cancel: cancel.clone(),
@@ -436,6 +438,16 @@ impl Ctx {
             ot_ports: self.ot_ports,
             at: now(),
         });
+        // Serwer DHCP z konfiguracji karty: tylko odczyt systemu, bez pakietów DHCP.
+        if let Some(server) = self.dhcp {
+            self.emit(ScanEvent::Observed {
+                ip: server,
+                key: crate::model::ObservationKey::Protocol,
+                value: "DHCP serwer".into(),
+                source: Source::Dhcp,
+                at: now(),
+            });
+        }
         let limits =
             SafetyLimits::new(self.profile, self.cancel.clone()).with_counter(self.packets.clone());
         let done = AtomicBool::new(false);
